@@ -125,9 +125,33 @@ def quote_number_gaps(slides, fragments):
         if missing:
             yield i, fragment['id'], missing
 
+def unsupported_number_locations(slides, material, fragments):
+    known=material_numbers(material)
+    return {(i,n) for i,text in enumerate(claim_texts(slides,fragments),1)
+            for n in number_tokens(text)-known}
+
+def normalize_outline(items, fragments):
+    # Model-provided identifiers are suggestions, never verified citations.
+    known={f['id'] for f in fragments}
+    result=[]
+    for i,item in enumerate(items):
+        refs=item.get('fragments',[])
+        refs=refs if isinstance(refs,list) and i else []
+        valid=list(dict.fromkeys(r for r in refs if isinstance(r,str) and r in known))[:3]
+        result.append({'heading':item['heading'],'purpose':item.get('purpose',''),'fragments':valid})
+    return result
+
+def plan_alignment(slides, fragments, outline):
+    cited={i:f['id'] for i,_,f,_ in matched_sources(slides,fragments)}
+    planned={i:set(item['fragments']) for i,item in enumerate(outline,1) if item['fragments']}
+    aligned=[i for i,refs in planned.items() if cited.get(i) in refs]
+    return {'planned_slides':len(planned),'aligned_slides':len(aligned),
+            'unmatched_slides':[i for i in planned if i not in aligned],
+            'planned_fragments':len(set().union(*planned.values()))}
+
 def revision_safe(draft, revised, material, fragments, count):
     if abs(len(revised)-count)>abs(len(draft)-count):return False
-    if unsupported_numbers(revised,material)-unsupported_numbers(draft,material):return False
+    if unsupported_number_locations(revised,material,fragments)-unsupported_number_locations(draft,material,fragments):return False
     before_ids={f['id'] for _,_,f,_ in matched_sources(draft,fragments)}
     after_ids={f['id'] for _,_,f,_ in matched_sources(revised,fragments)}
     if not before_ids<=after_ids:return False
@@ -187,10 +211,11 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         obj=json.loads(response['response'])
         if not isinstance(obj,dict):raise ValueError('Ожидается объект JSON от модели')
         return obj
-    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"..."}]}. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами и документами, не выдумывай отсутствующие результаты. Выстрой доклад от вопроса к аргументам и выводам; если в материалах нет метода, результатов или ограничений, не придумывай их.',context)
+    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"...","fragments":["M01"]}]}. Для каждого содержательного слайда укажи до трёх существующих идентификаторов фрагментов, на которых основан его тезис; если подтверждения нет, оставь список пустым. Для обложки список пустой. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами и документами, не выдумывай отсутствующие результаты. Выстрой доклад от вопроса к аргументам и выводам; если в материалах нет метода, результатов или ограничений, не придумывай их.',context)
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
-    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.'
+    items=normalize_outline(items,fragments)
+    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.'
     draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items})
     slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
     before=audit(slides,material,count)
@@ -200,9 +225,11 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         revised=evidence(review.get('slides',[]),validate(review,count),fragments)
         after=audit(revised,material,count)
         # Do not silently adopt a worse result on measurable checks.
-        if revision_safe(slides,revised,material,fragments,count) and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before))):
+        old_plan=plan_alignment(slides,fragments,items)
+        new_plan=plan_alignment(revised,fragments,items)
+        if set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides']) and revision_safe(slides,revised,material,fragments,count) and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before))):
             slides=revised; completed.append('Рецензия и правка')
-        else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, охват источников, объём или замечания).'
+        else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, план, охват источников, объём или замечания).'
     except (ValueError, KeyError, TypeError, OSError):
         stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
-    return {'slides':slides,'report':{'stages':completed,'warnings':audit(slides,material,count),'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
+    return {'slides':slides,'report':{'stages':completed,'warnings':audit(slides,material,count),'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
