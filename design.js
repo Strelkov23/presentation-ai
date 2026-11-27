@@ -52,7 +52,7 @@ window.finishNewDeck=(original,max,enabled)=>{
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
-   if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){const visual=window.autoVisualCandidate(part,part.theme);if(visual){part=visual;visuals++}}
+   if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){const visual=window.autoVisualCandidate(part,part.theme)||(window.editorialCandidate&&window.editorialCandidate(part,part.theme));if(visual){part=visual;visuals++}}
    // Keep the user's selected theme name/palette where no contrast correction was needed.
    if(part.theme.id==='smart-finish')part={...part,theme:source.theme||null};
    result.push(part);
