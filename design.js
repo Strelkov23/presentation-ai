@@ -42,7 +42,7 @@ const after=[...new Set(parts.flatMap((p,j)=>repairIssues(p,i+j)))];if(!actions.
 window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0;
- const result=[];
+ const result=[],imageCandidates=[];
  for(const source of deck.slides){
   if(repairProtected(source)){result.push(source);continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
@@ -52,7 +52,12 @@ window.finishNewDeck=(original,max,enabled)=>{
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
-   if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){const visual=window.autoVisualCandidate(part,part.theme)||(window.editorialCandidate&&window.editorialCandidate(part,part.theme));if(visual){part=visual;visuals++}}
+   if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
+    const i=result.length;let visual=window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
+    if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
+    if(!visual)visual=window.autoVisualCandidate(part,part.theme);
+    if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
+   }
    // Keep the user's selected theme name/palette where no contrast correction was needed.
    if(part.theme.id==='smart-finish')part={...part,theme:source.theme||null};
    result.push(part);
@@ -60,8 +65,16 @@ window.finishNewDeck=(original,max,enabled)=>{
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 };
+// Paginated visual review of actual slide compositions. Does not modify the project.
+function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];if(s.layout==='free'){const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);for(let j=0;j<a.length;j++)for(let k=j+1;k<a.length;k++){const x=a[j],y=a[k];if(Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1)out.push('Возможное наложение текстовых блоков')}}return [...new Set(out)]}
+const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
+const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
+reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><span id="deckReviewStatus" role="status"></span><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
+document.body.append(reviewDialog);let reviewPage=0;
+function renderReview(){const pageSize=12,total=project.slides.length;reviewPage=Math.max(0,Math.min(reviewPage,Math.ceil(total/pageSize)-1));const start=reviewPage*pageSize,end=Math.min(total,start+pageSize),grid=$('deckReviewGrid');grid.replaceChildren();let flagged=0;for(let i=start;i<end;i++){const s=project.slides[i],warnings=reviewWarnings(s,i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),renderSlide(s,-1),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В этой проверке замечаний нет'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};grid.append(b)}$('deckReviewStatus').textContent=(start+1)+'–'+end+' из '+total+' · с замечаниями на странице: '+flagged;$('deckReviewPrev').disabled=!start;$('deckReviewNext').disabled=end===total}
+reviewOpen.onclick=()=>{reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};$('deckReviewPrev').onclick=()=>{reviewPage--;renderReview()};$('deckReviewNext').onclick=()=>{reviewPage++;renderReview()};$('deckReviewClose').onclick=()=>reviewDialog.close();
 let repairSnapshot='',repairs=[];
 function repairClose(){$('repairDialog').hidden=true;repairSnapshot='';repairs=[]}
 function repairSelection(){const chosen=new Set([...$('repairList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));$('repairApply').disabled=!chosen.size;const extra=repairs.filter(r=>chosen.has(r.i)).reduce((n,r)=>n+r.parts.length-1,0);$('repairSelection').textContent=`Выбрано: ${chosen.size} · итоговое число слайдов: ${project.slides.length+extra}`;return chosen}

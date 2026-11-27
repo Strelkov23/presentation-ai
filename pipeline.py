@@ -52,6 +52,9 @@ def audit(slides, material, count):
         if h in seen:warn(i,'Повтор заголовка.')
         seen.add(h)
         if len(s['heading'])>100:warn(i,'Длинный заголовок.')
+        if i>1 and re.fullmatch(r'(?:слайд|ключевые фрагменты|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?',h):warn(i,'Обобщённый заголовок не объясняет содержание слайда.')
+        if re.search(r'(?m)^\s*#{1,6}\s|\*\*[^*]+\*\*',s['heading']+'\n'+body):warn(i,'Остались служебные символы Markdown.')
+        if re.search(r'(?im)^\s*(?:ключевые слова|keywords|аннотация|abstract)\s*:',body):warn(i,'В текст слайда попали служебные поля статьи.')
         if len(body)>350:warn(i,'Возможно, перегруженный текст.')
         if i>1 and not body.strip():warn(i,'Нет основного текста.')
         if s['layout']=='comparison' and not re.search(r'^\s*---\s*$',body,re.M):warn(i,'Сравнение без разделителя колонок.')
@@ -79,10 +82,10 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         obj=json.loads(response['response'])
         if not isinstance(obj,dict):raise ValueError('Ожидается объект JSON от модели')
         return obj
-    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"..."}]}. Заголовки до 100 символов, цели до 250.',context)
+    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"..."}]}. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами, не выдумывай отсутствующие результаты.',context)
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
-    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. При отсутствии данных обозначай предположение.'
+    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса; подробности перенеси в notes. Не заменяй аргументы общими словами. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.'
     draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items})
     slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
     before=audit(slides,material,count)

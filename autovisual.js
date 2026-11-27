@@ -35,7 +35,7 @@ function build(s,info,t){
 }
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Shared with one-step generation; no mutation of the input slide.
-window.autoVisualCandidate=(s,t)=>{const info=classify(s);if(!info)return null;const next=build(s,info,t);return fits(next)?next:null};
+window.autoVisualCandidate=(s,t,structuredOnly=false)=>{const info=classify(s);if(!info||structuredOnly&&info.type==='cards')return null;const next=build(s,info,t);return fits(next)?next:null};
 let snapshot='',candidates=[];
 function close(){$('autoVisualDialog').hidden=true;snapshot='';candidates=[]}
 function toggle(){ $('autoVisualApply').disabled=!$('autoVisualList').querySelector('input:checked') }

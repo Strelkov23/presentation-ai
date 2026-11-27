@@ -13,7 +13,7 @@ async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
 by('creationImageStop').onclick=()=>{if(active){active.stop=true;by('creationImageStop').disabled=true;status('Остановка после текущего изображения…')}};
-window.reviewCreationImages=async original=>{
+window.reviewCreationImages=async (original,generatedIndices=[])=>{
  if(active)return null;
  const deck=validate(original),mode=by('creationImages').value,frozen=signature(),session={stop:false,cancel:false,resolve:null},rows=[],errors=[];active=session;window.creationImagesBusy=true;
  const current=()=>!session.cancel&&!by('gen').hidden&&signature()===frozen;
@@ -26,7 +26,9 @@ window.reviewCreationImages=async original=>{
   if(!current())return null;
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
   const used=new Set();
-  for(const [i,s] of deck.slides.entries()){
+  const generated=new Set(generatedIndices);
+  for(const [i,originalSlide] of deck.slides.entries()){
+   const s=generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide;
    if(!current()||session.stop||rows.length>=MAX||chars>=BUDGET)break;
    if(!eligible(s))continue;
    let next=null,caption='';
