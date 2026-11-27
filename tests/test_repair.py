@@ -1,0 +1,13 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from pptx import Presentation
+import base64,io,re
+p=Path(__file__).resolve().parents[1]
+s=re.sub(r'<script src="([^"]+)"></script>',lambda m:'<script>'+ (p/m[1]).read_text().replace('</script','<\\/script')+'</script>',(p/'index.html').read_text())
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e: errors.append(str(e)));page.set_content(s)
+ page.evaluate('''()=>{project=validate({theme:{...themes[1],bg:'#ffffff',fg:'#eeeeee',ac:'#dddddd'},slides:[{...blank(),heading:'Данные',body:Array.from({length:12},(_,i)=>'Тезис '+(i+1)).join('\\n'),source:'Статья, с. 15',notes:'Доклад'},{...blank(),heading:'Ручной',theme:{...themes[0]},body:'Текст'},{...blank(),heading:'Таблица',layout:'chart',body:'2024 | 20\\n2025 | ошибка'},{...blank(),heading:'Свободный',layout:'free',elements:validElements([{kind:'text',text:'Ручной объект',x:10,y:15,w:40,h:15,font:24,color:'#ffffff'}])}]});selected=2;changed();window.before=JSON.stringify(project)}''')
+ page.click('#audit');page.click('#repairOpen');assert page.locator('#repairList input').count()==2,page.locator('#repairSummary').inner_text();assert 'Разделено на 3' in page.locator('#repairList').inner_text();assert page.evaluate('JSON.stringify(project)===window.before');page.locator('#repairList input[data-index="2"]').uncheck();page.click('#repairApply');page.click('#auditClose');assert page.evaluate('''()=>{const old=JSON.parse(window.before);return project.slides.length===6&&project.slides.slice(0,3).map(s=>s.body).join('\\n')===old.slides[0].body&&project.slides.slice(0,3).every(s=>s.source===old.slides[0].source&&contrast(s.theme.bg,s.theme.fg)>=4.5)&&project.slides[0].notes==='Доклад'&&!project.slides[1].notes&&JSON.stringify(project.slides.slice(3))===JSON.stringify(old.slides.slice(1))&&selected===4}''')
+ raw=page.evaluate("async()=>await makePptx().write({outputType:'base64'})");r=Presentation(io.BytesIO(base64.b64decode(raw)));assert len(r.slides)==6;assert any('Тезис 12' in getattr(sh,'text','') for sh in r.slides[2].shapes)
+ page.click('#undo');assert page.evaluate('JSON.stringify(project)===window.before');page.click('#redo');assert page.evaluate('project.slides.length===6');page.click('#audit');page.click('#repairOpen');assert page.locator('#repairList input').count()==1;page.click('#repairCancel');page.click('#auditClose');assert not errors,errors
+ print('PASS: contrast, exact text splitting, source and notes, manual protection, selective preview, PPTX, undo/redo');b.close()

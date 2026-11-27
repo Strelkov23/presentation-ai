@@ -1,0 +1,18 @@
+'use strict';
+(()=>{
+const catalog=[['process','Процесс · 3 этапа','процесс этапы алгоритм'],['timeline','Хронология','время история таймлайн'],['compare','Сравнение · 2 колонки','сравнение альтернативы'],['matrix','Матрица 2 × 2','матрица swot анализ'],['hierarchy','Иерархия','структура организация дерево'],['metrics','Панель показателей','kpi статистика показатели'],['cycle','Цикл обратной связи','цикл система обратная связь'],['pyramid','Пирамида приоритетов','пирамида уровни стратегия']];
+function build(id,t){const a=[],g=()=>`v-${a.length}-${id}`;const put=(kind,x,y,w,h,color,text='',font=22,bold=false,group='')=>a.push({kind,x,y,w,h,color,text,font,bold,group});const text=(v,x,y,w,h,font=22,bold=false,group='')=>put('text',x,y,w,h,t.fg,v,font,bold,group);const shape=(k,x,y,w,h,color=t.ac,group='')=>put(k,x,y,w,h,color,'',24,false,group);const tint=mix(t.bg,t.ac,.22);const header=catalog.find(c=>c[0]===id)[1];text(header,6,5,88,14,32,true);shape('rect',6,20,16,5);const card=(x,y,w,h,title,detail)=>{const key=g();shape('roundRect',x,y,w,h,tint,key);text(title,x+3,y+3,w-6,9,23,true,key);text(detail,x+3,y+14,w-6,h-17,17,false,key)};
+if(id==='process'){for(let i=0;i<3;i++){card(6+i*31,35,25,42,`Этап ${i+1}`,'Описание этапа');if(i<2)shape('rightArrow',32+i*31,51,5,10)}}
+if(id==='timeline'){shape('rect',8,48,84,5);for(let i=0;i<4;i++){const x=8+i*23;shape('ellipse',x,43,6,11);text(`Дата ${i+1}`,x,31,20,10,19,true);text('Событие',x,59,20,18,18)}}
+if(id==='compare'){card(6,32,42,55,'Вариант A','Критерии и аргументы');card(52,32,42,55,'Вариант B','Критерии и аргументы')}
+if(id==='matrix'){for(let i=0;i<4;i++)card(6+i%2*45,28+Math.floor(i/2)*34,43,31,['Сильные стороны','Слабые стороны','Возможности','Риски'][i],'Заполните тезис')}
+if(id==='hierarchy'){card(33,28,34,25,'Уровень 1','Руководство');shape('rect',47.5,53,5,10);shape('rect',18,60,64,5);for(let i=0;i<3;i++)card(6+i*31,68,26,26,`Блок ${i+1}`,'Функция')}
+if(id==='metrics'){for(let i=0;i<3;i++){const x=6+i*31;card(x,34,27,42,'—','Показатель '+(i+1))}text('Укажите единицы измерения и источник данных',6,82,88,10,17)}
+if(id==='cycle'){card(7,35,35,25,'Вход','Данные');card(58,35,35,25,'Выход','Результат');shape('rightArrow',45,42,10,10);card(32,69,36,25,'Оценка','Обратная связь');text('↶',14,68,12,16,36,true);text('↙',75,68,12,16,36,true)}
+if(id==='pyramid'){for(let i=0;i<3;i++){const w=30+i*20,x=(100-w)/2;shape('roundRect',x,30+i*19,w,16,tint);text(`Приоритет ${i+1}`,x+3,32+i*19,w-6,12,21,true)}}
+return validElements(a)}
+function preview(elements,t){const holder=E('div','visual-preview');const canvas=renderSlide({...blank(),layout:'free',theme:t,elements},-1);holder.append(canvas);return holder}
+function insert(id){if(project.slides.length>=100){notice('Максимум 100 слайдов');return}const t={...themeOf(slide())},entry=catalog.find(c=>c[0]===id);if(!entry)return;project.slides.splice(++selected,0,{...blank(),layout:'free',heading:entry[1],theme:t,elements:build(id,t)});changed();notice('Добавлен новый слайд. Разгруппируйте карточку для редактирования её частей.')}
+function render(){const q=$('visualSearch').value.trim().toLowerCase(),panel=$('visualCards'),t=themeOf(slide());panel.replaceChildren();for(const [id,title,keys] of catalog.filter(c=>!q||`${c[1]} ${c[2]}`.toLowerCase().includes(q))){const b=E('button');b.dataset.visual=id;b.append(preview(build(id,t),t),E('span','',title));b.onclick=()=>insert(id);panel.append(b)}if(!panel.children.length)panel.append(E('p','muted','Ничего не найдено'))}
+$('visualSearch').oninput=render;const prior=refresh;refresh=function(){prior();render()};render();
+})();

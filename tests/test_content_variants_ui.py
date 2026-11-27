@@ -1,0 +1,17 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from pptx import Presentation
+import base64,io,re
+root=Path(__file__).resolve().parents[1]
+def inline(m):
+ s=(root/m[1]).read_text()
+ if m[1]=='ai.js':s=s.replace("location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)",'true')
+ return '<script>'+s.replace('</script','<\\/script')+'</script>'
+html=re.sub(r'<script src="([^"]+)"></script>',inline,(root/'index.html').read_text())
+html=html.replace('<script>', '''<script>window.calls=[];window.testMode='partial';window.fetch=async (url,options)=>{if(url==='/api/models')return {ok:true,json:async()=>({models:['demo:local']})};const p=JSON.parse(options.body);calls.push(p);if(testMode==='stop')await new Promise(r=>setTimeout(r,500));if(testMode==='partial'&&p.perspective==='decision')return {ok:false,json:async()=>({error:'Тестовая ошибка'})};const heading=testMode==='duplicate'?'Повтор':p.perspective;return {ok:true,json:async()=>({slides:[{layout:'title',heading},{layout:'body',heading:'Данные',body:'Подтверждённый тезис',source:'Статья',notes:'Доклад'}],report:{stages:['План','Черновик'],matched_quotes:1,warnings:[],limitations:'Проверка человеком'}})}};</script><script>''',1)
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.set_content(html)
+ page.click('#generate');page.select_option('#genmode','variants');page.fill('#topic','Тема');page.fill('#material','Исходная статья');page.select_option('#genTheme','science');old=page.evaluate('JSON.stringify(project)');page.click('#makeai');page.wait_for_function("document.getElementById('aimsg').textContent.includes('Готово вариантов: 2')");assert page.evaluate('JSON.stringify(project)')==old;assert page.evaluate('calls.map(x=>x.perspective)')==['research','decision','learning'];assert page.evaluate('calls.every(x=>x.material===\'Исходная статья\')');assert 'Тестовая ошибка' in page.locator('#variantList').inner_text();page.locator('#variantList select').last.select_option('1');page.locator('#variantList button').last.click();assert page.evaluate("project.slides[0].heading==='learning'&&project.theme.id==='science'&&project.slides[1].source==='Статья'")
+ raw=page.evaluate("async()=>await makePptx().write({outputType:'base64'})");assert len(Presentation(io.BytesIO(base64.b64decode(raw))).slides)==2;page.click('#undo');assert page.evaluate('JSON.stringify(project)')==old
+ page.evaluate("testMode='stop';calls=[]");page.click('#generate');page.click('#makeai');page.wait_for_function('calls.length===1');page.click('#variantStop');page.wait_for_function("document.getElementById('aimsg').textContent.includes('Очередь остановлена')");assert page.evaluate('calls.length')==1;page.fill('#topic','Изменённая тема');page.locator('#variantList button').first.click();assert page.evaluate('JSON.stringify(project)')==old
+ page.evaluate("testMode='duplicate';calls=[]");page.click('#makeai');page.wait_for_function("document.getElementById('aimsg').textContent.includes('Готово вариантов: 3')");assert page.locator('#variantList').inner_text().count('Содержание совпадает')==2;assert not errors,errors;b.close();print('PASS: 3 content profiles, partial failure, preview, export, undo, stop, stale selection and duplicate warning')

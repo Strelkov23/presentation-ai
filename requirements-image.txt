@@ -1,0 +1,7 @@
+# Optional. Install on the target PC before going offline; choose torch build for your hardware.
+torch
+diffusers
+transformers
+accelerate
+safetensors
+Pillow
