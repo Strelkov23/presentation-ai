@@ -6,7 +6,7 @@ function message(s){ui('aimsg').textContent=s}
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
 async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
 ui('genmode').onchange=mode;
-function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','audience','aimodel','genmode','creationImages'].map(id=>ui(id).value),ui('autoFinish').checked])}
+function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','audience','aimodel','genmode','creationImages'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
 async function compareContent(params,theme,autoFinish){
@@ -27,7 +27,7 @@ async function compareContent(params,theme,autoFinish){
    const details=E('details'),content=E('div');details.append(E('summary','','Текст, источники и отчёт'),content);content.style.whiteSpace='pre-wrap';
    function show(){const i=Number(select.value),s=prepared.deck.slides[i];preview.replaceChildren(renderSlide({...s,theme:s.theme||prepared.deck.theme},i));content.textContent=[s.heading,s.body,s.source,s.notes,'Отчёт по черновику:',summary,prepared.report].filter(Boolean).join('\n\n')}
    select.onchange=show;show();const button=E('button','primary','Выбрать этот вариант');button.disabled=true;actions.push(button);
-   button.onclick=async()=>{if(window.creationImagesBusy)return;if(!current()){message('Настройки или проект изменились. Создайте варианты заново.');return}if(ui('creationImages').value==='none'){if(!confirm('Заменить текущий проект вариантом «'+label+'»?'))return;project=validate(prepared.deck);selected=0;ui('gen').hidden=true;changed();notice('Выбран вариант: '+label+'. Проверьте факты и источники.');}else if(!await commitPrepared(prepared,'Выбран вариант: '+label+'. Проверьте факты и источники.'))return;runId++;list.replaceChildren()};
+   button.onclick=async()=>{if(window.creationImagesBusy)return;if(!current()){message('Настройки или проект изменились. Создайте варианты заново.');return}if(ui('creationImages').value==='none'&&!ui('genProof').checked){if(!confirm('Заменить текущий проект вариантом «'+label+'»?'))return;project=validate(prepared.deck);selected=0;ui('gen').hidden=true;changed();notice('Выбран вариант: '+label+'. Проверьте факты и источники.');}else if(!await commitPrepared(prepared,'Выбран вариант: '+label+'. Проверьте факты и источники.'))return;runId++;list.replaceChildren()};
    card.append(E('h3','',label),E('p','muted',`Слайдов: ${prepared.deck.slides.length}. ${duplicate?'Содержание совпадает с предыдущим вариантом.':'Проверьте, отличается ли аргументация.'}`),select,preview,details,button);list.append(card);completed++;
   }catch(e){if(!current())break;failed++;list.append(E('p','warn',label+': '+e.message));}
  }

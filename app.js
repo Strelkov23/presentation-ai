@@ -15,7 +15,7 @@ const layouts=['title','body','metrics','chart','process','quote','image','compa
 const blank=()=>({layout:'body',kicker:'',heading:'Новый слайд',body:'',source:'',notes:''});
 const initial=()=>({version:4,theme:{...themes[1]},slides:[{...blank(),layout:'title',kicker:'Аналитическая студия',heading:'Экономика будущего',body:'Исследования · данные · решения',notes:'Демонстрационная презентация. Все числа на третьем слайде условны.'},{...blank(),kicker:'01 / Введение',heading:'От данных к решениям',body:'Собрать исходные данные\nПроверить методику и качество\nСопоставить показатели\nСформулировать выводы'},{...blank(),layout:'chart',kicker:'02 / Визуализация',heading:'Пример диаграммы',body:'2023 | 42\n2024 | 65\n2025 | 79\n2026 | 88',source:'Условные демонстрационные данные'},{...blank(),layout:'process',kicker:'03 / Методика',heading:'Этапы исследования',body:'Данные | Сбор и проверка\nАнализ | Моделирование\nРешение | Оценка результатов'}]});
 const clean=(x,n)=>typeof x==='string'?x.slice(0,n):''; const hex=x=>typeof x==='string'&&/^#[a-fA-F0-9]{6}$/.test(x);
-function validTheme(t={}){t=t||{};return {id:clean(t.id,30),name:clean(t.name,80),family:clean(t.family,30),style:['classic','frame','stripe'].includes(t.style)?t.style:'classic',bg:hex(t.bg)?t.bg:themes[1].bg,fg:hex(t.fg)?t.fg:themes[1].fg,ac:hex(t.ac)?t.ac:themes[1].ac,font:fonts.includes(t.font)?t.font:'Arial'}}
+function validTheme(t={}){t=t||{};return {id:clean(t.id,30),name:clean(t.name,80),family:clean(t.family,30),style:['classic','frame','stripe'].includes(t.style)?t.style:'classic',bg:hex(t.bg)?t.bg:themes[1].bg,fg:hex(t.fg)?t.fg:themes[1].fg,ac:hex(t.ac)?t.ac:themes[1].ac,font:fonts.includes(t.font)?t.font:'Arial',art:['minimal','bold'].includes(t.art)?t.art:'editorial'}}
 const validSize=x=>[80,90,100,110,120].includes(Number(x))?Number(x):100;
 function validImage(x){return typeof x==='string'&&x.length<=1000000&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(x)?x:''}
 const clamp=(v,min,max,def)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Number(v))):def;
@@ -58,10 +58,10 @@ function download(data,type,name){const url=URL.createObjectURL(new Blob([data],
 $('generate').onclick=()=>{fillGenThemes();$('gen').hidden=false;$('genmsg').textContent='';$('topic').focus()};$('cancelgen').onclick=()=>$('gen').hidden=true;
 function chunkText(text){const out=[];for(let p of lines(text)){while(p.length>180){let split=p.lastIndexOf(' ',180);if(split<60)split=180;out.push(p.slice(0,split).trim());p=p.slice(split).trim()}if(p)out.push(p)}return out}
 function resolveTopic(){const title=$('topic').value.trim();if(title)return cleanMaterialLine(title);const rows=lines($('material').value);const first=rows.find(x=>!/^\[(Источник|Страница|Лист)(?:\s|:)/u.test(x)&&!/^\s*(?:[-*_]\s*){3,}$/.test(x)&&!materialMetadata(cleanMaterialLine(x))&&cleanMaterialLine(x));return first?cleanMaterialLine(first).slice(0,180):''}
-function generatedTheme(){return validTheme(themes.find(t=>t.id===$('genTheme').value)||project.theme)}
+function generatedTheme(){return validTheme({...themes.find(t=>t.id===$('genTheme').value)||project.theme,art:$('genArt').value})}
 function fillGenThemes(){const select=$('genTheme'),previous=select.value;select.replaceChildren(new Option('Текущий дизайн','current'));for(const t of themes)select.add(new Option(t.name,t.id));if([...select.options].some(o=>o.value===previous))select.value=previous;updateGenTheme()}
-function updateGenTheme(){const t=generatedTheme(),e=$('genThemePreview');e.style.background=t.bg;e.style.color=t.fg;e.style.borderLeft='6px solid '+t.ac;e.style.fontFamily=t.font;e.textContent=resolveTopic()||'Заголовок презентации'}
-$('genTheme').onchange=updateGenTheme;$('topic').addEventListener('input',updateGenTheme);$('material').addEventListener('input',updateGenTheme);
+function updateGenTheme(){const t=generatedTheme(),e=$('genThemePreview');e.style.background=t.bg;e.style.color=t.fg;e.style.borderLeft='6px solid '+t.ac;e.style.fontFamily=t.font;e.textContent=resolveTopic()||'Заголовок презентации';e.style.borderLeft=t.art==='minimal'?'1px solid '+t.ac:'6px solid '+t.ac;e.style.background=t.art==='bold'?t.ac:t.bg;e.style.color=t.art==='bold'?(contrast(t.ac,'#ffffff')>=4.5?'#ffffff':'#000000'):t.fg}
+$('genTheme').onchange=updateGenTheme;$('genArt').onchange=updateGenTheme;$('topic').addEventListener('input',updateGenTheme);$('material').addEventListener('input',updateGenTheme);
 // Offline outline: parse document structure, not arbitrary line fragments.
 function cleanMaterialLine(value){return value.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/__([^_]+)__/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^\s*(?:[-*+]\s+|>\s*)/,'').trim()}
 function materialMetadata(txt){return /^(?:ключевые слова|keywords|аннотация|abstract|удк|doi|список литературы|литература|библиография|references)(?:\s*[:：]|\s*$)/iu.test(txt)}
@@ -93,8 +93,15 @@ function extractiveDeck(topic,material,max){
  const seen=new Map();let used=0;for(const g of chosen){const excerpt=g.items[0].text.replace(/[.!?;:]$/u,'').split(/\s+/).slice(0,7).join(' ');const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+x.text).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
  return {deck,total:sections.reduce((n,x)=>n+x.items.length,0),used};
 }
+// Optional full-deck proof before replacing the current project.
+function previewGeneratedDeck(deck,report){
+ return new Promise(resolve=>{const before=JSON.stringify(project),d=E('dialog');d.id='generatedProof';d.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';d.setAttribute('aria-labelledby','generatedProofTitle');const heading=E('h2','','Предпросмотр новой презентации');heading.id='generatedProofTitle';const info=E('p','muted',report),grid=E('div'),tools=E('div','actions'),prev=E('button','','Назад'),next=E('button','','Далее'),status=E('span'),cancel=E('button','','Отмена'),apply=E('button','primary','Заменить проект');grid.id='generatedProofGrid';grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin:12px 0';status.setAttribute('role','status');apply.id='generatedProofApply';cancel.id='generatedProofCancel';prev.id='generatedProofPrev';next.id='generatedProofNext';tools.append(prev,next,status,cancel,apply);d.append(heading,info,tools,grid);document.body.append(d);let page=0,done=false;
+ function render(){const start=page*8,end=Math.min(deck.slides.length,start+8);grid.replaceChildren();for(let i=start;i<end;i++){const s=deck.slides[i],card=E('div','designPreviewCard');card.append(E('strong','',String(i+1)+'. '+s.heading),renderSlide({...s,theme:s.theme||deck.theme},-1));grid.append(card)}status.textContent=(start+1)+'–'+end+' из '+deck.slides.length;prev.disabled=!start;next.disabled=end===deck.slides.length}
+ function finish(ok){if(done)return;done=true;d.close();d.remove();if(ok&&JSON.stringify(project)!==before){notice('Проект изменился. Создайте презентацию заново.');ok=false}resolve(ok)}
+ prev.onclick=()=>{page--;render()};next.onclick=()=>{page++;render()};cancel.onclick=()=>finish(false);apply.onclick=()=>finish(true);d.addEventListener('cancel',e=>{e.preventDefault();finish(false)});render();d.showModal();});
+}
 function commitPrepared(prepared,msg){
- const apply=(deck,extra='')=>{const report=[msg,prepared.report,extra].filter(Boolean).join('\n');if(!confirm(report+'\n\nЗаменить текущий проект новой презентацией?'))return false;project=deck;selected=0;$('gen').hidden=true;changed();if($('notice').textContent==='Сохранено в браузере')notice(report);return true;};
+ const apply=(deck,extra='')=>{const report=[msg,prepared.report,extra].filter(Boolean).join('\n');const commit=()=>{project=deck;selected=0;$('gen').hidden=true;changed();if($('notice').textContent==='Сохранено в браузере')notice(report);return true};if($('genProof').checked)return previewGeneratedDeck(deck,report).then(ok=>ok?commit():false);return confirm(report+'\n\nЗаменить текущий проект новой презентацией?')?commit():false;};
  if($('creationImages').value==='none')return apply(prepared.deck);
  return window.reviewCreationImages(prepared.deck,prepared.imageCandidates).then(r=>r?apply(r.deck,r.report):false);
 }
@@ -125,7 +132,9 @@ window.editorialCandidate=(s,t,variant=0)=>{
  if(s.kicker)tx(s.kicker,6,3,88,7,13,false,fg,10);
  tx(s.heading,6,11,88,17,36,true,fg,22);
  const top=33,bottom=87,step=(bottom-top)/rows.length;
- if(rows.length===1){rect(6,top,88,54,accent);tx(rows[0],11,top+5,78,44,36,true,on,20)}
+ if(t.art==='minimal'){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+3,5,5,accent);tx(v,15,y+2,79,h-4,rows.length===1?34:27,rows.length===1,fg)})}
+ else if(t.art==='bold'&&rows.length>1){rect(6,top,88,54,accent);rows.forEach((v,i)=>{const y=top+i*step,h=step-2;tx(v,11,y+2,78,h-4,28,i===0,on)})}
+ else if(rows.length===1){rect(6,top,88,54,accent);tx(rows[0],11,top+5,78,44,36,true,on,20)}
  else if(variant%3===0){const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+3);rect(x,top,w,54,tint);rect(x,top,w,5,accent);tx(v,x+3,top+9,w-6,40,28,false,ink)})}
  else if(variant%3===1){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,5,h,accent);tx(v,15,y+1,79,h-2,28,false,fg)})}
  else {const w=rows.length===2?43:48;rect(6,top,w,54,accent);tx(rows[0],10,top+4,w-8,46,29,true,on);const n=rows.length-1,hh=54/n;rows.slice(1).forEach((v,i)=>{const x=6+w+3,y=top+i*hh;rect(x,y,91-x,hh-2,tint);tx(v,x+3,y+2,85-x,hh-6,25,false,ink)})}

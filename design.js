@@ -44,8 +44,10 @@ function editorialCover(s,t,i){
  const a=[],fg=accessible(t.bg,t.fg),accent=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12);
  const rect=(x,y,w,h,color,kind='rect')=>a.push({kind,x,y,w,h,color});
  let valid=true;const tx=(text,x,y,w,h,preferred,bold,color,min)=>{if(!text.trim())return;const font=exportTextSize(text,w*13.333333/100,h*7.5/100,preferred,t.font,bold);if(font<min)valid=false;a.push({kind:'text',text,x,y,w,h,font,bold,color})};
- rect(81,0,19,100,accent);rect(85,8,11,20,tint);rect(85,31,11,2,tint);rect(85,36,11,42,tint);rect(7,61,17,1.3,accent);
- tx(s.kicker,7,6,70,10,17,true,fg,12);tx(s.heading,7,18,70,40,46,true,fg,26);tx(s.body,7,66,70,20,27,false,fg,18);tx(s.source,7,91,70,6,12,false,fg,9);
+ if(t.art==='minimal'){rect(7,4,16,5,accent);tx(s.kicker,7,12,86,9,16,true,fg,12);tx(s.heading,7,23,86,39,48,true,fg,26);tx(s.body,7,65,86,17,26,false,fg,18);tx(s.source,7,91,86,6,12,false,fg,9)}
+ else if(t.art==='bold'){const on=contrast(accent,'#ffffff')>=4.5?'#ffffff':'#000000';rect(0,0,100,78,accent);rect(7,6,15,5,tint);tx(s.kicker,7,14,86,8,16,true,on,12);tx(s.heading,7,25,86,47,50,true,on,26);tx(s.body,7,81,86,10,23,false,fg,16);tx(s.source,7,93,86,5,11,false,fg,9)}
+ else {rect(81,0,19,100,accent);rect(85,8,11,20,tint);rect(85,31,11,2,tint);rect(85,36,11,42,tint);rect(7,61,17,1.3,accent);
+ tx(s.kicker,7,6,70,10,17,true,fg,12);tx(s.heading,7,18,70,40,46,true,fg,26);tx(s.body,7,66,70,20,27,false,fg,18);tx(s.source,7,91,70,6,12,false,fg,9)}
  if(!valid)return null;
  const next={...s,layout:'free',elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
