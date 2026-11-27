@@ -22,7 +22,9 @@ function measureVisibleIssues(s,i){const host=E('div','designMeasure');host.setA
 function structural(s){const out=[];if(s.layout==='body'&&lines(s.body).length>8)out.push('Более 8 тезисов: часть скрыта макетом');if(['process','metrics'].includes(s.layout)&&pairs(s.body).length>4)out.push('Более 4 карточек: часть скрыта макетом');if(s.layout==='chart'&&chartData(s.body).length!==lines(s.body).length)out.push('Часть строк диаграммы не отображается');if(s.layout==='comparison'&&s.body.split(/\n\s*---\s*\n/).length!==2)out.push('Сравнение требует ровно двух колонок');return out}
 // Keep the largest readable size unless shrinking actually resolves a warning.
 function bestVisibleFit(s,i){let best=s,issues=visibleIssues(s,i);if(!issues.length)return best;for(const n of [110,100,90,80].filter(n=>n<validSize(s.size))){const candidate={...s,size:n},next=visibleIssues(candidate,i);if(next.length<issues.length&&next.every(x=>issues.includes(x))){best=candidate;issues=next}if(!issues.length)break}return best}
-function plan(original,opts){const deck=copy(original),base=palette(opts.audience,opts.profile);deck.theme=base;let changes=0,protectedCount=0;const issues=[];deck.slides=deck.slides.map((s,i)=>{const prev=original.slides[i];if(s.layout==='free'||s.elements?.length||(opts.preserve&&s.theme&&!s.theme.id.startsWith('smart-'))){s.theme=copy(prev.theme||original.theme);protectedCount++}else{if(opts.layout)s.layout=safeLayout(s);const style=s.layout==='title'||s.layout==='quote'?'frame':opts.profile==='editorial'&&i%3===0?'stripe':'classic';s.theme=validTheme({...base,style});if(s.layout==='image'&&opts.profile==='editorial')s.imageSide=i%2?'left':'right';if(opts.fit){s=bestVisibleFit(s,i)}if(s.layout!==prev.layout||validSize(s.size)!==validSize(prev.size)||s.imageSide!==prev.imageSide||JSON.stringify(s.theme)!==JSON.stringify(prev.theme||original.theme))changes++}
+// Never accept a layout switch that introduces a new measurable defect.
+function checkedLayout(s,i){const layout=safeLayout(s);if(layout===s.layout)return s;const before=new Set([...structural(s),...visibleIssues(s,i)]),next={...s,layout};return [...structural(next),...visibleIssues(next,i)].every(x=>before.has(x))?next:s}
+function plan(original,opts){const deck=copy(original),base=palette(opts.audience,opts.profile);deck.theme=base;let changes=0,protectedCount=0;const issues=[];deck.slides=deck.slides.map((s,i)=>{const prev=original.slides[i];if(s.layout==='free'||s.elements?.length||(opts.preserve&&s.theme&&!s.theme.id.startsWith('smart-'))){s.theme=copy(prev.theme||original.theme);protectedCount++}else{if(opts.layout)s=checkedLayout(s,i);const style=s.layout==='title'||s.layout==='quote'?'frame':opts.profile==='editorial'&&i%3===0?'stripe':'classic';s.theme=validTheme({...base,style});if(s.layout==='image'&&opts.profile==='editorial')s.imageSide=i%2?'left':'right';if(opts.fit){s=bestVisibleFit(s,i)}if(s.layout!==prev.layout||validSize(s.size)!==validSize(prev.size)||s.imageSide!==prev.imageSide||JSON.stringify(s.theme)!==JSON.stringify(prev.theme||original.theme))changes++}
 const warnings=[...structural(s),...visibleIssues(s,i)];if(warnings.length)issues.push({index:i,warnings});return s});return {deck,changes,protectedCount,issues}}
 let pending=null,source=null,comparison=null;
 function clearComparison(){comparison=null;$('designComparePanel').hidden=true;$('designCompareCards').replaceChildren();$('designCompareSlide').replaceChildren()}
@@ -133,20 +135,20 @@ function finishNewDeck(original,max,enabled){
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
   const t=source.theme||deck.theme;
   let s={...source,theme:validTheme({...t,id:'smart-finish'})};
-  const layout=safeLayout(s);if(layout!==s.layout){s.layout=layout;layoutsChanged++}
+  const candidate=checkedLayout(s,result.length);if(candidate.layout!==s.layout){s=candidate;layoutsChanged++}
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
-   const composition=editorialCover(part,part.theme,result.length)||editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1));if(composition){part=composition;visuals++}
+   const composition=safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
-    const i=result.length;let visual=structuredEditorial(part,part.theme,i);if(visual)structuredCount++;if(!visual)visual=window.explicitDiagramCandidate?.(part,part.theme)||window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
-    if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&!visibleIssues(candidate.slide,i).length){visual=candidate.slide;usedIcons.add(candidate.id)}}
+    const i=result.length;let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||safeVisual(part,window.autoVisualCandidate(part,part.theme,true),i);const structured=!!visual;
+    if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi'),count=art==='editorial'?(n===1?3:6):1;
      const choices=Array.from({length:count},(_,v)=>v).sort((a,b)=>Number(lastEditorial===key+':'+a)-Number(lastEditorial===key+':'+b)||(editorialUsage.get(key+':'+a)||0)-(editorialUsage.get(key+':'+b)||0)||a-b);
-     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(next&&!repairIssues(next,i).length&&!reviewWarnings(next,i).includes('Возможное наложение текстовых блоков')){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
+     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
-    if(!visual)visual=window.autoVisualCandidate(part,part.theme);
+    if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
    }
    // Keep the user's selected theme name/palette where no contrast correction was needed.
@@ -160,11 +162,13 @@ function finishNewDeck(original,max,enabled){
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
+function textOverlap(s){if(s.layout!=='free')return false;const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);return a.some((x,j)=>a.slice(j+1).some(y=>Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1))}
+function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
  if(i>0&&/^(?:слайд|ключевые фрагменты|часть|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?$/iu.test(s.heading.trim()))out.push('Обобщённый заголовок: уточните мысль слайда');
- if(s.layout==='free'&&(s.elements||[]).some(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0&&o.text.trim().length>20&&o.font<16&&o.y>=15&&o.y<87))out.push('Мелкий основной текст (менее 16 pt)');if(s.layout==='free'){const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);for(let j=0;j<a.length;j++)for(let k=j+1;k<a.length;k++){const x=a[j],y=a[k];if(Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1)out.push('Возможное наложение текстовых блоков')}}return [...new Set(out)]}
+ if(s.layout==='free'&&(s.elements||[]).some(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0&&o.text.trim().length>20&&o.font<16&&o.y>=15&&o.y<87))out.push('Мелкий основной текст (менее 16 pt)');if(textOverlap(s))out.push('Возможное наложение текстовых блоков');return [...new Set(out)]}
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
 const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
 reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
