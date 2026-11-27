@@ -7,10 +7,10 @@ html=re.sub(r'<script src="([^"]+)"></script>',lambda m:'<script>'+(root/m[1]).r
 ids=['hypothesis','evidence','limits','balance','scenarios','risk','indicator','planfact','comparability']
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_content(html)
-    page.click('#studioTemplateOpen');assert page.locator('#studioTemplateGrid button').count()==25
-    page.select_option('#studioCategory','Наука');assert page.locator('#studioTemplateGrid button').count()==5
-    page.select_option('#studioCategory','Экономика');assert page.locator('#studioTemplateGrid button').count()==5
-    page.select_option('#studioCategory','');page.fill('#studioSearch','межотраслевой');assert page.locator('#studioTemplateGrid button').count()==1
+    page.click('#studioTemplateOpen');assert page.locator('#studioTemplateGrid button').count()==33
+    page.select_option('#studioCategory','Наука');assert page.locator('#studioTemplateGrid button').count()==7
+    page.select_option('#studioCategory','Экономика');assert page.locator('#studioTemplateGrid button').count()==8
+    page.select_option('#studioCategory','');page.fill('#studioSearch','межотраслевой');assert page.locator('#studioTemplateGrid button').count()==2
     page.fill('#studioSearch','');page.evaluate('window.original=JSON.stringify(project.slides[0]);window.n=project.slides.length')
     for id in ids:
         page.locator(f'[data-studio-template={id}]').click()

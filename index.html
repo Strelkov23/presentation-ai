@@ -139,7 +139,15 @@ const catalog=[
  ['risk','Карта рисков','Аналитика','#f4f2f8','#312947','#6b4d99','Arial','риски меры вероятность последствия'],
  ['indicator','Паспорт показателя','Экономика','#f4f2e9','#263935','#28634f','Georgia','методика измерение единица статистика паспорт'],
  ['planfact','План и факт','Экономика','#182f43','#f5f8fa','#aadac7','Arial','сопоставление отклонение план факт'],
- ['comparability','Сопоставимость рядов','Экономика','#f2f5f9','#20334c','#295c84','Arial','пересмотр базовый год дефлятор сравнимость']
+ ['comparability','Сопоставимость рядов','Экономика','#f2f5f9','#20334c','#295c84','Arial','пересмотр базовый год дефлятор сравнимость'],
+ ['invest','Инвестиционный анализ','Экономика','#f3f5ef','#233c34','#286b51','Arial','затраты эффект окупаемость'],
+ ['policy','Экономическая политика','Экономика','#f0f3f8','#193452','#295c84','Arial','регулирование инструменты результат'],
+ ['ioflow','Потоки выпуска','Экономика','#edf5f5','#193a42','#216876','Arial','межотраслевой спрос затраты выпуск'],
+ ['dataquality','Качество данных','Наука','#f7f3e8','#33362d','#536c46','Arial','источник период методика ограничения'],
+ ['swot','SWOT-анализ','Аналитика','#f5eff8','#322743','#6e4b92','Arial','свот сильные слабые возможности угрозы'],
+ ['question','Исследовательский вопрос','Наука','#172d42','#f3f8fa','#a7dcd5','Georgia','вопрос цель предмет исследование'],
+ ['milestones','Контрольные точки','Проекты','#f2f4fa','#27354d','#4b5a94','Arial','сроки ответственность этапы контроль'],
+ ['decisionnote','Решение и поручения','Проекты','#f8f2ea','#3e312b','#8b5138','Arial','решение ответственный сроки поручение']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -199,6 +207,53 @@ if (id==='comparability') {
  }
  rect(6,74,88,18,t.ac);
  tx('Как учтено изменение методики',9,77,82,12,22,true,on);
+}
+// New compositions use native text and shapes, not raster thumbnails.
+if(id==='invest'){
+ tx(name,6,6,88,14,36,true);
+ rect(6,27,42,26,tint);tx('Затраты',9,30,36,9,22,true,soft);tx('Сумма и период',9,41,36,10,19,false,soft);
+ rect(6,57,42,27,tint);tx('Эффект',9,60,36,9,22,true,soft);tx('Оценка результата',9,71,36,10,19,false,soft);
+ rect(52,27,42,57,t.ac);tx('ОКУПАЕМОСТЬ',55,31,36,10,20,true,on);tx('Срок',55,46,36,19,38,true,on,'center');tx('Метод расчёта',55,69,36,11,18,false,on);
+ tx('Источник и допущения',6,89,88,7,15);
+}
+if(id==='policy'){
+ tx(name,6,6,88,14,35,true);
+ const labels=['Проблема','Инструмент','Ожидаемый эффект'];
+ for(let i=0;i<3;i++){const y=26+i*22,x=6+i*7,w=88-i*14;rect(x,y,w,18,i===1?t.ac:tint);const color=i===1?on:soft;tx(labels[i],x+2,y+2,29,14,19,true,color);tx('Заполните по материалу',x+33,y+2,w-35,14,19,false,color)}
+}
+if(id==='ioflow'){
+ tx(name,6,6,88,14,38,true);
+ for(let i=0;i<2;i++){const y=27+i*29;rect(6,y,34,25,tint);tx(['Прямые затраты','Конечный спрос'][i],8,y+2,30,11,20,true,soft);tx('Укажите данные',8,y+15,30,8,17,false,soft)}
+ rect(44,37,10,11,t.ac,'rightArrow');rect(44,66,10,11,t.ac,'rightArrow');
+ rect(58,27,36,54,t.ac);tx('Валовой выпуск',61,33,30,14,24,true,on);tx('Величина и единицы',61,51,30,18,24,false,on);
+ tx('Источник, период и модель расчёта',6,88,88,8,15);
+}
+if(id==='dataquality'){
+ tx(name,6,6,88,14,38,true);
+ const labels=['Источник','Период','Методика','Ограничения'];
+ for(let i=0;i<4;i++){const x=6+45*(i%2),y=25+31*Math.floor(i/2),color=i===3?on:soft;rect(x,y,43,28,i===3?t.ac:tint);tx(labels[i],x+3,y+3,37,9,22,true,color);tx('Уточните по документу',x+3,y+14,37,11,18,false,color)}
+}
+if(id==='swot'){
+ tx(name,6,6,88,14,38,true);
+ tx('Внутренние факторы',6,23,88,7,16,true,accent);
+ for(let i=0;i<4;i++){const x=6+45*(i%2),y=i<2?32:65;rect(x,y,43,26,tint);rect(x,y,2,26,t.ac);tx(['Сильные стороны','Слабые стороны','Возможности','Угрозы'][i],x+4,y+2,37,10,21,true,soft);tx('Добавьте обоснование',x+4,y+14,37,10,17,false,soft)}
+ tx('Внешние факторы',6,59,88,6,16,true,accent);
+}
+if(id==='question'){
+ rect(0,0,100,26,t.ac);tx('ИССЛЕДОВАТЕЛЬСКИЙ ВОПРОС',6,7,88,13,28,true,on);
+ tx('Какой вопрос вы решаете?',6,33,88,25,42,true);rect(6,61,88,.8,t.ac);
+ tx('Цель исследования',6,68,42,10,22,true,accent);tx('Уточните цель',6,80,42,12,20);
+ tx('Предмет исследования',52,68,42,10,22,true,accent);tx('Уточните предмет',52,80,42,12,20);
+}
+if(id==='milestones'){
+ tx(name,6,6,88,14,38,true);rect(13,25,.8,62,t.ac);
+ for(let i=0;i<4;i++){const y=25+i*17;rect(10,y+2,7,12,t.ac,'ellipse');tx('0'+(i+1),10.5,y+3,6,10,16,true,on,'center');tx('Контрольная точка',22,y,43,15,20,true);tx('Срок / ответственный',68,y,26,15,17)}
+}
+if(id==='decisionnote'){
+ tx(name,6,6,88,14,38,true);
+ rect(6,25,88,24,t.ac);tx('Решение',9,28,23,15,25,true,on);tx('Сформулируйте действие',35,28,55,15,24,false,on);
+ tx('Поручение',6,55,42,9,20,true,accent);tx('Ответственный',51,55,26,9,20,true,accent);tx('Срок',80,55,14,9,20,true,accent);
+ for(let i=0;i<2;i++){const y=66+i*13;rect(6,y,88,11,tint);tx('Действие',8,y+1,38,9,18,false,soft);tx('Исполнитель',53,y+1,23,9,18,false,soft);tx('Дата',80,y+1,12,9,17,false,soft)}
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());
