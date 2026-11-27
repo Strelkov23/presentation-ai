@@ -72,6 +72,17 @@ $('genTheme').onchange=()=>{const t=window.brandThemes?.().find(x=>x.id===$('gen
 // Offline outline: parse document structure, not arbitrary line fragments.
 function cleanMaterialLine(value){return value.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/__([^_]+)__/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^\s*(?:[-*+]\s+|>\s*)/,'').trim()}
 function materialMetadata(txt){return /^(?:ключевые слова|keywords|аннотация|abstract|удк|doi|список литературы|литература|библиография|references)(?:\s*[:：]|\s*$)/iu.test(txt)}
+// Rank source excerpts, not generated claims. Never treat a high score as factual proof.
+function excerptPriority(g,topic){
+ const stop=new Set('это как для при или над под что где все его она они наш ваш был были есть быть через между также исследование доклад статья анализ материал'.split(' '));
+ const tokens=v=>new Set((v.toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}]+/gu)||[]).filter(w=>w.length>=4&&!stop.has(w)));
+ const query=tokens(topic+' '+g.heading),text=g.items.map(x=>x.text).join('\n'),words=tokens(text);
+ let hits=0;for(const w of query)if(words.has(w))hits++;
+ const cues=(text.match(/(?:^|\s)(?:установлено|выявлено|показано|получено|составил[аио]?|снизил(?:ся|ась|ось|ись)|увеличил(?:ся|ась|ось|ись)|приводит|обусловлен[оаы]?|заключается|необходимо|ограничен[оаы]?)(?=\s|[.,:;!?]|$)/giu)||[]).length;
+ const boiler=g.items.filter(x=>/^(?:в данной статье|в настоящей статье|в данном разделе|далее рассматривается|в рамках данной работы)(?=\s|[.,:;!?]|$)/iu.test(x.text)).length;
+ const role=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:результаты|выводы|заключение|conclusions?|results)(?:\s|$)/iu.test(g.heading)?3:0;
+ return Math.min(hits,6)*2+Math.min(cues,3)*3+role-boiler*3;
+}
 function extractiveDeck(topic,material,max){
  const deck=[{...blank(),layout:'title',heading:cleanMaterialLine(topic),kicker:material?'ДОКЛАД':'ПЛАН ВЫСТУПЛЕНИЯ',body:''}];
  if(!material){for(const [heading,body] of [['Введение','Уточнить актуальность темы и цель выступления'],['Основные понятия','Добавить определения и ключевые вопросы'],['Анализ','Добавить подтверждённые данные, аргументы и примеры'],['Выводы','Сформулировать результаты и указать источники']].slice(0,max-1))deck.push({...blank(),heading,body,kicker:'Заготовка · без фактов'});return {deck,total:0,used:0}}
@@ -87,18 +98,20 @@ function extractiveDeck(topic,material,max){
   if(heading){flush();skip=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:аннотация|abstract|ключевые слова|keywords|список литературы|литература|библиография|references)$/iu.test(txt);section.heading=txt;continue}
   if(skip)continue;
   for(const sentence of txt.split(/(?<=[.!?])\s+(?=[А-ЯЁA-Z«])/u)){
-   if(sentence.length<12)continue;
+   if(sentence.length<12&&!/[:：|→]/u.test(sentence))continue;
    for(const part of chunkText(sentence))section.items.push({text:part,source:[source,location].filter(Boolean).join(' · ')})
   }
  }
  flush();if(!sections.length)throw Error('Не найден содержательный текст. Вставьте основной раздел статьи.');
- const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||items.map(x=>x.text).join('\n').length+f.text.length>325))push();items.push(f)}push()}
- // First cover different sections, then spend remaining slide budget across the source.
- const cap=Math.max(1,max-1),sample=(a,n)=>Array.from({length:n},(_,i)=>a[n===1?0:Math.round(i*(a.length-1)/(n-1))]);
- const first=groups.filter((g,i)=>!i||g.sectionId!==groups[i-1].sectionId);let chosen=groups;
- if(groups.length>cap){if(first.length>=cap)chosen=sample(first,cap);else{const used=new Set(first),rest=groups.filter(g=>!used.has(g));chosen=[...first,...sample(rest,cap-first.length)].sort((a,b)=>groups.indexOf(a)-groups.indexOf(b))}}
+ const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||items[0].source!==f.source||items.map(x=>x.text).join('\n').length+1+f.text.length>325))push();items.push(f)}push()}
+ // Prefer informative excerpts within sections, then fill unused capacity. Keep source order.
+ const cap=Math.max(1,max-1),scores=new Map(groups.map((g,i)=>[g,{score:excerptPriority(g,topic),i}]));
+ const rank=(a,b)=>scores.get(b).score-scores.get(a).score||scores.get(a).i-scores.get(b).i;
+ const best=new Map();for(const g of groups){const prev=best.get(g.sectionId);if(!prev||rank(g,prev)<0)best.set(g.sectionId,g)}
+ let chosen=groups;
+ if(groups.length>cap){const representatives=[...best.values()].sort(rank);if(representatives.length>=cap)chosen=representatives.slice(0,cap);else{const used=new Set(representatives);chosen=[...representatives,...groups.filter(g=>!used.has(g)).sort(rank).slice(0,cap-representatives.length)]}chosen.sort((a,b)=>scores.get(a).i-scores.get(b).i)}
  const seen=new Map();let used=0;for(const g of chosen){const excerpt=g.items[0].text.replace(/[.!?;:]$/u,'').split(/\s+/).slice(0,7).join(' ');const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+x.text).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
- return {deck,total:sections.reduce((n,x)=>n+x.items.length,0),used};
+ return {deck,total:sections.reduce((n,x)=>n+x.items.length,0),used,sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size};
 }
 // Optional full-deck proof before replacing the current project.
 function previewGeneratedDeck(deck,report){
@@ -114,7 +127,7 @@ function commitPrepared(prepared,msg){
 }
 function commitGenerated(raw,max,msg,enabled=$('autoFinish').checked){return commitPrepared(window.finishNewDeck(raw,max,enabled),msg)}
 $('make').onclick=async()=>{if(window.creationImagesBusy)return;const material=$('material').value.trim(),topic=resolveTopic(),max=Number($('count').value);try{
- if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max);const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов основного текста. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
+ if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max);const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов, охвачено разделов ${r.sectionsUsed} из ${r.sectionsTotal}. Отбор по теме и текстовым признакам результатов. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
  if(!topic||!material){$('genmsg').textContent='Введите тему и материал.';return}const chunks=chunkText(material),groups=[];let g=[];for(const c of chunks){if(g.length&&(g.length>=4||g.join('\n').length+c.length>340)){groups.push(g);g=[]}g.push(c)}if(g.length)groups.push(g);if(groups.length+1>max){$('genmsg').textContent=`Материалу требуется ${groups.length+1} слайдов. Выберите больше слайдов или сократите текст. Ничего не отброшено.`;return}
  await commitGenerated({theme:generatedTheme(),slides:[{...blank(),layout:'title',heading:topic,kicker:'Презентация по материалам пользователя'},...groups.map((g,i)=>({...blank(),heading:'Часть '+(i+1),kicker:topic.slice(0,100),body:g.join('\n'),notes:g.join('\n')}))]},max,'Презентация собрана из исходного материала.');
  }catch(e){$('genmsg').textContent=e.message}};
