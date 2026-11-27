@@ -44,10 +44,30 @@ function editorialCover(s,t,i){
  const a=[],fg=accessible(t.bg,t.fg),accent=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12);
  const rect=(x,y,w,h,color,kind='rect')=>a.push({kind,x,y,w,h,color});
  let valid=true;const tx=(text,x,y,w,h,preferred,bold,color,min)=>{if(!text.trim())return;const font=exportTextSize(text,w*13.333333/100,h*7.5/100,preferred,t.font,bold);if(font<min)valid=false;a.push({kind:'text',text,x,y,w,h,font,bold,color})};
- rect(81,0,19,100,accent);rect(85,8,11,19,tint,'ellipse');rect(85,31,11,19,tint,'ellipse');rect(85,54,11,19,tint,'ellipse');rect(7,61,17,1.3,accent);
+ rect(81,0,19,100,accent);rect(85,8,11,20,tint);rect(85,31,11,2,tint);rect(85,36,11,42,tint);rect(7,61,17,1.3,accent);
  tx(s.kicker,7,6,70,10,17,true,fg,12);tx(s.heading,7,18,70,40,46,true,fg,26);tx(s.body,7,66,70,20,27,false,fg,18);tx(s.source,7,91,70,6,12,false,fg,9);
  if(!valid)return null;
  const next={...s,layout:'free',elements:validElements(a)};
+ return visibleIssues(next,i).length?null:next;
+}
+// Role-aware compositions use the same inset, palette and accent band as the cover.
+// A heading alone never turns ordinary prose into a quotation or invented conclusion.
+function editorialRole(s,t,i,isLast){
+ if(s.image||s.elements?.length||!s.heading.trim())return null;
+ const rows=lines(s.body),closing=isLast&&s.layout==='body'&&/^(?:\d+(?:\.\d+)*\.?\s+)?(?:выводы|заключение|итоги|резюме|conclusions?|summary)(?:\s*[:·–—-].*)?$/iu.test(s.heading.trim()),section=s.layout==='body'&&!s.body.trim()&&/^(?:раздел|часть|глава)\s+\S/iu.test(s.heading.trim());
+ const quote=s.layout==='quote'&&s.body.trim();
+ if(!closing&&!section&&!quote)return null;
+ if(closing&&(!rows.length||rows.length>3||s.body.length>360))return null;
+ const a=[],fg=accessible(t.bg,t.fg),accent=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),on=contrast(accent,'#ffffff')>=4.5?'#ffffff':'#000000',soft=accessible(tint,fg);
+ const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
+ let valid=true;const tx=(text,x,y,w,h,preferred,bold,color,min)=>{if(!text.trim())return;const font=exportTextSize(text,w*13.333333/100,h*7.5/100,preferred,t.font,bold);if(font<min)valid=false;a.push({kind:'text',text,x,y,w,h,font,bold,color})};
+ if(section){rect(0,0,19,100,accent);rect(4,8,11,20,tint);rect(4,31,11,2,tint);rect(4,36,11,42,tint);tx(s.kicker,26,10,67,10,17,true,fg,12);tx(s.heading,26,27,67,45,46,true,fg,26);rect(26,77,17,1.3,accent)}
+ else {rect(6,30,88,57,quote?tint:accent);rect(6,30,5,57,quote?accent:tint);tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,17,36,true,fg,22);
+  if(quote)tx(s.body,15,37,75,43,34,true,soft,22);
+  else {const h=51/rows.length;rows.forEach((v,j)=>{if(j)rect(15,33+j*h,75,.3,tint);tx(v,15,34+j*h,75,h-3,29,true,on,18)})}
+ }
+ tx(s.source,section?26:6,91,section?67:88,6,11,false,fg,9);
+ if(!valid)return null;const next={...s,layout:'free',elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
 }
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
@@ -55,7 +75,7 @@ window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0;
  const result=[],imageCandidates=[];
- for(const source of deck.slides){
+ for(const [sourceIndex,source] of deck.slides.entries()){
   if(repairProtected(source)){result.push(source);continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
   const t=source.theme||deck.theme;
@@ -64,7 +84,7 @@ window.finishNewDeck=(original,max,enabled)=>{
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
-   const cover=editorialCover(part,part.theme,result.length);if(cover){part=cover;visuals++}
+   const composition=editorialCover(part,part.theme,result.length)||editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1));if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;let visual=window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
     if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
