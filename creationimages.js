@@ -32,8 +32,8 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    if(!current()||session.stop||rows.length>=MAX||chars>=BUDGET)break;
    if(!eligible(s))continue;
    let next=null,caption='';
-   if(assets.length){const ranked=assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET).map(a=>({a,n:window.creationLibraryScore(s.heading+' '+s.body,a)})).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||a.a.name.localeCompare(b.a.name,'ru'));
-    for(const {a} of ranked){const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=a.credit||'Локальная библиотека · источник не указан';break;}}}
+   if(assets.length){const {choice,reason}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
+    if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}}
    if(!next&&ready&&attempts<MAX){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${MAX})…`);try{
     const out=await api('/api/image/generate',{prompt:clean(`${s.heading}. ${s.body}\nКонцептуальная иллюстрация, без надписей, без чисел и логотипов.`,800),shape:'landscape',steps:20,seed:null});
     if(!current())return null;
