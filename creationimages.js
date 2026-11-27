@@ -6,7 +6,7 @@ const MAX=4, BUDGET=2_000_000;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genmode','aimodel','audience','creationImages'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genmode','aimodel','audience','creationImages'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
 function fits(s,theme,i){const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);host.append(art);document.body.append(host);try{const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot');return !!c&&c.scrollHeight<=c.clientHeight+3&&c.scrollWidth<=c.clientWidth+3&&h.getBoundingClientRect().bottom<f.getBoundingClientRect().top;}finally{host.remove();}}
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}

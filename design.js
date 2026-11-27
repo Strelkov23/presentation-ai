@@ -76,7 +76,7 @@ function editorialRole(s,t,i,isLast){
 window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0;
- const result=[],imageCandidates=[];
+ const result=[],imageCandidates=[],usedIcons=new Set();
  for(const [sourceIndex,source] of deck.slides.entries()){
   if(repairProtected(source)){result.push(source);continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
@@ -89,6 +89,7 @@ window.finishNewDeck=(original,max,enabled)=>{
    const composition=editorialCover(part,part.theme,result.length)||editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1));if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;let visual=window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
+    if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&!visibleIssues(candidate.slide,i).length){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
     if(!visual)visual=window.autoVisualCandidate(part,part.theme);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
@@ -100,7 +101,7 @@ window.finishNewDeck=(original,max,enabled)=>{
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 };
 // Paginated visual review of actual slide compositions. Does not modify the project.
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
