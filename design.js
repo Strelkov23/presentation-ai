@@ -108,7 +108,7 @@ function structuredEditorial(s,t,i){
 window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
- const result=[],imageCandidates=[],usedIcons=new Set();
+ const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null;
  for(const [sourceIndex,source] of deck.slides.entries()){
   if(repairProtected(source)){result.push(source);continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
@@ -122,7 +122,11 @@ window.finishNewDeck=(original,max,enabled)=>{
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;let visual=structuredEditorial(part,part.theme,i);if(visual)structuredCount++;if(!visual)visual=window.explicitDiagramCandidate?.(part,part.theme)||window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&!visibleIssues(candidate.slide,i).length){visual=candidate.slide;usedIcons.add(candidate.id)}}
-    if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
+    if(!visual&&window.editorialCandidate){
+     const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi'),count=art==='editorial'?(n===1?3:6):1;
+     const choices=Array.from({length:count},(_,v)=>v).sort((a,b)=>Number(lastEditorial===key+':'+a)-Number(lastEditorial===key+':'+b)||(editorialUsage.get(key+':'+a)||0)-(editorialUsage.get(key+':'+b)||0)||a-b);
+     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(next&&!repairIssues(next,i).length&&!reviewWarnings(next,i).includes('Возможное наложение текстовых блоков')){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
+    }
     if(!visual)visual=window.autoVisualCandidate(part,part.theme);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
    }
@@ -133,7 +137,7 @@ window.finishNewDeck=(original,max,enabled)=>{
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 };
 // Paginated visual review of actual slide compositions. Does not modify the project.
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];

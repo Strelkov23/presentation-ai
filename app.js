@@ -141,9 +141,16 @@ window.editorialCandidate=(s,t,variant=0)=>{
  const top=33,bottom=87,step=(bottom-top)/rows.length;
  if(t.art==='minimal'){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+3,5,5,accent);tx(v,15,y+2,79,h-4,rows.length===1?34:27,rows.length===1,fg)})}
  else if(t.art==='bold'&&rows.length>1){rect(6,top,88,54,accent);rows.forEach((v,i)=>{const y=top+i*step,h=step-2;tx(v,11,y+2,78,h-4,28,i===0,on)})}
- else if(rows.length===1){rect(6,top,88,54,accent);tx(rows[0],11,top+5,78,44,36,true,on,20)}
- else if(variant%3===0){const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+3);rect(x,top,w,54,tint);rect(x,top,w,5,accent);tx(v,x+3,top+9,w-6,40,28,false,ink)})}
- else if(variant%3===1){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,5,h,accent);tx(v,15,y+1,79,h-2,28,false,fg)})}
+ else if(rows.length===1){
+  if(variant===1){rect(6,top,5,54,accent);tx(rows[0],15,top+3,79,48,38,true,fg,22)}
+  else if(variant===2){rect(6,top,88,54,tint);rect(6,top,88,5,accent);tx(rows[0],11,top+10,78,39,36,true,ink,20)}
+  else{rect(6,top,88,54,accent);tx(rows[0],11,top+5,78,44,36,true,on,20)}
+ }
+ else if(variant===3){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,13,h,accent);tx(String(i+1).padStart(2,'0'),8,y+1,9,h-2,26,true,on,16);rect(22,y,72,h,tint);tx(v,25,y+1,66,h-2,27,false,ink)})}
+ else if(variant===4){const w=rows.length===2?43:48;rect(6,top,85-w,54,tint);tx(rows[0],10,top+4,77-w,46,29,true,ink);const n=rows.length-1,hh=54/n;rows.slice(1).forEach((v,i)=>{const x=94-w,y=top+i*hh;rect(x,y,w,hh-2,accent);tx(v,x+4,y+2,w-8,hh-6,25,false,on)})}
+ else if(variant===5){rows.forEach((v,i)=>{const y=top+i*step,h=step-2,fill=i%2===0?tint:accent;rect(6,y,88,h,fill);tx(v,10,y+1,80,h-2,28,false,i%2===0?ink:on)})}
+ else if(variant===0){const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+3);rect(x,top,w,54,tint);rect(x,top,w,5,accent);tx(v,x+3,top+9,w-6,40,28,false,ink)})}
+ else if(variant===1){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,5,h,accent);tx(v,15,y+1,79,h-2,28,false,fg)})}
  else {const w=rows.length===2?43:48;rect(6,top,w,54,accent);tx(rows[0],10,top+4,w-8,46,29,true,on);const n=rows.length-1,hh=54/n;rows.slice(1).forEach((v,i)=>{const x=6+w+3,y=top+i*hh;rect(x,y,91-x,hh-2,tint);tx(v,x+3,y+2,85-x,hh-6,25,false,ink)})}
  if(s.source)tx(s.source,6,91,88,6,11,false,fg,8);
  return valid?{...s,layout:'free',elements:validElements(a)}:null;
