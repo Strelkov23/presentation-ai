@@ -90,7 +90,7 @@ function editorialRole(s,t,i,isLast){
 // Use specialized compositions only when all required labels are explicitly present.
 function structuredEditorial(s,t,i){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
- const rows=lines(s.body);if(rows.length<2||rows.length>3||s.body.length>360)return null;
+ const rows=lines(s.body);if(rows.length<2||rows.length>4||s.body.length>460)return null;
  const labels=rows.map(v=>v.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u));if(labels.some(x=>!x))return null;
  const specs=[
   [/гипотез/iu,['гипотеза','критерий проверки','что опровергнет гипотезу'],'hypothesis'],
@@ -101,7 +101,13 @@ function structuredEditorial(s,t,i){
   [/риск/iu,['риск','последствия','меры'],'risk'],
   [/паспорт показателя/iu,['определение','единица','методика'],'indicator'],
   [/план.*факт/iu,['план','факт','отклонение'],'planfact'],
-  [/сопоставим/iu,['до изменения','после изменения','поправка'],'comparability']
+  [/сопоставим/iu,['до изменения','после изменения','поправка'],'comparability'],
+  [/методолог|дизайн исследования/iu,['объект','метод','данные'],'methodology'],
+  [/инвестици/iu,['затраты','эффект','срок окупаемости'],'investment'],
+  [/экономическ.*политик|меры регулирования/iu,['проблема','инструмент','ожидаемый эффект'],'policy'],
+  [/межотраслев.*анализ|межотраслев.*модел/iu,['прямые затраты','конечный спрос','валовой выпуск'],'inputoutput'],
+  [/качество данных|проверка данных/iu,['источник','период','методика','ограничения'],'dataquality'],
+  [/swot|свот/iu,['сильные стороны','слабые стороны','возможности','угрозы'],'swot']
  ];
  const norm=v=>v.trim().toLocaleLowerCase('ru'),keys=labels.map(x=>norm(x[1]));
  const matches=specs.filter(([re,k])=>re.test(s.heading)&&k.length===keys.length&&k.every(x=>keys.includes(x)));
@@ -120,6 +126,11 @@ function structuredEditorial(s,t,i){
  else if(role==='evidence'){block(0,6,31,39,56,ac,on);block(1,48,31,46,56,tint,soft)}
  else if(role==='balance'){block(0,6,31,38,56,tint,soft);block(1,56,31,38,56,tint,soft);tx('↔',46,48,8,18,30,true,ac,16)}
  else if(role==='scenarios'){for(let n=0;n<3;n++)block(n,6+30*n,31,28,56,n===1?ac:tint,n===1?on:soft)}
+ else if(role==='methodology'){block(0,6,31,43,56,ac,on);block(1,52,31,42,27,tint,soft);block(2,52,60,42,27,tint,soft)}
+ else if(role==='investment'){block(0,6,31,43,27,tint,soft);block(1,6,60,43,27,tint,soft);block(2,52,31,42,56,ac,on)}
+ else if(role==='policy'){block(0,6,31,28,56,tint,soft);block(1,36,31,28,56,ac,on);block(2,66,31,28,56,tint,soft)}
+ else if(role==='inputoutput'){block(0,6,31,43,27,tint,soft);block(1,6,60,43,27,tint,soft);block(2,52,31,42,56,ac,on)}
+ else if(role==='dataquality'||role==='swot'){for(let n=0;n<4;n++){const highlight=role==='dataquality'&&n===3;block(n,6+45*(n%2),31+29*Math.floor(n/2),43,27,highlight?ac:tint,highlight?on:soft)}}
  else {for(let n=0;n<3;n++){const y=31+n*19;rect(6,y,5,17,ac);tx(items[n][1]+':',14,y,29,17,21,true,fg,16);tx(items[n][2],46,y,48,17,23,false,fg,18)}}
  tx(s.source,6,91,88,6,11,false,fg,9);
  if(!ok)return null;const next={...s,layout:'free',elements:validElements(a)};
