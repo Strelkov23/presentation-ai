@@ -88,7 +88,7 @@ window.finishNewDeck=(original,max,enabled)=>{
   for(let part of parts){
    const composition=editorialCover(part,part.theme,result.length)||editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1));if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
-    const i=result.length;let visual=window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
+    const i=result.length;let visual=window.explicitDiagramCandidate?.(part,part.theme)||window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&!visibleIssues(candidate.slide,i).length){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
     if(!visual)visual=window.autoVisualCandidate(part,part.theme);
