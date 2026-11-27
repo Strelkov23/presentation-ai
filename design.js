@@ -198,9 +198,18 @@ function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibl
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
  if(i>0&&/^(?:слайд|ключевые фрагменты|часть|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?$/iu.test(s.heading.trim()))out.push('Обобщённый заголовок: уточните мысль слайда');
  if(s.layout==='free'&&(s.elements||[]).some(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0&&o.text.trim().length>20&&o.font<16&&o.y>=15&&o.y<87))out.push('Мелкий основной текст (менее 16 pt)');if(textOverlap(s))out.push('Возможное наложение текстовых блоков');return [...new Set(out)]}
+// Read-only structured report shared by the editor and benchmark.
+window.presentationQualityReport=(input)=>{
+ const deck=validate(input),previous=measurementCache;measurementCache=new Map();
+ try{
+  const slides=deck.slides.map((s,i)=>({index:i+1,heading:s.heading,layout:s.layout,warnings:reviewWarnings({...s,theme:s.theme||deck.theme},i)}));
+  const counts={};for(const s of slides)for(const w of s.warnings)counts[w]=(counts[w]||0)+1;
+  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
+ }finally{measurementCache=previous}
+};
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
 const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
-reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
+reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewDownload">Отчёт JSON</button><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
 document.body.append(reviewDialog);let reviewPage=0,reviewCache=new Map();
 function cachedReview(i){if(!reviewCache.has(i))reviewCache.set(i,reviewWarnings(project.slides[i],i));return reviewCache.get(i)}
 function renderReview(){
@@ -215,6 +224,7 @@ function renderReview(){
 reviewOpen.onclick=()=>{reviewCache=new Map();$('deckReviewFlagged').checked=false;reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};
 $('deckReviewFlagged').onchange=()=>{reviewPage=0;renderReview()};
 $('deckReviewPrev').onclick=()=>{reviewPage--;renderReview()};$('deckReviewNext').onclick=()=>{reviewPage++;renderReview()};$('deckReviewClose').onclick=()=>reviewDialog.close();
+$('deckReviewDownload').onclick=()=>{try{download(JSON.stringify(window.presentationQualityReport(project),null,2),'application/json',filename()+'-quality.json')}catch(e){notice('Не удалось создать отчёт: '+e.message)}};
 reviewDialog.addEventListener('close',()=>reviewCache.clear());
 // Check the complete deck before downloading; process in small batches to keep the UI responsive.
 const originalPptx=$('pptx').onclick;

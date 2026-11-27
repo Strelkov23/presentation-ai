@@ -61,6 +61,8 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['content_check'] = check(case, deck)
+        result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
+        write_json(directory/'layout-check.json',result['layout_check'])
         page.evaluate("""deck=>{project=validate(deck);selected=0;changed();
             const p=document.createElement('div');p.id='benchmark-preview';
             p.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;z-index:2147483647;background:white';
@@ -134,7 +136,9 @@ def main():
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
         finally:
             browser.close()
-    return int(any(r['status']!='pass' for r in results))
+    if any(r['status']=='error' or r['browser_errors'] or r['blocked_browser_requests'] for r in results):
+        return 2
+    return int(any(r['status']!='pass' or r['layout_check']['flagged'] for r in results))
 
 if __name__ == '__main__':
     raise SystemExit(main())

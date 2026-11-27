@@ -28,6 +28,9 @@ class BrowserBenchmark(unittest.TestCase):
                     self.assertFalse(r['browser_errors'],r)
                     self.assertFalse(r['blocked_browser_requests'],r)
                     self.assertFalse(r['content_check']['missing_fragments'],r)
+                    layout=json.loads((output/'layout-check.json').read_text())
+                    self.assertEqual(layout['total'],len(deck['slides']))
+                    self.assertEqual(layout['flagged'],sum(bool(s['warnings']) for s in layout['slides']))
                 finally:
                     browser.close()
         finally:
