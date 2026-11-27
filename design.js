@@ -7,7 +7,18 @@ function accessible(bg,fg,min=4.5){if(contrast(bg,fg)>=min)return fg;for(let i=1
 function palette(audience,profile){const t=themes.find(t=>t.id===familyByAudience[audience])||themes[0];let bg=t.bg,fg=t.fg,ac=t.ac;if(profile==='editorial'){bg=mix('#ffffff',t.ac,.07);fg='#172033'}if(profile==='contrast'){bg='#111827';fg='#f8fafc';ac=mix(t.ac,'#ffffff',.45)}return validTheme({...t,id:'smart-'+audience+'-'+profile,name:t.name+' / '+variants[profile],bg,fg:accessible(bg,fg),ac:accessible(bg,ac),style:'classic'})}
 // Do not reinterpret narrative prose or alter specialized slides. A change must preserve every input row.
 function safeLayout(s){if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
-function visibleIssues(s,i){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,i);host.append(art);document.body.append(host);try{const out=[];const foot=art.querySelector('.foot');const footTop=foot?.getBoundingClientRect().top??art.getBoundingClientRect().bottom;const content=art.querySelector('.content');const heading=art.querySelector('h1');if(content&&(content.scrollHeight>content.clientHeight+3||content.getBoundingClientRect().bottom>footTop+2))out.push('Текст или блок заходит в нижнюю область');if(heading&&(heading.scrollHeight>heading.clientHeight+3||heading.getBoundingClientRect().bottom>footTop))out.push('Заголовок не помещается');for(const e of art.querySelectorAll('.imagecaption,.item,.comparecard,.freeobj.text'))if(e.scrollHeight>e.clientHeight+3||e.scrollWidth>e.clientWidth+3){out.push('Содержимое объекта обрезается');break}for(const e of art.querySelectorAll('.chartrow label'))if(e.scrollWidth>e.clientWidth+3){out.push('Подпись диаграммы сокращается');break}return out}finally{host.remove()}}
+// Cache only within a synchronous finishing pass. Images are excluded because
+// their decoding can change layout, and large keys would waste memory.
+let measurementCache=null;
+function visibleIssues(s,i){
+ if(!measurementCache||s.image||s.elements?.some(o=>o.image))return measureVisibleIssues(s,i);
+ const key=JSON.stringify([i,themeOf(s),s]);if(key.length>16000)return measureVisibleIssues(s,i);
+ if(measurementCache.has(key))return measurementCache.get(key).slice();
+ const out=measureVisibleIssues(s,i);
+ if(measurementCache.size<256)measurementCache.set(key,out.slice());
+ return out;
+}
+function measureVisibleIssues(s,i){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,i);host.append(art);document.body.append(host);try{const out=[];const foot=art.querySelector('.foot');const footTop=foot?.getBoundingClientRect().top??art.getBoundingClientRect().bottom;const content=art.querySelector('.content');const heading=art.querySelector('h1');if(content&&(content.scrollHeight>content.clientHeight+3||content.getBoundingClientRect().bottom>footTop+2))out.push('Текст или блок заходит в нижнюю область');if(heading&&(heading.scrollHeight>heading.clientHeight+3||heading.getBoundingClientRect().bottom>footTop))out.push('Заголовок не помещается');for(const e of art.querySelectorAll('.imagecaption,.item,.comparecard,.freeobj.text'))if(e.scrollHeight>e.clientHeight+3||e.scrollWidth>e.clientWidth+3){out.push('Содержимое объекта обрезается');break}for(const e of art.querySelectorAll('.chartrow label'))if(e.scrollWidth>e.clientWidth+3){out.push('Подпись диаграммы сокращается');break}return out}finally{host.remove()}}
 function structural(s){const out=[];if(s.layout==='body'&&lines(s.body).length>8)out.push('Более 8 тезисов: часть скрыта макетом');if(['process','metrics'].includes(s.layout)&&pairs(s.body).length>4)out.push('Более 4 карточек: часть скрыта макетом');if(s.layout==='chart'&&chartData(s.body).length!==lines(s.body).length)out.push('Часть строк диаграммы не отображается');if(s.layout==='comparison'&&s.body.split(/\n\s*---\s*\n/).length!==2)out.push('Сравнение требует ровно двух колонок');return out}
 function plan(original,opts){const deck=copy(original),base=palette(opts.audience,opts.profile);deck.theme=base;let changes=0,protectedCount=0;const issues=[];deck.slides=deck.slides.map((s,i)=>{const prev=original.slides[i];if(s.layout==='free'||(opts.preserve&&s.theme&&!s.theme.id.startsWith('smart-'))){s.theme=copy(prev.theme||original.theme);protectedCount++}else{if(opts.layout)s.layout=safeLayout(s);const style=s.layout==='title'||s.layout==='quote'?'frame':opts.profile==='editorial'&&i%3===0?'stripe':'classic';s.theme=validTheme({...base,style});if(s.layout==='image'&&opts.profile==='editorial')s.imageSide=i%2?'left':'right';if(opts.fit){const start=validSize(s.size);for(const n of [start,...[110,100,90,80].filter(n=>n<start)]){s.size=n;if(!visibleIssues(s,i).length)break}}if(s.layout!==prev.layout||validSize(s.size)!==validSize(prev.size)||s.imageSide!==prev.imageSide||JSON.stringify(s.theme)!==JSON.stringify(prev.theme||original.theme))changes++}
 const warnings=[...structural(s),...visibleIssues(s,i)];if(warnings.length)issues.push({index:i,warnings});return s});return {deck,changes,protectedCount,issues}}
@@ -105,7 +116,7 @@ function structuredEditorial(s,t,i){
  return repairIssues(next,i).length?null:next;
 }
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
-window.finishNewDeck=(original,max,enabled)=>{
+function finishNewDeck(original,max,enabled){
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
  const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null;
@@ -138,7 +149,8 @@ window.finishNewDeck=(original,max,enabled)=>{
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
  return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
-};
+}
+window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
