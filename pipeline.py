@@ -3,6 +3,20 @@ import json, re
 
 NUMBER = re.compile(r'(?<!\w)\d+(?:[.,]\d+)?(?:\s*%)?')
 
+def fragment_windows(section):
+    # Prefer paragraph/sentence/word boundaries without dropping source characters.
+    start=0
+    while start<len(section):
+        end=min(start+900,len(section))
+        if end<len(section):
+            window=section[start:end]
+            for pattern in (r'\n\s*\n',r'[.!?…][»”"]?\s+',r'\s+'):
+                cuts=[m.end() for m in re.finditer(pattern,window) if m.end()>=450]
+                if cuts:
+                    end=start+cuts[-1];break
+        yield section[start:end]
+        start=end
+
 def chunks(material):
     # Do not let a fragment cross document/page/sheet boundaries. Labels come
     # from the visible, editable material; they are not authenticated citations.
@@ -18,8 +32,7 @@ def chunks(material):
     if start<len(material):sections.append((material[start:],filename,location))
     result=[]
     for section,name,place in sections:
-        for i in range(0,len(section),900):
-            value=section[i:i+900]
+        for value in fragment_windows(section):
             if not value.strip():continue
             f={'id':f'M{len(result)+1:02d}','text':value}
             if name:f['document']=name[:120]
@@ -46,14 +59,17 @@ def evidence(raw_slides, slides, fragments):
 def number_tokens(text):
     return {re.sub(r'\s','',m).replace(',', '.') for m in NUMBER.findall(text)}
 
-def coverage(slides, fragments):
-    # Source labels are produced only by evidence(); count matches, not verified claims.
+def matched_sources(slides, fragments):
     lookup={f['id']:f for f in fragments}
-    ids=[]; quotes=set(); supported=0
-    for s in slides[1:]:
+    for i,s in enumerate(slides[1:],2):
         match=re.match(r'^Материал (M\d+)(?: \([^\n]*?\))?: «(.*)»$',s['source'],re.S)
         if match and match[1] in lookup and match[2] in lookup[match[1]]['text']:
-            ids.append(match[1]);quotes.add((match[1],match[2]));supported+=1
+            yield i,s,lookup[match[1]],match[2]
+
+def coverage(slides, fragments):
+    lookup={f['id']:f for f in fragments}
+    matches=list(matched_sources(slides,fragments))
+    ids=[f['id'] for _,_,f,_ in matches];quotes={(f['id'],q) for _,_,f,q in matches};supported=len(matches)
     used=set(ids)
     documents={f.get('document','') for f in fragments if f.get('document')}
     used_documents={lookup[i].get('document','') for i in used}-{''}
@@ -62,9 +78,25 @@ def coverage(slides, fragments):
 def unsupported_numbers(slides, material):
     return number_tokens('\n'.join(s['heading']+'\n'+s['body']+'\n'+s['notes'] for s in slides))-number_tokens(material)
 
+def source_details(slides, fragments):
+    used={f['id'] for _,_,f,_ in matched_sources(slides,fragments)}
+    return {'used_ids':[f['id'] for f in fragments if f['id'] in used],
+            'unused_ids':[f['id'] for f in fragments if f['id'] not in used],
+            'unused_documents':sorted({f['document'] for f in fragments if f.get('document')}-{f['document'] for f in fragments if f.get('document') and f['id'] in used})}
+
+def fragment_number_gaps(slides, fragments):
+    for i,s,f,_ in matched_sources(slides,fragments):
+        missing=number_tokens(s['heading']+'\n'+s['body'])-number_tokens(f['text'])
+        if missing:yield i,f['id'],missing
+
 def revision_safe(draft, revised, material, fragments, count):
     if abs(len(revised)-count)>abs(len(draft)-count):return False
     if unsupported_numbers(revised,material)-unsupported_numbers(draft,material):return False
+    before_ids={f['id'] for _,_,f,_ in matched_sources(draft,fragments)}
+    after_ids={f['id'] for _,_,f,_ in matched_sources(revised,fragments)}
+    if not before_ids<=after_ids:return False
+    def gaps(deck):return {(ref,n) for _,ref,missing in fragment_number_gaps(deck,fragments) for n in missing}
+    if gaps(revised)-gaps(draft):return False
     before,after=coverage(draft,fragments),coverage(revised,fragments)
     return all(after[k]>=before[k] for k in ('supported_slides','distinct_quotes','used_fragments','used_documents'))
 
@@ -91,6 +123,8 @@ def audit(slides, material, count):
         if i>1 and not s['source']:warn(i,'Нет подтверждённого совпадения цитаты с материалом.')
         unmatched=sorted(number_tokens(text)-nums)
         if unmatched:warn(i,'Числа, не найденные в исходном материале: '+', '.join(unmatched)[:140]+'. Проверьте контекст.')
+    for i,ref,missing in fragment_number_gaps(slides,chunks(material)):
+        warn(i,'Числа не найдены в цитируемом фрагменте '+ref+': '+', '.join(sorted(missing))[:140]+'. Возможно, нужен другой источник.')
     return warnings
 
 PERSPECTIVES = {
@@ -114,7 +148,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"..."}]}. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами и документами, не выдумывай отсутствующие результаты. Выстрой доклад от вопроса к аргументам и выводам; если в материалах нет метода, результатов или ограничений, не придумывай их.',context)
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
-    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.'
+    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Цитируемый фрагмент должен содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.'
     draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items})
     slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
     before=audit(slides,material,count)
@@ -129,4 +163,4 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, охват источников, объём или замечания).'
     except (ValueError, KeyError, TypeError, OSError):
         stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
-    return {'slides':slides,'report':{'stages':completed,'warnings':audit(slides,material,count),'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
+    return {'slides':slides,'report':{'stages':completed,'warnings':audit(slides,material,count),'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
