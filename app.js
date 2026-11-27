@@ -103,11 +103,15 @@ function excerptPriority(g,topic){
  const role=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:результаты|выводы|заключение|conclusions?|results)(?:\s|$)/iu.test(g.heading)?3:0;
  return Math.min(hits,6)*2+Math.min(cues,3)*3+role-boiler*3;
 }
+function excerptDisplay(text){
+ if(text.length<=325)return text;
+ const limit=240,cut=text.lastIndexOf(' ',limit);return text.slice(0,cut>=100?cut:limit)+'… [полный фрагмент в заметках]';
+}
 function extractiveDeck(topic,material,max){
  const deck=[{...blank(),layout:'title',heading:cleanMaterialLine(topic),kicker:material?'ДОКЛАД':'ПЛАН ВЫСТУПЛЕНИЯ',body:''}];
  if(!material){for(const [heading,body] of [['Введение','Уточнить актуальность темы и цель выступления'],['Основные понятия','Добавить определения и ключевые вопросы'],['Анализ','Добавить подтверждённые данные, аргументы и примеры'],['Выводы','Сформулировать результаты и указать источники']].slice(0,max-1))deck.push({...blank(),heading,body,kicker:'Заготовка · без фактов'});return {deck,total:0,used:0}}
- const sections=[];let section={heading:'',items:[]},source='Материал пользователя',location='',skip=false;
- function flush(){if(section.items.length)sections.push(section);section={heading:'',items:[]}}
+ const sections=[];let section={heading:'',items:[]},source='Материал пользователя',location='',skip=false,duplicates=0,total=0;let seenExcerpts=new Set();
+ function flush(){if(section.items.length)sections.push(section);section={heading:'',items:[]};seenExcerpts=new Set()}
  const same=(a,b)=>a.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'')===b.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'');
  for(const row of lines(material)){
   const marker=row.match(/^\[(Источник|Страница|Лист)\s*:?\s+([^\]\n]+)\]$/u);if(marker){if(marker[1]==='Источник'){flush();source=marker[2];location='';skip=false}else location=marker[1]+' '+marker[2];continue}
@@ -119,19 +123,22 @@ function extractiveDeck(topic,material,max){
   if(skip)continue;
   for(const sentence of materialSentenceParts(txt)){
    if(!meaningfulMaterialPart(sentence))continue;
-   for(const part of chunkText(sentence))section.items.push({text:part,source:[source,location].filter(Boolean).join(' · ')})
+   const attribution=[source,location].filter(Boolean).join(' · '),key=JSON.stringify([attribution,sentence.replace(/\s+/gu,' ').trim()]);total++;
+   if(seenExcerpts.has(key)){duplicates++;continue}seenExcerpts.add(key);
+   if(sentence.length+attribution.length+2>10000)throw Error('Один фрагмент превышает объём заметок. Разделите его в исходном материале.');
+   const text=excerptDisplay(sentence);section.items.push({text,source:attribution,...(text!==sentence?{full:sentence}:{})});
   }
  }
  flush();if(!sections.length)throw Error('Не найден содержательный текст. Вставьте основной раздел статьи.');
- const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||items[0].source!==f.source||items.map(x=>x.text).join('\n').length+1+f.text.length>325))push();items.push(f)}push()}
+ const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||f.full||items.some(x=>x.full)||items[0].source!==f.source||items.map(x=>x.text).join('\n').length+1+f.text.length>325))push();items.push(f)}push()}
  // Prefer informative excerpts within sections, then fill unused capacity. Keep source order.
  const cap=Math.max(1,max-1),scores=new Map(groups.map((g,i)=>[g,{score:excerptPriority(g,topic),i}]));
  const rank=(a,b)=>scores.get(b).score-scores.get(a).score||scores.get(a).i-scores.get(b).i;
  const best=new Map();for(const g of groups){const prev=best.get(g.sectionId);if(!prev||rank(g,prev)<0)best.set(g.sectionId,g)}
  let chosen=groups;
  if(groups.length>cap){const representatives=[...best.values()].sort(rank);if(representatives.length>=cap)chosen=representatives.slice(0,cap);else{const used=new Set(representatives);chosen=[...representatives,...groups.filter(g=>!used.has(g)).sort(rank).slice(0,cap-representatives.length)]}chosen.sort((a,b)=>scores.get(a).i-scores.get(b).i)}
- const seen=new Map();let used=0;for(const g of chosen){const excerpt=g.items[0].text.replace(/[.!?;:]$/u,'').split(/\s+/).slice(0,7).join(' ');const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+x.text).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
- return {deck,total:sections.reduce((n,x)=>n+x.items.length,0),used,sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size};
+ const seen=new Map();let used=0;for(const g of chosen){const excerpt=g.items[0].text.replace(/[.!?;:]$/u,'').split(/\s+/).slice(0,7).join(' ');const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
+ return {deck,total,used,duplicates,shortened:chosen.reduce((n,g)=>n+g.items.filter(x=>x.full).length,0),sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size};
 }
 // Optional full-deck proof before replacing the current project.
 function previewGeneratedDeck(deck,report){
@@ -147,7 +154,7 @@ function commitPrepared(prepared,msg){
 }
 function commitGenerated(raw,max,msg,enabled=$('autoFinish').checked){return commitPrepared(window.finishNewDeck(raw,max,enabled),msg)}
 $('make').onclick=async()=>{if(window.creationImagesBusy)return;const material=$('material').value.trim(),topic=resolveTopic(),max=Number($('count').value);try{
- if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max);const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов, охвачено разделов ${r.sectionsUsed} из ${r.sectionsTotal}. Отбор по теме и текстовым признакам результатов. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
+ if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max);const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов, охвачено разделов ${r.sectionsUsed} из ${r.sectionsTotal}. Повторов в одном разделе и источнике исключено: ${r.duplicates}. Длинных фрагментов перенесено в заметки: ${r.shortened}. Отбор по теме и текстовым признакам результатов. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
  if(!topic||!material){$('genmsg').textContent='Введите тему и материал.';return}const chunks=chunkText(material),groups=[];let g=[];for(const c of chunks){if(g.length&&(g.length>=4||g.join('\n').length+c.length>340)){groups.push(g);g=[]}g.push(c)}if(g.length)groups.push(g);if(groups.length+1>max){$('genmsg').textContent=`Материалу требуется ${groups.length+1} слайдов. Выберите больше слайдов или сократите текст. Ничего не отброшено.`;return}
  await commitGenerated({theme:generatedTheme(),slides:[{...blank(),layout:'title',heading:topic,kicker:'Презентация по материалам пользователя'},...groups.map((g,i)=>({...blank(),heading:'Часть '+(i+1),kicker:topic.slice(0,100),body:g.join('\n'),notes:g.join('\n')}))]},max,'Презентация собрана из исходного материала.');
  }catch(e){$('genmsg').textContent=e.message}};
