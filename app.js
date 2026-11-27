@@ -72,6 +72,26 @@ $('genTheme').onchange=()=>{const t=window.brandThemes?.().find(x=>x.id===$('gen
 // Offline outline: parse document structure, not arbitrary line fragments.
 function cleanMaterialLine(value){return value.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/__([^_]+)__/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^\s*(?:[-*+]\s+|>\s*)/,'').trim()}
 function materialMetadata(txt){return /^(?:ключевые слова|keywords|аннотация|abstract|удк|doi|список литературы|литература|библиография|references)(?:\s*[:：]|\s*$)/iu.test(txt)}
+// Conservative document parsing: preserve abbreviations and explicit structured rows.
+function materialHeading(row,txt){
+ const label=txt.replace(/^(?:\d+(?:\.\d+)*\.?\s+|[IVX]+\.\s+)/u,'');
+ const known=/^(?:введение|заключение|выводы|результаты(?: исследования)?|методология|материалы и методы|методы(?: исследования)?|обсуждение|список литературы|литература|библиография|references|bibliography|аннотация|abstract|ключевые слова|keywords|introduction|background|methods|materials and methods|methodology|results|discussion|conclusions?|limitations)$/iu;
+ const explicit=/^\s{0,3}#{1,6}\s+/.test(row)||(/^\s*\*\*[^*]+\*\*\s*$/.test(row)&&txt.length<100);
+ const numbered=/^\d+(?:\.\d+)+\.?\s+\p{L}/u.test(txt)&&txt.length<=100&&!/[.!?;:]$/u.test(txt);
+ return {heading:explicit||known.test(label)||numbered,skip:/^(?:аннотация|abstract|ключевые слова|keywords|список литературы|литература|библиография|references|bibliography)$/iu.test(label)};
+}
+function materialSentenceParts(txt){
+ // A labelled field is one logical row, not a series of independent claims.
+ if(/^[\p{L}][\p{L}\p{N}\s()/–-]{0,40}[:：]\s*\S/u.test(txt))return [txt];
+ const out=[];let start=0;
+ for(const hit of txt.matchAll(/[.!?]\s+(?=[\p{Lu}«“])/gu)){
+  const end=hit.index+1,prefix=txt.slice(start,end);
+  if(hit[0][0]==='.'&&(/(?:^|[^\p{L}\p{N}])(?:г|гг|руб|тыс|млн|млрд|трлн|стр|рис|табл|им|см|др|ред|т|п|и|е|д|с|ст|проф|акад|доц|канд|докт|fig|etc|vs|e\.g|i\.e|no|pp|p)\.$/iu.test(prefix)||/(?:^|[^\p{L}])\p{Lu}\.$/u.test(prefix)))continue;
+  const part=prefix.trim();if(part)out.push(part);start=hit.index+hit[0].length;
+ }
+ const rest=txt.slice(start).trim();if(rest)out.push(rest);return out;
+}
+function meaningfulMaterialPart(part){return part.length>=12||/[:：|→]/u.test(part)||(/[\p{L}%‰]/u.test(part)&&/\d/u.test(part))}
 // Rank source excerpts, not generated claims. Never treat a high score as factual proof.
 function excerptPriority(g,topic){
  const stop=new Set('это как для при или над под что где все его она они наш ваш был были есть быть через между также исследование доклад статья анализ материал'.split(' '));
@@ -94,11 +114,11 @@ function extractiveDeck(topic,material,max){
   if(/^\s*(?:[-*_]\s*){3,}$/.test(row))continue;
   const txt=cleanMaterialLine(row);if(!txt||same(txt,topic))continue;
   if(/^(?:ключевые слова|keywords|аннотация|abstract|удк|doi)\s*[:：]/iu.test(txt))continue;
-  const heading=/^#{1,6}\s+/.test(row)||(/^\*\*[^*]+\*\*$/.test(row)&&txt.length<100)||/^(?:\d+(?:\.\d+)*\.?\s+)?(?:введение|заключение|выводы|результаты(?: исследования)?|методология|материалы и методы|обсуждение|список литературы|литература|библиография|references|аннотация|abstract|ключевые слова|keywords)$/iu.test(txt);
-  if(heading){flush();skip=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:аннотация|abstract|ключевые слова|keywords|список литературы|литература|библиография|references)$/iu.test(txt);section.heading=txt;continue}
+  const h=materialHeading(row,txt);
+  if(h.heading){flush();skip=h.skip;section.heading=txt;continue}
   if(skip)continue;
-  for(const sentence of txt.split(/(?<=[.!?])\s+(?=[А-ЯЁA-Z«])/u)){
-   if(sentence.length<12&&!/[:：|→]/u.test(sentence))continue;
+  for(const sentence of materialSentenceParts(txt)){
+   if(!meaningfulMaterialPart(sentence))continue;
    for(const part of chunkText(sentence))section.items.push({text:part,source:[source,location].filter(Boolean).join(' · ')})
   }
  }
