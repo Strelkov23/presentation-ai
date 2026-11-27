@@ -1,0 +1,140 @@
+"""Reproducible local browser benchmark. No competitor access or visual-quality claims."""
+import argparse
+import base64
+import hashlib
+import json
+import platform
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from check import check
+
+ROOT = Path(__file__).resolve().parent
+
+def write_json(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding='utf-8')
+
+def render_run(browser, case, directory, *, port=8765, mode='offline', model='', theme='science'):
+    """One isolated browser run; retain failures and evidence rather than silently retry."""
+    directory.mkdir(parents=True, exist_ok=False)
+    base = f'http://127.0.0.1:{port}'
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, device_scale_factor=1,
+                                  service_workers='block')
+    blocked, errors = [], []
+    def route(request_route):
+        url = request_route.request.url
+        if url.startswith(base+'/') or url.startswith(('data:', 'blob:')):
+            request_route.continue_()
+        else:
+            blocked.append(url)
+            request_route.abort()
+    context.route('**/*', route)
+    page = context.new_page()
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    request = dict(topic=case['topic'], material=case['material'], count=case['count'],
+                   audience='Научная и аналитическая аудитория', mode=mode, model=model)
+    write_json(directory/'request.json', request)
+    result = dict(case=case['id'], mode=mode, model=model, theme=theme, status='error')
+    started = time.monotonic()
+    try:
+        page.goto(base+'/', wait_until='load', timeout=30000)
+        page.wait_for_function("typeof finishNewDeck==='function' && typeof makePptx==='function'")
+        gen_start = time.monotonic()
+        raw = None
+        if mode != 'offline':
+            # API is same-origin on the user-owned loopback server, not a cloud provider.
+            response = context.request.post(base+'/api/generate', data=request, timeout=600000, max_redirects=0)
+            raw = response.json()
+            write_json(directory/'model-response.json', raw)
+            if not response.ok:
+                raise RuntimeError(f'Local generation HTTP {response.status}: {raw.get("error","")}')
+        prepared = page.evaluate("""({raw,request,theme})=>{
+            const t=themes.find(x=>x.id===theme);if(!t)throw Error('Unknown theme');
+            $('genIcons').checked=true;
+            const source=raw?raw.slides:extractiveDeck(request.topic,request.material,request.count).deck;
+            return finishNewDeck({theme:validTheme({...t,art:'editorial'}),slides:source},request.count,true);
+        }""", dict(raw=raw, request=request, theme=theme))
+        result['generation_seconds'] = round(time.monotonic()-gen_start, 3)
+        deck = prepared['deck']
+        write_json(directory/'project.json', deck)
+        result['design_report'] = prepared.get('report','')
+        result['content_check'] = check(case, deck)
+        page.evaluate("""deck=>{project=validate(deck);selected=0;changed();
+            const p=document.createElement('div');p.id='benchmark-preview';
+            p.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;z-index:2147483647;background:white';
+            document.body.append(p);
+        }""", deck)
+        for i in range(len(deck['slides'])):
+            page.evaluate("""i=>{const p=$('benchmark-preview');const slide=renderSlide(project.slides[i],i);
+                slide.style.width='960px';slide.style.height='540px';slide.style.boxShadow='none';p.replaceChildren(slide);
+            }""", i)
+            page.evaluate("()=>document.fonts.ready")
+            page.locator('#benchmark-preview .slide').screenshot(path=str(directory/f'slide-{i+1:02}.png'),timeout=30000)
+        page.evaluate("()=>$('benchmark-preview').remove()")
+        pptx = page.evaluate("async()=>await makePptx().write({outputType:'base64'})")
+        (directory/'presentation.pptx').write_bytes(base64.b64decode(pptx, validate=True))
+        c = result['content_check']
+        result['status'] = 'pass' if c['count_ok'] and not any(c[k] for k in (
+            'empty_headings','missing_fragments','forbidden_fragments','forbidden_in_notes')) and not errors and not blocked else 'fail'
+    except Exception as exc:
+        result['error'] = f'{type(exc).__name__}: {exc}'
+    finally:
+        result['elapsed_seconds'] = round(time.monotonic()-started, 3)
+        result['browser_errors'] = errors
+        result['blocked_browser_requests'] = blocked
+        write_json(directory/'result.json', result)
+        context.close()
+    return result
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=['offline','draft','pipeline'], default='offline')
+    parser.add_argument('--model', default='')
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--theme', default='science')
+    parser.add_argument('--case', action='append', dest='ids')
+    parser.add_argument('--cases', type=Path, default=ROOT/'cases.json')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--chromium', help='Optional installed Chromium executable')
+    args = parser.parse_args()
+    if args.mode != 'offline' and not args.model.strip():
+        parser.error('--model required for local model generation')
+    if not 1<=args.repeat<=10 or not 1<=args.port<=65535:
+        parser.error('Invalid repeat count or port')
+    raw_cases = args.cases.read_bytes()
+    cases = json.loads(raw_cases)
+    if not cases or len({c['id'] for c in cases})!=len(cases) or any(
+        not re.fullmatch(r'[a-zA-Z0-9_-]+',c['id']) for c in cases):
+        parser.error('Invalid or duplicate case IDs')
+    if args.ids:
+        if set(args.ids)-{c['id'] for c in cases}:
+            parser.error('Unknown case ID')
+        cases=[c for c in cases if c['id'] in args.ids]
+    args.output.mkdir(parents=True, exist_ok=False)
+    metadata = dict(started=datetime.now(timezone.utc).isoformat(), system=platform.platform(),
+                    python=platform.python_version(), cases_sha256=hashlib.sha256(raw_cases).hexdigest(),
+                    mode=args.mode, model=args.model, theme=args.theme, repeat=args.repeat,
+                    limitations='Preliminary text checks and browser render only; no human or competitor assessment. Offline mode is extractive, not a neural model.')
+    write_json(args.output/'metadata.json', metadata)
+    results=[]
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=args.chromium, args=['--no-sandbox'])
+        metadata['browser_version']=browser.version
+        write_json(args.output/'metadata.json',metadata)
+        try:
+            for case in cases:
+                for repeat in range(1,args.repeat+1):
+                    r=render_run(browser,case,args.output/f"{case['id']}-{repeat:02}",port=args.port,
+                                 mode=args.mode,model=args.model,theme=args.theme)
+                    results.append(dict(r, repeat=repeat))
+                    write_json(args.output/'summary.json',results)
+                    print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
+        finally:
+            browser.close()
+    return int(any(r['status']!='pass' for r in results))
+
+if __name__ == '__main__':
+    raise SystemExit(main())
