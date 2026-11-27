@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pptx
+*.gguf
+*.safetensors
+.env
+.venv/
+
+*.sqlite3
+*.sqlite3-*
