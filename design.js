@@ -163,7 +163,25 @@ function finishNewDeck(original,max,enabled){
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
 function textOverlap(s){if(s.layout!=='free')return false;const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);return a.some((x,j)=>a.slice(j+1).some(y=>Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1))}
-function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
+// Metadata preservation alone is insufficient: free layouts only render elements.
+function visibleTextComplete(s,next){
+ if(next.layout!=='free')return true;
+ const norm=v=>v.trim().replace(/\s+/gu,' ');
+ const texts=new Set((next.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>norm(o.text)));
+ const has=v=>!norm(v)||texts.has(norm(v));
+ if(![s.heading,s.kicker,s.source].every(has))return false;
+ if(has(s.body))return true;
+ return lines(s.body).every(row=>{
+  if(has(row))return true;
+  // Specialized layouts explicitly separate a label from its original value.
+  const labelled=row.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u);
+  if(labelled&&has(labelled[1]+':')&&has(labelled[2]))return true;
+  // Explicit relations may share nodes, but every endpoint and edge label must survive.
+  const relation=row.split('→').map(v=>v.trim());
+  return relation.length===3&&relation.every(v=>v&&has(v));
+ });
+}
+function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&visibleTextComplete(s,next)&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
