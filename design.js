@@ -72,10 +72,42 @@ function editorialRole(s,t,i,isLast){
  if(!valid)return null;const next={...s,layout:'free',elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
 }
+// Use specialized compositions only when all required labels are explicitly present.
+function structuredEditorial(s,t,i){
+ if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
+ const rows=lines(s.body);if(rows.length<2||rows.length>3||s.body.length>360)return null;
+ const labels=rows.map(v=>v.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u));if(labels.some(x=>!x))return null;
+ const specs=[
+  [/гипотез/iu,['гипотеза','критерий проверки','что опровергнет гипотезу'],'hypothesis'],
+  [/аргумент|доказательств/iu,['тезис','доказательство'],'evidence'],
+  [/границ|ограничен/iu,['допущения','ограничения','что требует проверки'],'limits'],
+  [/баланс/iu,['ресурсы','использование'],'balance'],
+  [/сценар/iu,['стресс','базовый','рост'],'scenarios'],
+  [/риск/iu,['риск','последствия','меры'],'risk']
+ ];
+ const norm=v=>v.trim().toLocaleLowerCase('ru'),keys=labels.map(x=>norm(x[1]));
+ const matches=specs.filter(([re,k])=>re.test(s.heading)&&k.length===keys.length&&k.every(x=>keys.includes(x)));
+ if(matches.length!==1)return null;
+ const [,order,role]=matches[0],items=order.map(k=>labels[keys.indexOf(k)]),a=[];
+ const fg=t.fg,ac=t.ac,tint=mix(t.bg,ac,.12),on=contrast(ac,'#ffffff')>=4.5?'#ffffff':'#000000',soft=accessible(tint,fg);
+ if(themeContrast(t,fg)<4.5||themeContrast(t,ac)<4.5)return null;
+ let ok=true;const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
+ const tx=(v,x,y,w,h,pref,bold,color,min=16)=>{if(!v)return;const font=exportTextSize(v,w*13.333333/100,h*7.5/100,pref,t.font,bold);if(font<min)ok=false;a.push({kind:'text',text:v,x,y,w,h,font,bold,color})};
+ tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,17,36,true,fg,22);
+ const block=(n,x,y,w,h,fill,ink)=>{rect(x,y,w,h,fill);tx(items[n][1]+':',x+2,y+2,w-4,9,18,true,ink,14);tx(items[n][2],x+2,y+13,w-4,h-15,26,false,ink,18)};
+ if(role==='hypothesis'){block(0,6,31,88,25,ac,on);block(1,6,59,43,28,tint,soft);block(2,51,59,43,28,tint,soft)}
+ else if(role==='evidence'){block(0,6,31,39,56,ac,on);block(1,48,31,46,56,tint,soft)}
+ else if(role==='balance'){block(0,6,31,38,56,tint,soft);block(1,56,31,38,56,tint,soft);tx('↔',46,48,8,18,30,true,ac,16)}
+ else if(role==='scenarios'){for(let n=0;n<3;n++)block(n,6+30*n,31,28,56,n===1?ac:tint,n===1?on:soft)}
+ else {for(let n=0;n<3;n++){const y=31+n*19;rect(6,y,5,17,ac);tx(items[n][1]+':',14,y,29,17,21,true,fg,16);tx(items[n][2],46,y,48,17,23,false,fg,18)}}
+ tx(s.source,6,91,88,6,11,false,fg,9);
+ if(!ok)return null;const next={...s,layout:'free',elements:validElements(a)};
+ return repairIssues(next,i).length?null:next;
+}
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
 window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
- let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0;
+ let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
  const result=[],imageCandidates=[],usedIcons=new Set();
  for(const [sourceIndex,source] of deck.slides.entries()){
   if(repairProtected(source)){result.push(source);continue}
@@ -88,7 +120,7 @@ window.finishNewDeck=(original,max,enabled)=>{
   for(let part of parts){
    const composition=editorialCover(part,part.theme,result.length)||editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1));if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
-    const i=result.length;let visual=window.explicitDiagramCandidate?.(part,part.theme)||window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
+    const i=result.length;let visual=structuredEditorial(part,part.theme,i);if(visual)structuredCount++;if(!visual)visual=window.explicitDiagramCandidate?.(part,part.theme)||window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&!visibleIssues(candidate.slide,i).length){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
     if(!visual)visual=window.autoVisualCandidate(part,part.theme);
@@ -101,7 +133,7 @@ window.finishNewDeck=(original,max,enabled)=>{
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 };
 // Paginated visual review of actual slide compositions. Does not modify the project.
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
