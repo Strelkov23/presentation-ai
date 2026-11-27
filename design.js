@@ -6,7 +6,7 @@ const copy=o=>JSON.parse(JSON.stringify(o));
 function accessible(bg,fg,min=4.5){if(contrast(bg,fg)>=min)return fg;for(let i=1;i<=20;i++){const c=mix(fg,contrast(bg,'#000000')>contrast(bg,'#ffffff')?'#000000':'#ffffff',i/20);if(contrast(bg,c)>=min)return c}return contrast(bg,'#000000')>contrast(bg,'#ffffff')?'#000000':'#ffffff'}
 function palette(audience,profile){const t=themes.find(t=>t.id===familyByAudience[audience])||themes[0];let bg=t.bg,fg=t.fg,ac=t.ac;if(profile==='editorial'){bg=mix('#ffffff',t.ac,.07);fg='#172033'}if(profile==='contrast'){bg='#111827';fg='#f8fafc';ac=mix(t.ac,'#ffffff',.45)}return validTheme({...t,id:'smart-'+audience+'-'+profile,name:t.name+' / '+variants[profile],bg,fg:accessible(bg,fg),ac:accessible(bg,ac),style:'classic'})}
 // Do not reinterpret narrative prose or alter specialized slides. A change must preserve every input row.
-function safeLayout(s){if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
+function safeLayout(s){if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^-?\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
 // Cache only within a synchronous finishing pass. Images are excluded because
 // their decoding can change layout, and large keys would waste memory.
 let measurementCache=null;
@@ -94,7 +94,10 @@ function structuredEditorial(s,t,i){
   [/границ|ограничен/iu,['допущения','ограничения','что требует проверки'],'limits'],
   [/баланс/iu,['ресурсы','использование'],'balance'],
   [/сценар/iu,['стресс','базовый','рост'],'scenarios'],
-  [/риск/iu,['риск','последствия','меры'],'risk']
+  [/риск/iu,['риск','последствия','меры'],'risk'],
+  [/паспорт показателя/iu,['определение','единица','методика'],'indicator'],
+  [/план.*факт/iu,['план','факт','отклонение'],'planfact'],
+  [/сопоставим/iu,['до изменения','после изменения','поправка'],'comparability']
  ];
  const norm=v=>v.trim().toLocaleLowerCase('ru'),keys=labels.map(x=>norm(x[1]));
  const matches=specs.filter(([re,k])=>re.test(s.heading)&&k.length===keys.length&&k.every(x=>keys.includes(x)));
@@ -107,6 +110,9 @@ function structuredEditorial(s,t,i){
  tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,17,36,true,fg,22);
  const block=(n,x,y,w,h,fill,ink)=>{rect(x,y,w,h,fill);tx(items[n][1]+':',x+2,y+2,w-4,9,18,true,ink,14);tx(items[n][2],x+2,y+13,w-4,h-15,26,false,ink,18)};
  if(role==='hypothesis'){block(0,6,31,88,25,ac,on);block(1,6,59,43,28,tint,soft);block(2,51,59,43,28,tint,soft)}
+ else if(role==='indicator'){block(0,6,31,44,56,ac,on);block(1,53,31,41,27,tint,soft);block(2,53,60,41,27,tint,soft)}
+ else if(role==='planfact'){for(let n=0;n<3;n++)block(n,6+30*n,31,28,56,n===2?ac:tint,n===2?on:soft)}
+ else if(role==='comparability'){block(0,6,31,43,28,tint,soft);block(1,51,31,43,28,tint,soft);block(2,6,62,88,25,ac,on)}
  else if(role==='evidence'){block(0,6,31,39,56,ac,on);block(1,48,31,46,56,tint,soft)}
  else if(role==='balance'){block(0,6,31,38,56,tint,soft);block(1,56,31,38,56,tint,soft);tx('↔',46,48,8,18,30,true,ac,16)}
  else if(role==='scenarios'){for(let n=0;n<3;n++)block(n,6+30*n,31,28,56,n===1?ac:tint,n===1?on:soft)}

@@ -19,6 +19,89 @@
  $('showFull').onclick=async()=>{try{if(document.fullscreenElement===panel){await document.exitFullscreen();ownFullscreen=false}else if(panel.requestFullscreen){await panel.requestFullscreen();ownFullscreen=true}else notice('Полноэкранный режим недоступен в этом браузере')}catch{ $('showFull').textContent='Полный экран недоступен' }};
  document.addEventListener('fullscreenchange',()=>{$('showFull').textContent=document.fullscreenElement===panel?'Выйти из полного экрана':'На весь экран'});
  document.addEventListener('keydown',e=>{if(panel.hidden){if(!dialog.hidden&&e.key==='Escape')dialog.hidden=true;return}const keys=['Escape','ArrowRight','ArrowLeft','PageDown','PageUp','Home','End',' ','Tab'];if(!keys.includes(e.key)||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Tab'){const buttons=[...panel.querySelectorAll('button:not(:disabled)')];if(buttons.length&&((e.shiftKey&&document.activeElement===buttons[0])||(!e.shiftKey&&document.activeElement===buttons.at(-1)))){e.preventDefault();buttons[e.shiftKey?buttons.length-1:0].focus()}return}if(e.key===' '&&e.target.closest?.('button'))return;e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')close();else if(e.key==='Home'||e.key==='End'){shown=e.key==='Home'?0:project.slides.length-1;render(true)}else move(['ArrowLeft','PageUp'].includes(e.key)?-1:1)},true);
+ // This controller is serialized into the exported document. It reads only that document.
+ function standaloneController() {
+  const slides = Array.from(document.querySelectorAll('#showstage > article'));
+  const prev = document.getElementById('back'), next = document.getElementById('forward');
+  let index = 0, step = 0;
+  const steps = () => Number(slides[index].dataset.steps);
+  function update(animate=false) {
+   slides.forEach((el,i)=>{ el.hidden=i!==index; });
+   for (const node of slides[index].querySelectorAll('[data-step]')) {
+    const hide=Number(node.dataset.step)>step;
+    const entering=animate && node.classList.contains('unrevealed') && !hide;
+    node.classList.toggle('unrevealed',hide);
+    node.classList.toggle('object-enter-rise', entering && node.dataset.appearEffect==='rise');
+    node.classList.toggle('object-enter-fade', entering && node.dataset.appearEffect==='fade');
+   }
+   document.getElementById('position').textContent=(index+1)+' / '+slides.length+(steps()?' · '+step+'/'+steps():'');
+   prev.disabled=index===0 && step===0;
+   next.disabled=index===slides.length-1 && step===steps();
+  }
+  function move(direction) {
+   if (direction>0 && step<steps()) step++;
+   else if (direction<0 && step>0) step--;
+   else {
+    const target=index+direction;
+    if (target<0 || target>=slides.length) return;
+    index=target;
+    step=direction<0?steps():0;
+   }
+   update(direction>0);
+  }
+  prev.onclick=()=>move(-1);
+  next.onclick=()=>move(1);
+  document.addEventListener('keydown',event=>{
+   if (event.ctrlKey||event.altKey||event.metaKey) return;
+   if (event.key===' ' && event.target.closest('button')) return;
+   if (['ArrowRight','PageDown',' '].includes(event.key)) move(1);
+   else if (['ArrowLeft','PageUp'].includes(event.key)) move(-1);
+   else if (event.key==='Home') { index=0;step=0;update(); }
+   else if (event.key==='End') { index=slides.length-1;step=steps();update(); }
+   else return;
+   event.preventDefault();
+  });
+  update();
+ }
+
+ $('downloadShow').onclick=()=>{
+  const doc=document.implementation.createHTMLDocument(project.slides[0].heading);
+  doc.documentElement.lang='ru';
+  const charset=doc.createElement('meta');charset.setAttribute('charset','utf-8');doc.head.prepend(charset);
+  const viewport=doc.createElement('meta');viewport.name='viewport';viewport.content='width=device-width, initial-scale=1';doc.head.append(viewport);
+  const policy=doc.createElement('meta');policy.httpEquiv='Content-Security-Policy';
+  policy.content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+  doc.head.append(policy);
+  const style=doc.createElement('style');
+  style.textContent=Array.from(document.querySelectorAll('style'),n=>n.textContent).join('\n')+`
+   body{display:grid;height:100vh;height:100dvh;grid-template-rows:minmax(0,1fr) auto;background:#10141d}
+   #showstage>article[hidden]{display:none!important}
+   #showstage .unrevealed{visibility:hidden}
+   #showstage .slide{max-height:100%;border-radius:0}
+   nav{display:flex;gap:1rem;justify-content:center;align-items:center;min-height:3rem;padding:.4rem;color:#fff}
+   nav button{color:white;background:#273445;border:1px solid #596679;border-radius:6px;padding:.45rem .9rem}
+   @media print{body,#showstage{display:block;height:auto;overflow:visible;container-type:normal}nav{display:none}
+   #showstage>article.slide,#showstage>article.slide[hidden]{display:flex!important;width:13.333in;height:7.5in;break-after:page;box-shadow:none;print-color-adjust:exact}
+   #showstage .slide:last-child{break-after:auto}#showstage .unrevealed{visibility:visible;opacity:1}}
+  `;
+  doc.head.append(style);
+  const stage=doc.createElement('main');stage.id='showstage';doc.body.append(stage);
+  for (const [i,s] of project.slides.entries()) {
+   const art=renderSlide(s,i);
+   art.querySelectorAll('[data-element]').forEach(el=>el.removeAttribute('data-element'));
+   const groups=buildSteps(s,art);
+   groups.forEach((nodes,j)=>nodes.forEach(node=>{node.dataset.step=String(j+1);}));
+   art.dataset.steps=String(groups.length);
+   if (transitions.includes(s.transition) && s.transition!=='none') art.classList.add('motion-'+s.transition);
+   art.hidden=i>0;
+   stage.append(art);
+  }
+  const nav=doc.createElement('nav');nav.setAttribute('aria-label','Управление показом');
+  nav.innerHTML='<button id="back">Назад</button><span id="position" aria-live="polite"></span><button id="forward">Далее</button>';
+  const controller=doc.createElement('script');controller.textContent='('+standaloneController.toString()+')()';
+  doc.body.append(nav,controller);
+  download('<!doctype html>\n'+doc.documentElement.outerHTML,'text/html;charset=utf-8',filename()+'.html');
+ };
  const objectPanel=E('section');objectPanel.id='objectMotion';objectPanel.innerHTML='<h3>Появление объектов</h3><p class="muted">0 — виден сразу; 1–40 — порядок появления по нажатию. Одинаковый номер объединяет объекты в один шаг. В автопоказе все видны сразу. PPTX остаётся статическим.</p><div id="objectMotionRows"></div>'; $('motionReveal').closest('label').after(objectPanel);
  let motionOwner=null,motionItems=[];
  function objectSettings(s){motionOwner=s;motionItems=[];objectPanel.hidden=s.layout!=='free';const list=$('objectMotionRows');list.replaceChildren();if(objectPanel.hidden)return;for(const [i,o] of (s.elements||[]).entries()){if(o.hidden)continue;const row=E('div','object-motion-row'),name=E('span','',String(i+1)+'. '+(o.kind==='text'?(o.text.slice(0,55)||'Текст'):shapeNames[o.kind]||o.kind)),step=E('input'),fx=E('select');step.type='number';step.min='0';step.max='40';step.step='1';step.value=o.appearStep||0;step.setAttribute('aria-label','Шаг объекта '+(i+1));fx.setAttribute('aria-label','Эффект объекта '+(i+1));fx.add(new Option('Плавно','fade'));fx.add(new Option('Снизу','rise'));fx.value=o.appearEffect||'fade';step.disabled=fx.disabled=!!o.locked;row.append(name,step,fx);list.append(row);motionItems.push({i,o,step,fx})}}

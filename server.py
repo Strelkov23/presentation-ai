@@ -12,7 +12,7 @@ MAX_RESPONSE = 2_000_000
 ALLOWED_LAYOUTS = {'title', 'body', 'comparison', 'process'}
 LOCK = threading.BoundedSemaphore(1)
 DOCUMENT_LOCK = threading.BoundedSemaphore(1)
-STATIC = {'/': 'index.html', '/index.html':'index.html', '/app.js':'app.js', '/free.js':'free.js', '/library.js':'library.js', '/ai.js':'ai.js', '/documents.js':'documents.js', '/design.js':'design.js', '/visuals.js':'visuals.js', '/datacharts.js':'datacharts.js', '/knowledge.js':'knowledge.js', '/photos.js':'photos.js', '/presenter.js':'presenter.js', '/autovisual.js':'autovisual.js', '/imagelibrary.js':'imagelibrary.js', '/imagegen.js':'imagegen.js', '/diagrams.js':'diagrams.js', '/creationimages.js':'creationimages.js', '/vendor/pptxgen.bundle.js':'vendor/pptxgen.bundle.js'}
+STATIC = {'/': 'index.html', '/index.html':'index.html', '/app.js':'app.js', '/free.js':'free.js', '/library.js':'library.js', '/ai.js':'ai.js', '/documents.js':'documents.js', '/design.js':'design.js', '/visuals.js':'visuals.js', '/datacharts.js':'datacharts.js', '/knowledge.js':'knowledge.js', '/photos.js':'photos.js', '/presenter.js':'presenter.js', '/autovisual.js':'autovisual.js', '/imagelibrary.js':'imagelibrary.js', '/imagegen.js':'imagegen.js', '/diagrams.js':'diagrams.js', '/creationimages.js':'creationimages.js', '/numbercheck.js':'numbercheck.js', '/vendor/pptxgen.bundle.js':'vendor/pptxgen.bundle.js'}
 
 def local_api(path, payload=None):
     req = urllib.request.Request(MODEL_URL + path, data=None if payload is None else json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
