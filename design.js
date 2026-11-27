@@ -38,6 +38,18 @@ if(s.layout==='body'&&!s.image&&s.body&&!lines(s.body).some(r=>r.includes('|')||
  if(groups.length>1&&groups.length-1<=budget&&groups.every(x=>x.trim())&&groups.join('\n')===s.body){const proposed=groups.map((body,j)=>repairFit({...next,body,notes:j?'':s.notes},i+j));const after=[...new Set(proposed.flatMap((p,j)=>repairIssues(p,i+j)))];if(after.length<remaining.length&&after.every(x=>remaining.includes(x))){parts=proposed;actions.push(`Разделено на ${groups.length} слайда(ов) без удаления текста`)}}
 }
 const after=[...new Set(parts.flatMap((p,j)=>repairIssues(p,i+j)))];if(!actions.length||after.length>=before.length||!after.every(x=>before.includes(x)))return null;return {i,before,after,actions,parts}}
+// A purpose-built cover with the original title, subtitle and source retained.
+function editorialCover(s,t,i){
+ if(s.layout!=='title'||s.image||s.elements?.length||!s.heading.trim())return null;
+ const a=[],fg=accessible(t.bg,t.fg),accent=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12);
+ const rect=(x,y,w,h,color,kind='rect')=>a.push({kind,x,y,w,h,color});
+ let valid=true;const tx=(text,x,y,w,h,preferred,bold,color,min)=>{if(!text.trim())return;const font=exportTextSize(text,w*13.333333/100,h*7.5/100,preferred,t.font,bold);if(font<min)valid=false;a.push({kind:'text',text,x,y,w,h,font,bold,color})};
+ rect(81,0,19,100,accent);rect(85,8,11,19,tint,'ellipse');rect(85,31,11,19,tint,'ellipse');rect(85,54,11,19,tint,'ellipse');rect(7,61,17,1.3,accent);
+ tx(s.kicker,7,6,70,10,17,true,fg,12);tx(s.heading,7,18,70,40,46,true,fg,26);tx(s.body,7,66,70,20,27,false,fg,18);tx(s.source,7,91,70,6,12,false,fg,9);
+ if(!valid)return null;
+ const next={...s,layout:'free',elements:validElements(a)};
+ return visibleIssues(next,i).length?null:next;
+}
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
 window.finishNewDeck=(original,max,enabled)=>{
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
@@ -52,6 +64,7 @@ window.finishNewDeck=(original,max,enabled)=>{
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
+   const cover=editorialCover(part,part.theme,result.length);if(cover){part=cover;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;let visual=window.autoVisualCandidate(part,part.theme,true);const structured=!!visual;
     if(!visual&&window.editorialCandidate)for(let k=0;k<3;k++){const next=window.editorialCandidate(part,part.theme,(i+k)%3);if(next&&!visibleIssues(next,i).length){visual=next;break}}
@@ -68,13 +81,38 @@ window.finishNewDeck=(original,max,enabled)=>{
  return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 };
 // Paginated visual review of actual slide compositions. Does not modify the project.
-function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];if(s.layout==='free'){const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);for(let j=0;j<a.length;j++)for(let k=j+1;k<a.length;k++){const x=a[j],y=a[k];if(Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1)out.push('Возможное наложение текстовых блоков')}}return [...new Set(out)]}
+function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
+ const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
+ if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
+ if(i>0&&/^(?:слайд|ключевые фрагменты|часть|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?$/iu.test(s.heading.trim()))out.push('Обобщённый заголовок: уточните мысль слайда');
+ if(s.layout==='free'&&(s.elements||[]).some(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0&&o.text.trim().length>20&&o.font<16&&o.y>=15&&o.y<87))out.push('Мелкий основной текст (менее 16 pt)');if(s.layout==='free'){const a=(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&o.text.trim()&&(o.opacity??100)>0);for(let j=0;j<a.length;j++)for(let k=j+1;k<a.length;k++){const x=a[j],y=a[k];if(Math.min(x.x+x.w,y.x+y.w)-Math.max(x.x,y.x)>1&&Math.min(x.y+x.h,y.y+y.h)-Math.max(x.y,y.y)>1)out.push('Возможное наложение текстовых блоков')}}return [...new Set(out)]}
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
 const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
 reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><span id="deckReviewStatus" role="status"></span><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
 document.body.append(reviewDialog);let reviewPage=0;
 function renderReview(){const pageSize=12,total=project.slides.length;reviewPage=Math.max(0,Math.min(reviewPage,Math.ceil(total/pageSize)-1));const start=reviewPage*pageSize,end=Math.min(total,start+pageSize),grid=$('deckReviewGrid');grid.replaceChildren();let flagged=0;for(let i=start;i<end;i++){const s=project.slides[i],warnings=reviewWarnings(s,i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),renderSlide(s,-1),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В этой проверке замечаний нет'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};grid.append(b)}$('deckReviewStatus').textContent=(start+1)+'–'+end+' из '+total+' · с замечаниями на странице: '+flagged;$('deckReviewPrev').disabled=!start;$('deckReviewNext').disabled=end===total}
 reviewOpen.onclick=()=>{reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};$('deckReviewPrev').onclick=()=>{reviewPage--;renderReview()};$('deckReviewNext').onclick=()=>{reviewPage++;renderReview()};$('deckReviewClose').onclick=()=>reviewDialog.close();
+// Check the complete deck before downloading; process in small batches to keep the UI responsive.
+const originalPptx=$('pptx').onclick;
+let checkingExport=false;
+$('pptx').onclick=async()=>{
+ if(checkingExport)return;
+ checkingExport=true;const button=$('pptx'),snapshot=JSON.stringify(project),flagged=[];button.disabled=true;
+ try{
+  const total=project.slides.length;
+  for(let i=0;i<total;i++){
+   if(i%6===0&&JSON.stringify(project)!==snapshot){notice('Проект изменился. Повторите экспорт.');return}
+   const issues=reviewWarnings(project.slides[i],i);
+   if(issues.length)flagged.push({i,issues});
+   if(i%6===5&&i+1<total){notice('Проверка слайдов: '+(i+1)+' из '+total);await new Promise(resolve=>setTimeout(resolve,0))}
+  }
+  if(flagged.length){const details=flagged.slice(0,8).map(x=>'Слайд '+(x.i+1)+': '+x.issues.join('; ')).join('\n');
+   if(!confirm('Перед экспортом обнаружены замечания на '+flagged.length+' из '+total+' слайдов.\n'+details+(flagged.length>8?'\nОстальные замечания доступны в обзоре.':'')+'\n\nСкачать несмотря на замечания?')){notice('Экспорт отменён. Откройте обзор слайдов для проверки.');return}
+  }
+  if(JSON.stringify(project)!==snapshot){notice('Проект изменился. Повторите экспорт.');return}
+  await originalPptx();
+ }catch(e){notice('Ошибка предварительной проверки: '+e.message)}finally{button.disabled=false;checkingExport=false}
+};
 let repairSnapshot='',repairs=[];
 function repairClose(){$('repairDialog').hidden=true;repairSnapshot='';repairs=[]}
 function repairSelection(){const chosen=new Set([...$('repairList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));$('repairApply').disabled=!chosen.size;const extra=repairs.filter(r=>chosen.has(r.i)).reduce((n,r)=>n+r.parts.length-1,0);$('repairSelection').textContent=`Выбрано: ${chosen.size} · итоговое число слайдов: ${project.slides.length+extra}`;return chosen}
