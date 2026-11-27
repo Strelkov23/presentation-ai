@@ -6,7 +6,7 @@ function message(s){ui('aimsg').textContent=s}
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
 async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
 ui('genmode').onchange=mode;
-function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','audience','aimodel','genmode','creationImages'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
+function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','audience','aimodel','genmode','creationImages'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
 async function compareContent(params,theme,autoFinish){
