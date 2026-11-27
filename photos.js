@@ -21,7 +21,7 @@ let encodeLocalPhoto;
  encodeLocalPhoto=encode;
  picker.onchange=async()=>{const file=picker.files[0],job=intent;picker.value='';intent=null;if(!file||!job)return;try{
    const img=await encode(file);if(!project.slides.includes(job.target)||slide()!==job.target)throw Error('Слайд изменился во время загрузки. Повторите операцию.');
-   if(job.item){const ix=freeItems().indexOf(job.item);if(ix<0)throw Error('Выбранный объект изменился');job.item.image=img.data;job.item.alt=clean(file.name,200);elementIndex=ix;}
+   if(job.item){const ix=freeItems().indexOf(job.item);if(ix<0||job.item.locked||job.item.hidden||job.item.group&&freeItems().some(o=>o.group===job.item.group&&(o.locked||o.hidden)))throw Error('Выбранный объект изменился или защищён');job.item.image=img.data;job.item.alt=clean(file.name,200);elementIndex=ix;}
    else{
     if(job.target.layout!=='free'){
      if(project.slides.length>=100)throw Error('Максимум 100 слайдов');
