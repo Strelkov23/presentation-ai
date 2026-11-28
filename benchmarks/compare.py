@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 PRODUCTS = ('Presentation AI', 'Gamma', 'Canva', 'Сократик')
 DIMENSIONS = ('content', 'composition', 'readability', 'variety', 'image_relevance', 'editability')
 RUN_FIELDS = ('blind_id', 'product', 'case', 'repeat', 'status', 'version_or_tier', 'environment',
-              'evidence', 'seconds', 'manual_edits', 'fact_errors', 'invented_sources', 'pptx_opened')
+              'evidence', 'seconds', 'manual_edits', 'fact_errors', 'invented_sources', 'pptx_opened', 'status_reason')
 RATING_FIELDS = ('blind_id', 'reviewer', *DIMENSIONS)
 
 
@@ -32,13 +32,19 @@ def cases():
             for c in json.loads((ROOT / name).read_text(encoding='utf-8'))]
 
 
-def prepare(suite, repeats=3, reviewers=3, seed=20261128):
+def validate_design(suite, repeats, reviewers):
     if not suite or len({c['id'] for c in suite}) != len(suite):
         raise ValueError('Unique case IDs required')
     if not 1 <= repeats <= 10 or not 1 <= reviewers <= 10:
         raise ValueError('Invalid repeat/reviewer count')
+    if type(repeats) is not int or type(reviewers) is not int:
+        raise ValueError('Integer repeat/reviewer counts required')
+
+
+def prepare(suite, repeats=3, reviewers=3, seed=None):
+    validate_design(suite, repeats, reviewers)
     slots = [(p, c['id'], i+1) for p in PRODUCTS for c in suite for i in range(repeats)]
-    random.Random(seed).shuffle(slots)
+    (random.SystemRandom() if seed is None else random.Random(seed)).shuffle(slots)
     runs = [dict(blind_id=f'D{i+1:04}', product=p, case=c, repeat=j, status='pending')
             for i, (p, c, j) in enumerate(slots)]
     tasks = [{k: c.get(k, '') for k in ('id', 'topic', 'material', 'task', 'audience', 'genre', 'count')}
@@ -55,6 +61,7 @@ def nonnegative_int(value):
 
 
 def summarize(suite, runs, ratings, repeats=3, reviewers=3):
+    validate_design(suite, repeats, reviewers)
     expected = {(p, c['id'], str(i+1)) for p in PRODUCTS for c in suite for i in range(repeats)}
     keys = [(r['product'], r['case'], str(r['repeat'])) for r in runs]
     ids = {r['blind_id'] for r in runs}
@@ -82,6 +89,8 @@ def summarize(suite, runs, ratings, repeats=3, reviewers=3):
             status = r['status']
             if status not in ('pending', 'available', 'unavailable'):
                 raise ValueError('Unknown run status')
+            if status == 'unavailable' and not str(r.get('status_reason', '')).strip():
+                raise ValueError('Unavailable run needs a reason')
             counts[status] += 1
             g = [grades.get((r['blind_id'], reviewer)) for reviewer in sorted(allowed_reviewers)]
             if status != 'available':
@@ -128,6 +137,8 @@ def main():
         (d/'tasks.json').write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding='utf-8')
         write_csv(d/'PRIVATE-runs.csv', RUN_FIELDS, runs)
         write_csv(d/'blind-ratings.csv', RATING_FIELDS, ratings)
+        write_csv(d/'blind-tasks.csv', ('blind_id', 'case'),
+                  [{k:r[k] for k in ('blind_id','case')} for r in runs])
         print(f'{len(runs)} presentation slots; {len(ratings)} reviewer forms. No results yet.')
         return 0
     report = summarize(suite, read_csv(d/'PRIVATE-runs.csv'), read_csv(d/'blind-ratings.csv'), args.repeats, args.reviewers)
