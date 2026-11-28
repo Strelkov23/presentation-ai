@@ -179,6 +179,14 @@ def revision_safe(draft, revised, material, fragments, count):
     before,after=coverage(draft,fragments),coverage(revised,fragments)
     return all(after[k]>=before[k] for k in ('supported_slides','distinct_quotes','used_fragments','used_documents'))
 
+def repair_priority(slides, material, count):
+    """Prioritize observable defects; absence of sources alone is not repairable."""
+    warnings=audit(slides,material,count)
+    numeric=numeric_coverage(slides,material)
+    actionable=[w for w in warnings if not w['message'].startswith(('Исходных документов нет','Нет подтверждённого совпадения цитаты'))]
+    return (abs(len(slides)-count),len(numeric['absent'])+len(numeric['notes_only']),len(actionable))
+
+
 def audit(slides, material, count):
     warnings=[]; seen=set(); bodies=set(); nums=material_numbers(material)
     def warn(i,msg): warnings.append({'slide':i,'message':msg})

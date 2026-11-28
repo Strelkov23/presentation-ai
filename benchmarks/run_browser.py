@@ -107,7 +107,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=['offline','draft','pipeline'], default='offline')
+    parser.add_argument('--mode', choices=['offline','draft','refine','pipeline'], default='offline')
     parser.add_argument('--model', default='')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--repeat', type=int, default=3)

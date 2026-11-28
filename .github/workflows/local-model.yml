@@ -22,6 +22,7 @@ on:
         type: choice
         options:
           - draft
+          - refine
           - pipeline
         default: draft
       suite:
