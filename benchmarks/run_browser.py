@@ -8,6 +8,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from PIL import Image, ImageOps, ImageDraw
 from playwright.sync_api import sync_playwright
 from check import check
 from export_check import check_pptx
@@ -16,6 +17,25 @@ ROOT = Path(__file__).resolve().parent
 
 def write_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding='utf-8')
+
+def make_contact_sheet(paths, output, columns=3):
+    """Fixed-size review thumbnails; original screenshots remain untouched."""
+    if not paths:return
+    columns=min(columns,len(paths))
+    tile_w,tile_h=320,180
+    margin,caption=12,24
+    rows=(len(paths)+columns-1)//columns
+    canvas=Image.new('RGB',(margin+columns*(tile_w+margin),margin+rows*(tile_h+caption+margin)),'#e6e9ef')
+    draw=ImageDraw.Draw(canvas)
+    for index,path in enumerate(paths):
+        x=margin+(index%columns)*(tile_w+margin)
+        y=margin+(index//columns)*(tile_h+caption+margin)
+        with Image.open(path) as image:
+            preview=ImageOps.contain(image.convert('RGB'),(tile_w,tile_h))
+        canvas.paste(preview,(x+(tile_w-preview.width)//2,y+(tile_h-preview.height)//2))
+        draw.text((x,y+tile_h+4),f'Slide {index+1:02}',fill='#202637')
+    canvas.save(output)
+
 
 def evaluate_status(content, layout, errors, blocked, export=None):
     """Separate the measurable gates; an overall pass requires both."""
@@ -79,22 +99,32 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
-        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','missing_numeric_evidence','coverage','stage_warning','content_defects','outline_content','term_coverage')} if raw else None
+        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','missing_numeric_evidence','coverage','stage_warning','content_defects','outline_content','term_coverage','generation_result')} if raw else None
         result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
         write_json(directory/'layout-check.json',result['layout_check'])
         page.evaluate("""deck=>{project=validate(deck);selected=0;changed();
             const p=document.createElement('div');p.id='benchmark-preview';
-            p.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;z-index:2147483647;background:white';
+            p.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;container-type:inline-size;overflow:hidden;z-index:2147483647;background:white';
             document.body.append(p);
         }""", deck)
+        screenshots=[]
         for i in range(len(deck['slides'])):
-            page.evaluate("""i=>{const p=$('benchmark-preview');const slide=renderSlide(project.slides[i],i);
-                slide.style.width='960px';slide.style.height='540px';slide.style.boxShadow='none';p.replaceChildren(slide);
+            page.evaluate("""i=>{const p=$('benchmark-preview');const slide=renderSlide(project.slides[i],-1);
+                const number=slide.querySelector('.foot span:last-child');if(number)number.textContent=String(i+1).padStart(2,'0');
+                slide.style.width='960px';slide.style.height='540px';slide.style.boxShadow='none';slide.style.margin='0';p.replaceChildren(slide);
             }""", i)
-            page.evaluate("()=>document.fonts.ready")
-            page.locator('#benchmark-preview .slide').screenshot(path=str(directory/f'slide-{i+1:02}.png'),timeout=30000)
+            page.evaluate("""async()=>{await document.fonts.ready;
+                await Promise.all([...$('benchmark-preview').querySelectorAll('img')].map(img=>img.decode()));
+            }""")
+            screenshot=directory/f'slide-{i+1:02}.png'
+            page.locator('#benchmark-preview .slide').screenshot(path=str(screenshot),timeout=30000,animations='disabled')
+            with Image.open(screenshot) as image:
+                if image.size!=(960,540):
+                    raise RuntimeError(f'Unexpected screenshot size: {image.size}')
+            screenshots.append(screenshot)
+        make_contact_sheet(screenshots,directory/'contact-sheet.png')
         page.evaluate("()=>$('benchmark-preview').remove()")
         pptx = page.evaluate("""async()=>{const diagnostics=[];const data=await makePptx(diagnostics).write({outputType:'base64'});return {data,diagnostics}}""")
         payload=base64.b64decode(pptx['data'], validate=True)
