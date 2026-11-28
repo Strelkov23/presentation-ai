@@ -58,6 +58,48 @@ class ExportCheckTest(unittest.TestCase):
         buf=BytesIO();p.save(buf)
         self.assertFalse(check_pptx(buf.getvalue(),{'slides':[{'layout':'chart','body':'А | 1\nБ | 2'}]})['pass'])
         self.assertTrue(check_pptx(buf.getvalue(),{'slides':[{'layout':'chart','body':'А | 1\nБ | 2','heading':'','notes':''} ]})['slides'][0]['chart_match'] is False)
+    def test_duplicate_editable_objects(self):
+        deck={'slides':[{'layout':'body','heading':'Повтор','body':'Повтор'}]}
+        p=Presentation();slide=p.slides.add_slide(p.slide_layouts[6])
+        slide.shapes.add_textbox(Inches(1),Inches(1),Inches(4),Inches(1)).text='Повтор'
+        buf=BytesIO();p.save(buf)
+        result=check_pptx(buf.getvalue(),deck)
+        self.assertFalse(result['pass'])
+        self.assertEqual(result['slides'][0]['missing_text'],['Повтор'])
+        slide.shapes.add_textbox(Inches(1),Inches(2),Inches(4),Inches(1)).text='Повтор'
+        buf=BytesIO();p.save(buf)
+        self.assertTrue(check_pptx(buf.getvalue(),deck)['pass'])
+    def test_no_substring_match(self):
+        deck={'slides':[{'layout':'body','heading':'Тема','body':'10'}]}
+        p=Presentation();slide=p.slides.add_slide(p.slide_layouts[6])
+        for i,value in enumerate(['Тема','100']):
+            slide.shapes.add_textbox(Inches(1),Inches(1+i),Inches(4),Inches(1)).text=value
+        buf=BytesIO();p.save(buf)
+        result=check_pptx(buf.getvalue(),deck)
+        self.assertFalse(result['pass'])
+        self.assertEqual(result['slides'][0]['missing_text'],['10'])
+    def test_full_fallback_objects(self):
+        for layout,body in [('body','\n'.join('Тезис '+str(i) for i in range(9))),
+                            ('comparison','А\n---\nБ\n---\nВ'),
+                            ('chart','A | 0xFF\nB | 2'),
+                            ('process','А | Б | В')]:
+            with self.subTest(layout=layout):
+                p=Presentation();slide=p.slides.add_slide(p.slide_layouts[6])
+                slide.shapes.add_textbox(Inches(1),Inches(1),Inches(8),Inches(4)).text=body
+                buf=BytesIO();p.save(buf)
+                deck={'slides':[{'layout':layout,'body':body}]}
+                result=check_pptx(buf.getvalue(),deck)
+                self.assertTrue(result['pass'],result)
+    def test_native_structured_objects(self):
+        for layout,body,objects in [('comparison','А\nПервый\nВторой\n---\nБ\nТретий',['А','Первый\nВторой','Б','Третий']),
+                                    ('metrics','А | 15\nБ | 20',['А','15','Б','20'])]:
+            with self.subTest(layout=layout):
+                p=Presentation();slide=p.slides.add_slide(p.slide_layouts[6])
+                for i,value in enumerate(objects):
+                    slide.shapes.add_textbox(Inches(1),Inches(1+i),Inches(5),Inches(1)).text=value
+                buf=BytesIO();p.save(buf)
+                result=check_pptx(buf.getvalue(),{'slides':[{'layout':layout,'body':body}]})
+                self.assertTrue(result['pass'],result)
     def test_strict_decimal(self):
         for body in ['А | 0xFF','А | 1e3','А | 1 2','А | 9007199254740993','А | 0.0000001','А | 1 | 2']:
             self.assertIsNone(chart_rows({'body':body}),body)
