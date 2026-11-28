@@ -396,7 +396,7 @@ def audit(slides, material, count):
         if i>1 and not body.strip():warn(i,'Нет основного текста.')
         if s['layout']=='comparison':
             columns=re.split(r'(?m)^[ \t]*---[ \t]*$',body)
-            if len(columns)!=2 or not all(c.strip() for c in columns):warn(i,'Сравнение требует ровно две непустые колонки.')
+            if len(columns)!=2 or not all(c.strip() for c in columns):warn(i,'Сравнение требует ровно две непустые колонки и одну строку разделителя ---.')
         if s['layout']=='process':
             rows=[r.strip() for r in body.splitlines() if r.strip()]
             if not 1<=len(rows)<=4 or any(len(r.split('|'))!=2 or not all(v.strip() for v in r.split('|')) for r in rows):
