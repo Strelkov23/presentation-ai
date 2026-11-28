@@ -27,7 +27,7 @@ reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
 async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
 ui('genmode').onchange=mode;
-function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','audience','genTask','genGenre','aimodel','genmode','creationImages','creationImageCount','creationImageDistribution'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
+function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genGenre','aimodel','genmode','creationImages','creationImageCount','creationImageDistribution'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
 async function compareContent(params,theme,autoFinish){
@@ -40,7 +40,7 @@ async function compareContent(params,theme,autoFinish){
   try{
    const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,mode:'pipeline',perspective})});
    if(!current())break;
-   const next=validate({theme,slides:d.slides}),prepared=window.finishNewDeck(next,params.count,autoFinish),r=d.report;
+   const next=validate({theme,slides:d.slides}),prepared=window.finishNewDeck(next,params.count,autoFinish,{rhythm:ui('genRhythm').value}),r=d.report;
    const summary=r?`Этапы: ${r.stages.join(' → ')}\nЦитат с точным совпадением: ${r.matched_quotes}\n${coverageSummary(r)}${evidenceSummary(r)}${metricsSummary(r)}Замечаний: ${r.warnings.length}\n${r.stage_warning||''}\n${r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')}\n${r.limitations}`:'Отчёт модели отсутствует. Проверьте содержание.';
    const key=JSON.stringify(next.slides.map(s=>[s.heading,s.body].map(v=>v.toLocaleLowerCase().replace(/\s+/g,' ').trim()))),duplicate=seen.has(key);seen.add(key);
    const card=E('section','auditrow'),preview=E('div');preview.style.cssText='container-type:inline-size;max-width:560px;margin:12px auto';

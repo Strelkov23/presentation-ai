@@ -92,7 +92,7 @@ for(const id of ['make','makeai']){
   if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или локальный ИИ.';return}
   const query=resolveTopic(),material=by('material'),before=material.value;
   if(!query){autoStatus.textContent='Введите тему или исходный текст.';return}
-  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('count').value,by('audience').value,by('genTask').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('autoFinish').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,project]);
+  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('autoFinish').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,project]);
   const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в локальной базе…';
   let proceed=false;
   try{

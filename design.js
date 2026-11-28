@@ -155,7 +155,7 @@ function editorialFamily(n,variant){
  const families=n===1?['panel','rail','panel','side','horizontal','side','horizontal']:['grid','rail','asymmetric','sequence','asymmetric','panel','rail','side','grid','rail'];
  return families[variant]||'other';
 }
-function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null){
+function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null,rhythm='balanced'){
  const rows=lines(s.body),n=rows.length,key=art+':'+(n===1?'single':'multi');
  if(!n||n>3)return [];
  if(art!=='editorial')return [0];
@@ -172,11 +172,13 @@ function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null){
  }
  // A real sequence takes precedence over aesthetic alternation.
  const familyPenalty=v=>lastFamily&&editorialFamily(n,v)===lastFamily?1:0;
- const orderCost=v=>preference.indexOf(v)+2*familyPenalty(v)+2*Math.min(2,usage.get(key+':'+v)||0)+2*Number(last===key+':'+v);
+ const weights=rhythm==='calm'?[0,0,0]:rhythm==='varied'?[5,4,4]:[2,2,2];
+ const orderCost=v=>preference.indexOf(v)+weights[0]*familyPenalty(v)+weights[1]*Math.min(2,usage.get(key+':'+v)||0)+weights[2]*Number(last===key+':'+v);
  return preference.slice().sort((a,b)=>orderCost(a)-orderCost(b)||preference.indexOf(a)-preference.indexOf(b));
 }
 window.editorialVariantOrder=editorialVariantOrder;
-function finishNewDeck(original,max,enabled){
+function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
+ if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
  const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null,lastFamily=null;
@@ -196,7 +198,7 @@ function finishNewDeck(original,max,enabled){
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
-     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily);
+     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm);
      for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
     if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);
@@ -209,7 +211,7 @@ function finishNewDeck(original,max,enabled){
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
