@@ -67,7 +67,7 @@ def generate(data):
         stage='Повтор черновика' if retry else 'Черновик'
         try:
             raw=local_api('/api/generate',{'model':model,'prompt':prompt,'stream':False,
-                'format':pipeline.generation_schema(count),'options':{'temperature':0.1 if retry else 0.2,'num_predict':6000,'num_ctx':16384}})
+                'format':pipeline.generation_schema(count),'options':pipeline.generation_options(count,temperature=0.1 if retry else 0.2,prompt_chars=len(prompt))})
         except OSError:
             metrics.append({'stage':stage,'error':'Локальная модель не ответила'})
             raise
@@ -96,7 +96,8 @@ def generate(data):
     stages.extend(['Повтор черновика' if retried else 'Черновик','Автоматическая проверка'])
     warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
     # Keep the total request budget at two calls, including a retry.
-    if mode=='refine' and not retried and any(pipeline.repair_priority(slides,material,count,terms)):
+    draft_incomplete=pipeline.generation_warning(metrics[-1:])
+    if mode=='refine' and not retried and (draft_incomplete or any(pipeline.repair_priority(slides,material,count,terms))):
         try:
             repair_prompt=('Исправь черновик презентации на русском. Верни только JSON со slides того же формата. '
                 'Ровно '+str(count)+' слайдов. Выполни task, соблюдай жанр и аудиторию. '
@@ -107,7 +108,7 @@ def generate(data):
                 +json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
                     'draft':draft,'warnings':warnings,'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False))
             repaired_raw=local_api('/api/generate',{'model':model,'prompt':repair_prompt,'stream':False,
-                'format':pipeline.generation_schema(count),'options':{'temperature':0.1,'num_predict':6000,'num_ctx':16384}})
+                'format':pipeline.generation_schema(count),'options':pipeline.generation_options(count,temperature=0.1,prompt_chars=len(repair_prompt))})
             if not isinstance(repaired_raw,dict):
                 metrics.append({'stage':'Корректировка','error':'Некорректный ответ модели'})
                 raise ValueError('Некорректный ответ корректировки')
@@ -116,7 +117,8 @@ def generate(data):
             candidate=pipeline.evidence(repaired['slides'],validate_slides(repaired,count),fragments)
             if (pipeline.revision_safe(slides,candidate,material,fragments,count)
                     and set(pipeline.term_coverage(slides,terms)['visible'])<=set(pipeline.term_coverage(candidate,terms)['visible'])
-                    and pipeline.repair_priority(candidate,material,count,terms)<pipeline.repair_priority(slides,material,count,terms)
+                    and (pipeline.repair_priority(candidate,material,count,terms)<pipeline.repair_priority(slides,material,count,terms)
+                         or draft_incomplete and len(candidate)==count and pipeline.repair_priority(candidate,material,count,terms)==pipeline.repair_priority(slides,material,count,terms))
                     and not pipeline.generation_warning(metrics[-1:])):
                 slides=candidate
                 stages.append('Корректировка принята')
