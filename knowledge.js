@@ -2,17 +2,61 @@
 (()=>{
 const by=id=>document.getElementById(id), local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname), status=by('kbStatus');
 if(!status)return;
-let busy=false,results=[];
+let busy=false,results=[],chosen=new Set();
 const controls=['kbAdd','kbList','kbTopic','kbSearch','kbIndex'];
 const msg=t=>status.textContent=t;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 async function call(path,payload){if(!local)throw Error('Запустите локальный сервер server.py');const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
-async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');by('kbApply').disabled=!results.length}}
-async function list(){const d=await call('list'),root=by('kbDocs');root.replaceChildren();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});results=[];by('kbResults').replaceChildren();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
+async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');updateSelection()}}
+async function list(){const d=await call('list'),root=by('kbDocs');root.replaceChildren();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
 const b64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(Error('Не удалось прочитать файл'));r.readAsDataURL(file)});
 by('kbList').onclick=()=>run(async()=>{await list();msg('Список документов обновлён.')});
 by('kbAdd').onclick=()=>run(async()=>{const files=Array.from(by('docfiles').files||[]);if(!files.length||files.length>10)throw Error('Выберите от 1 до 10 файлов в поле импорта');const logs=[];for(const f of files){try{if(!f.size||f.size>8*1024*1024)throw Error('Допустимый размер — до 8 МБ');const d=await call('add',{name:f.name,base64:await b64(f)});logs.push(f.name+': '+(d.duplicate?'уже в базе':`${d.characters} символов добавлено`)+(d.truncated?' (не весь документ)':'')+'\n'+d.warnings.join('\n'))}catch(e){logs.push(f.name+': '+e.message)}msg(logs.join('\n\n'))}await list()});
-async function search(){results=[];const root=by('kbResults');root.replaceChildren();const d=await call('search',{query:by('kbQuery').value.trim(),expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked});results=d.results;for(const [i,f] of results.entries()){const row=el('div');row.style.cssText='padding:8px;border-bottom:1px solid #aeb8c8';const label=el('label');label.style.cssText='display:flex;align-items:center;gap:6px';const check=el('input');check.type='checkbox';check.checked=i<5;check.dataset.kbIndex=i;label.append(check,el('span',`${f.name} ${f.location} · фрагмент ${f.position} · совпадений ${f.matched_terms}/${f.total_terms}${f.semantic_score!=null?` · близость ${f.semantic_score.toFixed(2)}`:''}`));const text=el('div',f.body);text.style.cssText='white-space:pre-wrap;font-size:12px;max-height:120px;overflow:auto';row.append(label,text);root.append(row)}msg(results.length?`Найдено фрагментов: ${results.length}. Выберите нужные, затем добавьте к материалу.`:'Совпадений нет. Измените поисковые слова.')}
+function blockOf(f){return '[Источник: '+f.name.replace(/[\r\n\[\]]/g,'_')+']\n'+(f.location?f.location+'\n':'')+f.body}
+function resetResults(){
+ results=[];chosen.clear();by('kbResults').replaceChildren();
+ by('kbDocumentFilter').replaceChildren(new Option('Все документы',''));
+ by('kbResultTools').hidden=true;updateSelection();
+}
+function updateSelection(){
+ let next=by('material').value,added=0,skipped=0;
+ for(const i of [...chosen].sort((a,b)=>a-b)){
+  const f=results[i];if(!f)continue;const block=blockOf(f),sep=next?'\n\n':'';
+  if(next.includes(block)||next.length+sep.length+block.length>20000){skipped++;continue}
+  next+=sep+block;added++;
+ }
+ by('kbSelectionSummary').textContent='Отмечено: '+chosen.size+' · можно добавить: '+added+' · пропуски: '+skipped+' · итоговый объём: '+next.length.toLocaleString('ru-RU')+' / 20 000 символов';
+ by('kbApply').disabled=busy||!added;
+ by('kbClearSelection').disabled=busy||!chosen.size;
+ by('kbSelectVisible').disabled=busy||!results.length;
+}
+function renderResults(){
+ const root=by('kbResults'),filter=by('kbDocumentFilter').value;root.replaceChildren();
+ for(const [i,f] of results.entries()){
+  if(filter&&f.name!==filter)continue;
+  const row=el('div');row.style.cssText='padding:8px;border-bottom:1px solid #aeb8c8';
+  const label=el('label');label.style.cssText='display:flex;align-items:center;gap:6px';
+  const check=el('input');check.type='checkbox';check.checked=chosen.has(i);check.dataset.kbIndex=i;
+  check.onchange=()=>{if(check.checked)chosen.add(i);else chosen.delete(i);updateSelection()};
+  label.append(check,el('span',f.name+' '+f.location+' · фрагмент '+f.position+' · совпадений '+f.matched_terms+'/'+f.total_terms+(f.semantic_score!=null?' · близость '+f.semantic_score.toFixed(2):'')));
+  const text=el('div',f.body);text.style.cssText='white-space:pre-wrap;font-size:12px;max-height:120px;overflow:auto';
+  row.append(label,text);root.append(row)
+ }
+ updateSelection();
+}
+by('kbDocumentFilter').onchange=renderResults;
+by('kbSelectVisible').onclick=()=>{const filter=by('kbDocumentFilter').value;results.forEach((f,i)=>{if(!filter||f.name===filter)chosen.add(i)});renderResults()};
+by('kbClearSelection').onclick=()=>{chosen.clear();renderResults()};
+by('material').addEventListener('input',updateSelection);
+async function search(){
+ resetResults();const query=by('kbQuery').value.trim();
+ const d=await call('search',{query,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked});
+ results=d.results;
+ for(const name of [...new Set(results.map(f=>f.name))].sort((a,b)=>a.localeCompare(b,'ru')))by('kbDocumentFilter').append(new Option(name,name));
+ results.slice(0,5).forEach((_,i)=>chosen.add(i));
+ by('kbResultTools').hidden=!results.length;renderResults();
+ msg(results.length?'Найдено фрагментов: '+results.length+'. Отметки сохраняются при смене фильтра.':'Совпадений нет. Измените поисковые слова.')
+}
 let stopIndex=false;
 const semanticStatus=by('kbSemanticStatus');
 by('kbIndexStop').onclick=()=>{stopIndex=true;by('kbIndexStop').disabled=true;semanticStatus.textContent+=' · остановка после текущего пакета'};
@@ -24,7 +68,18 @@ by('kbIndex').onclick=()=>run(async()=>{
 });
 if(!local){by('kbSemantic').disabled=true;by('kbIndex').disabled=true;}
 by('kbSearch').onclick=()=>run(search);by('kbTopic').onclick=()=>{by('kbQuery').value=by('topic').value.trim();run(search)};
-by('kbApply').onclick=()=>{if(busy)return;const material=by('material');let next=material.value;const chosen=[...by('kbResults').querySelectorAll('input:checked')];let added=0,skipped=0;for(const c of chosen){const f=results[Number(c.dataset.kbIndex)];if(!f)continue;const block=`[Источник: ${f.name.replace(/[\r\n\[\]]/g,'_')}]\n${f.location?f.location+'\n':''}${f.body}`;if(next.includes(block)||next.length+block.length+2>20000){skipped++;continue}next+=(next?'\n\n':'')+block;added++}material.value=next;material.dispatchEvent(new Event('input',{bubbles:true}));msg(`Добавлено фрагментов: ${added}. Пропущено (повтор или лимит 20 000 символов): ${skipped}. Проверьте материал перед генерацией.`)};
+by('kbApply').onclick=()=>{
+ if(busy)return;
+ const material=by('material');let next=material.value,added=0,skipped=0;
+ for(const i of [...chosen].sort((a,b)=>a-b)){
+  const f=results[i];if(!f)continue;
+  const block=blockOf(f),sep=next?'\n\n':'';
+  if(next.includes(block)||next.length+sep.length+block.length>20000){skipped++;continue}
+  next+=sep+block;added++
+ }
+ material.value=next;material.dispatchEvent(new Event('input',{bubbles:true}));
+ msg('Добавлено фрагментов: '+added+'. Пропущено (повтор или лимит): '+skipped+'. Проверьте материал перед генерацией.')
+};
 // Explicit opt-in; route both generation buttons through source retrieval without changing the existing generators.
 let preparing=false;
 const auto=by('kbAuto'), autoStatus=by('kbAutoStatus');
@@ -37,7 +92,7 @@ for(const id of ['make','makeai']){
   if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или локальный ИИ.';return}
   const query=resolveTopic(),material=by('material'),before=material.value;
   if(!query){autoStatus.textContent='Введите тему или исходный текст.';return}
-  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('count').value,by('audience').value,by('aimodel').value,by('creationImages').value,by('autoFinish').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,project]);
+  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('count').value,by('audience').value,by('genTask').value,by('aimodel').value,by('creationImages').value,by('autoFinish').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,project]);
   const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в локальной базе…';
   let proceed=false;
   try{
