@@ -200,6 +200,7 @@ def plan_alignment(slides, fragments, outline):
 
 def revision_safe(draft, revised, material, fragments, count):
     if abs(len(revised)-count)>abs(len(draft)-count):return False
+    if len(repetitive_slide_pairs(revised))>len(repetitive_slide_pairs(draft)):return False
     if unsupported_number_locations(revised,material,fragments)-unsupported_number_locations(draft,material,fragments):return False
     before_ids={f['id'] for _,_,f,_ in matched_sources(draft,fragments)}
     after_ids={f['id'] for _,_,f,_ in matched_sources(revised,fragments)}
@@ -276,6 +277,33 @@ def improve_model_headings(slides):
     return slides
 
 
+def repetitive_slide_pairs(slides):
+    """High-confidence lexical repetition, not semantic equivalence.
+    Ignore the cover, short labels, and bodies with different numeric tokens."""
+    def tokens(value):
+        return re.findall(r'[^\W_]+',value.casefold().replace('ё','е'),re.UNICODE)
+    def grams(words):
+        return set(zip(words,words[1:],words[2:]))
+    items=[]
+    repeated=[]
+    for i,slide in enumerate(slides[1:],2):
+        body=slide['body']
+        words=tokens(body)
+        if len(words)<12:continue
+        phrases=grams(words)
+        if len(phrases)<8:continue
+        numbers=number_tokens(body)
+        best=None
+        for j,other,other_numbers in items:
+            if numbers!=other_numbers:continue
+            similarity=len(phrases & other)/len(phrases | other)
+            if similarity>=.75 and (best is None or similarity>best[1]):
+                best=(j,similarity)
+        if best:repeated.append((best[0],i))
+        items.append((i,phrases,numbers))
+    return repeated
+
+
 def audit(slides, material, count):
     warnings=[]; seen=set(); bodies=set(); nums=material_numbers(material)
     def warn(i,msg): warnings.append({'slide':i,'message':msg})
@@ -304,6 +332,9 @@ def audit(slides, material, count):
         if i>1 and not s['source']:warn(i,'Нет подтверждённого совпадения цитаты с материалом.')
         unmatched=sorted(number_tokens(text)-nums)
         if unmatched:warn(i,'Числа, не найденные в исходном материале: '+', '.join(unmatched)[:140]+'. Проверьте контекст.')
+    for first,second in repetitive_slide_pairs(slides):
+        if ' '.join(slides[first-1]['body'].casefold().split())!=' '.join(slides[second-1]['body'].casefold().split()):
+            warn(second,f'Возможный лексический повтор слайда {first}: уточните самостоятельную мысль.')
     for i,ref,missing in fragment_number_gaps(slides,fragments):
         warn(i,'Числа не найдены в цитируемом фрагменте '+ref+': '+', '.join(sorted(missing))[:140]+'. Возможно, нужен другой источник.')
     for i,ref,missing in quote_number_gaps(slides,fragments):
@@ -461,7 +492,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
     items=normalize_outline(items,fragments)
-    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
+    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 800 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Каждый содержательный слайд должен отвечать на отдельный вопрос аудитории или раскрывать отдельное утверждение. Заголовок формулирует главную мысль; тезисы объясняют её конкретными деталями, а не пересказывают заголовок. В заметках добавляй пояснение или связь со следующим слайдом, не копируй body. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
     draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items},'Черновик')
     slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
     before=audit(slides,material,count)+term_warnings(slides,terms)
