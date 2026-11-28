@@ -254,7 +254,7 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
    const attribution=[source,location].filter(Boolean).join(' · '),key=JSON.stringify([attribution,sentence.replace(/\s+/gu,' ').trim()]);total++;
    if(seenExcerpts.has(key)){duplicates++;continue}seenExcerpts.add(key);
    if(sentence.length+attribution.length+2>10000)throw Error('Один фрагмент превышает объём заметок. Разделите его в исходном материале.');
-   const text=excerptDisplay(sentence);section.items.push({text,source:attribution,...(text!==sentence?{full:sentence}:{})});
+   const text=excerptDisplay(sentence);section.items.push({text,source:attribution,document:source,...(text!==sentence?{full:sentence}:{})});
   }
  }
  flush();if(!sections.length)throw Error('Не найден содержательный текст. Вставьте основной раздел статьи.');
@@ -264,7 +264,20 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
  const rank=(a,b)=>scores.get(b).score-scores.get(a).score||scores.get(a).i-scores.get(b).i;
  const best=new Map();for(const g of groups){const prev=best.get(g.sectionId);if(!prev||rank(g,prev)<0)best.set(g.sectionId,g)}
  let chosen=groups;
- if(groups.length>cap){const representatives=[...best.values()].sort(rank);if(representatives.length>=cap)chosen=representatives.slice(0,cap);else{const used=new Set(representatives);chosen=[...representatives,...groups.filter(g=>!used.has(g)).sort(rank).slice(0,cap-representatives.length)]}chosen.sort((a,b)=>scores.get(a).i-scores.get(b).i)}
+ if(groups.length>cap){
+  const representatives=[...best.values()].sort(rank);
+  // First reserve one representative per document, then per section.
+  // Never let many sections from a single document crowd out a second source.
+  const docs=new Map();
+  for(const g of representatives){const doc=g.items[0].document;if(!docs.has(doc))docs.set(doc,g)}
+  const first=[...docs.values()].sort(rank).slice(0,cap),used=new Set(first);
+  chosen=first.slice();
+  for(const g of [...representatives,...groups.slice().sort(rank)]){
+   if(chosen.length>=cap)break;
+   if(!used.has(g)){chosen.push(g);used.add(g)}
+  }
+  chosen.sort((a,b)=>scores.get(a).i-scores.get(b).i)
+ }
  // Expand compact groups up to the number of independent source excerpts available.
  // A shortfall must reflect a shortage of evidence, not an arbitrary grouping rule.
  if(distribute&&chosen.length<cap){
@@ -288,7 +301,12 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
   excerpt=excerpt.replace(/^\p{Ll}/u,c=>c.toLocaleUpperCase('ru'));
  }
  const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
- return {deck,total,used,duplicates,shortened:chosen.reduce((n,g)=>n+g.items.filter(x=>x.full).length,0),sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length)};
+ const selectedItems=new Set(chosen.flatMap(g=>g.items)),coverage=new Map(),omitted=[];
+ for(const sec of sections)for(const item of sec.items){
+  if(!coverage.has(item.document))coverage.set(item.document,{document:item.document,total:0,used:0});
+  const c=coverage.get(item.document);c.total++;if(selectedItems.has(item))c.used++;else omitted.push({section:sec.heading,source:item.source,text:item.full||item.text});
+ }
+ return {deck,total,used,duplicates,documentCoverage:[...coverage.values()],omitted,shortened:chosen.reduce((n,g)=>n+g.items.filter(x=>x.full).length,0),sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length)};
 }
 // Optional full-deck proof before replacing the current project.
 function previewGeneratedDeck(deck,report){
@@ -304,7 +322,7 @@ function commitPrepared(prepared,msg){
 }
 function commitGenerated(raw,max,msg,enabled=$('autoFinish').checked){return commitPrepared(window.finishNewDeck(raw,max,enabled),msg)}
 $('make').onclick=async()=>{if(window.creationImagesBusy)return;const material=$('material').value.trim(),topic=resolveTopic(),max=Number($('count').value);try{
- if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max,{distribute:true});const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов, охвачено разделов ${r.sectionsUsed} из ${r.sectionsTotal}. Повторов в одном разделе и источнике исключено: ${r.duplicates}. Длинных фрагментов перенесено в заметки: ${r.shortened}. ${r.shortfall?'Собрано '+r.actual+' из '+r.requested+' слайдов: недостаточно самостоятельных фрагментов для заполнения без повторов. ':''}Отбор по теме и текстовым признакам результатов. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
+ if($('genmode').value==='summary'){if(!topic){$('genmsg').textContent='Введите тему или вставьте статью.';return}const r=extractiveDeck(topic,material,max,{distribute:true});const coverage=material?r.documentCoverage.map(c=>c.document+': '+c.used+'/'+c.total).join('; '):'';const msg=material?`Структурный конспект: ${r.used} из ${r.total} фрагментов, охвачено разделов ${r.sectionsUsed} из ${r.sectionsTotal}. Повторов в одном разделе и источнике исключено: ${r.duplicates}. Документы: ${coverage}. Не вошло уникальных фрагментов: ${r.omitted.length}. Длинных фрагментов перенесено в заметки: ${r.shortened}. ${r.shortfall?'Собрано '+r.actual+' из '+r.requested+' слайдов: недостаточно самостоятельных фрагментов для заполнения без повторов. ':''}Отбор по теме и текстовым признакам результатов. Служебные строки исключены. Это выборка, не смысловое резюме ИИ.`:'Без локальной модели будет создан только план для заполнения, не готовый доклад.';await commitGenerated({theme:generatedTheme(),slides:r.deck},max,msg);return}
  if(!topic||!material){$('genmsg').textContent='Введите тему и материал.';return}const chunks=chunkText(material),groups=[];let g=[];for(const c of chunks){if(g.length&&(g.length>=4||g.join('\n').length+c.length>340)){groups.push(g);g=[]}g.push(c)}if(g.length)groups.push(g);if(groups.length+1>max){$('genmsg').textContent=`Материалу требуется ${groups.length+1} слайдов. Выберите больше слайдов или сократите текст. Ничего не отброшено.`;return}
  await commitGenerated({theme:generatedTheme(),slides:[{...blank(),layout:'title',heading:topic,kicker:'Презентация по материалам пользователя'},...groups.map((g,i)=>({...blank(),heading:'Часть '+(i+1),kicker:topic.slice(0,100),body:g.join('\n'),notes:g.join('\n')}))]},max,'Презентация собрана из исходного материала.');
  }catch(e){$('genmsg').textContent=e.message}};
