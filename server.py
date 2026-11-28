@@ -108,6 +108,9 @@ def generate(data):
                     'draft':draft,'warnings':warnings,'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False))
             repaired_raw=local_api('/api/generate',{'model':model,'prompt':repair_prompt,'stream':False,
                 'format':pipeline.generation_schema(count),'options':{'temperature':0.1,'num_predict':6000,'num_ctx':16384}})
+            if not isinstance(repaired_raw,dict):
+                metrics.append({'stage':'Корректировка','error':'Некорректный ответ модели'})
+                raise ValueError('Некорректный ответ корректировки')
             metrics.append(pipeline.generation_metrics(repaired_raw,'Корректировка'))
             repaired=json.loads(repaired_raw['response'])
             candidate=pipeline.evidence(repaired['slides'],validate_slides(repaired,count),fragments)
@@ -118,9 +121,13 @@ def generate(data):
                 slides=candidate
                 stages.append('Корректировка принята')
                 warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
+            elif pipeline.generation_warning(metrics[-1:]):
+                stage_warning='Ответ корректировки незавершён. Сохранён исходный черновик.'
             else:
                 stage_warning='Корректировка отклонена: нет измеримого улучшения или утрачены исходные данные.'
         except (ValueError, KeyError, TypeError, OSError):
+            if not metrics or metrics[-1]['stage']!='Корректировка':metrics.append({'stage':'Корректировка','error':'Запрос не завершён'})
+            else:metrics[-1].setdefault('error','Не удалось обработать корректировку')
             stage_warning='Корректировка не завершена. Сохранён исходный черновик.'
     if pipeline.generation_warning(metrics):warnings.append({'slide':0,'message':'Модель сообщила о незавершённом ответе или достижении лимита генерации. Проверьте полноту.'})
     return {'slides':slides,'report':{
