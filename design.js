@@ -151,7 +151,11 @@ function structuredEditorial(s,t,i){
 }
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
 // Prefer visual hierarchy that agrees with the actual text structure.
-function editorialVariantOrder(s,art,usage=new Map(),last=null){
+function editorialFamily(n,variant){
+ const families=n===1?['panel','rail','panel','side','horizontal','side','horizontal']:['grid','rail','asymmetric','sequence','asymmetric','panel','rail','side','grid','rail'];
+ return families[variant]||'other';
+}
+function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null){
  const rows=lines(s.body),n=rows.length,key=art+':'+(n===1?'single':'multi');
  if(!n||n>3)return [];
  if(art!=='editorial')return [0];
@@ -166,15 +170,18 @@ function editorialVariantOrder(s,art,usage=new Map(),last=null){
   // Do not suggest extra sequence numbers for parallel or unrelated statements.
   preference=ordered?[3,6,1,9,5,0,2,4,7,8]:asymmetric?[2,4,8,6,1,5,0,7,9]:long?[6,1,9,5,0,2,4,7,8]:[0,8,7,9,5,6,1,2,4];
  }
- return preference.slice().sort((a,b)=>Number(last===key+':'+a)-Number(last===key+':'+b)||Math.min(2,usage.get(key+':'+a)||0)-Math.min(2,usage.get(key+':'+b)||0)||preference.indexOf(a)-preference.indexOf(b));
+ // A real sequence takes precedence over aesthetic alternation.
+ const familyPenalty=v=>lastFamily&&editorialFamily(n,v)===lastFamily?1:0;
+ const orderCost=v=>preference.indexOf(v)+2*familyPenalty(v)+2*Math.min(2,usage.get(key+':'+v)||0)+2*Number(last===key+':'+v);
+ return preference.slice().sort((a,b)=>orderCost(a)-orderCost(b)||preference.indexOf(a)-preference.indexOf(b));
 }
 window.editorialVariantOrder=editorialVariantOrder;
 function finishNewDeck(original,max,enabled){
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
- const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null;
+ const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null,lastFamily=null;
  for(const [sourceIndex,source] of deck.slides.entries()){
-  if(repairProtected(source)){result.push(source);continue}
+  if(repairProtected(source)){result.push(source);lastEditorial=lastFamily=null;continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
   const t=source.theme||deck.theme;
   let s={...source,theme:validTheme({...t,id:'smart-finish'})};
@@ -182,21 +189,22 @@ function finishNewDeck(original,max,enabled){
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
+   let appliedEditorial=false;
    const composition=safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||safeVisual(part,window.autoVisualCandidate(part,part.theme,true),i);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
-     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial);
-     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
+     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily);
+     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
     if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
    }
    // Keep the user's selected theme name/palette where no contrast correction was needed.
    if(part.theme.id==='smart-finish')part={...part,theme:source.theme||null};
-   result.push(part);
+   result.push(part);if(!appliedEditorial)lastEditorial=lastFamily=null;
   }
  }
  const final=validate({...deck,slides:result});
@@ -230,13 +238,27 @@ function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibl
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
  if(i>0&&/^(?:слайд|ключевые фрагменты|часть|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?$/iu.test(s.heading.trim()))out.push('Обобщённый заголовок: уточните мысль слайда');
  if(s.layout==='free'&&(s.elements||[]).some(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0&&o.text.trim().length>20&&o.font<16&&o.y>=15&&o.y<87))out.push('Мелкий основной текст (менее 16 pt)');if(textOverlap(s))out.push('Возможное наложение текстовых блоков');return [...new Set(out)]}
+// Geometry statistics are descriptive, not aesthetic scores. Similar layouts may be intentional.
+function designRhythm(deck){
+ const signatures=[],palettes=new Set();
+ for(const s of deck.slides){
+  const t=s.theme||deck.theme;palettes.add(JSON.stringify([t.bg,t.fg,t.ac,t.font,t.gradient,t.gradientEnd]));
+  const geometry=s.layout==='free'?['free',...(s.elements||[]).filter(o=>!o.hidden&&(o.opacity??100)>0).map(o=>[o.kind,...['x','y','w','h'].map(k=>Math.round(o[k]/2)*2)])]:[s.layout];
+  signatures.push(JSON.stringify(geometry));
+ }
+ const counts=new Map(),adjacent=[];
+ signatures.forEach((v,i)=>{counts.set(v,(counts.get(v)||0)+1);if(i&&v===signatures[i-1])adjacent.push([i,i+1])});
+ return {unique_geometries:counts.size,palettes:palettes.size,adjacent_repeats:adjacent,
+  largest_geometry_group:Math.max(0,...counts.values()),
+  limitations:'Геометрическая повторяемость не оценивает художественное качество; одинаковые макеты могут быть намеренными.'};
+}
 // Read-only structured report shared by the editor and benchmark.
 window.presentationQualityReport=(input)=>{
  const deck=validate(input),previous=measurementCache;measurementCache=new Map();
  try{
   const slides=deck.slides.map((s,i)=>({index:i+1,heading:s.heading,layout:s.layout,warnings:reviewWarnings({...s,theme:s.theme||deck.theme},i)}));
   const counts={};for(const s of slides)for(const w of s.warnings)counts[w]=(counts[w]||0)+1;
-  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
+  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,rhythm:designRhythm(deck),limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
  }finally{measurementCache=previous}
 };
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
