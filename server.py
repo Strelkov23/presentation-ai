@@ -99,7 +99,33 @@ def generate(data):
     warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
     # Keep the total request budget at two calls, including a retry.
     draft_incomplete=pipeline.generation_warning(metrics[-1:])
-    if mode=='refine' and not retried and (draft_incomplete or any(pipeline.repair_priority(slides,material,count,terms))):
+    completion=None
+    if mode=='refine' and not retried and len(slides)<count:
+        preserved=len(slides)
+        missing=count-preserved
+        try:
+            completion_prompt=(pipeline.completion_instruction(missing)+' '+pipeline.topic_guidance(fragments,genre)+' '+pipeline.genre_guidance(genre)+'\n'+
+                json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
+                    'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments),
+                    **pipeline.completion_context(slides,count)},ensure_ascii=False))
+            options=pipeline.generation_options(count,temperature=0.1,prompt_chars=len(completion_prompt))
+            options['num_predict']=max(2000,missing*600)
+            raw=local_api('/api/generate',{'model':model,'prompt':completion_prompt,'stream':False,
+                'format':pipeline.generation_schema(missing),'options':options})
+            if not isinstance(raw,dict):raise ValueError('Некорректный ответ модели')
+            metrics.append(pipeline.generation_metrics(raw,'Дополнение',options))
+            if pipeline.generation_warning(metrics[-1:]):raise ValueError('Незавершённое продолжение')
+            candidate=pipeline.complete_draft(draft,slides,json.loads(raw['response']),count,validate_slides,material,fragments,terms)
+            completion={'preserved_slides':preserved,'appended_slides':missing,'prefix_stage':selected_stage}
+            slides=candidate;selected_stage='Дополнение'
+            stages.append('Дополнение принято')
+            warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
+            stage_warning='Недостающие слайды добавлены без изменения черновика. Полная корректировка не выполнялась в пределах бюджета двух запросов.'
+        except (ValueError, KeyError, TypeError, OSError):
+            if not metrics or metrics[-1]['stage']!='Дополнение':metrics.append({'stage':'Дополнение','error':'Запрос не завершён'})
+            else:metrics[-1].setdefault('error','Дополнение отклонено')
+            stage_warning='Не удалось безопасно дополнить презентацию. Сохранён исходный неполный черновик.'
+    elif mode=='refine' and not retried and (draft_incomplete or any(pipeline.repair_priority(slides,material,count,terms))):
         try:
             repair_prompt=('Исправь черновик презентации на русском. Верни только JSON со slides того же формата. '
                 'Ровно '+str(count)+' слайдов. Выполни task, соблюдай жанр и аудиторию. '
@@ -139,7 +165,7 @@ def generate(data):
     return {'slides':slides,'report':{
         'stages':stages,
         'generation_metrics':metrics,
-        'generation_result':pipeline.generation_result_status(metrics,selected_stage,len(slides),count),
+        'generation_result':pipeline.generation_result_status(metrics,selected_stage,len(slides),count,completion),
         'term_coverage':pipeline.term_coverage(slides,terms),
         'content_defects':pipeline.content_defects(slides),
         'numeric_coverage':pipeline.numeric_coverage(slides,material),
