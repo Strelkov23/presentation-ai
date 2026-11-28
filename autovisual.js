@@ -19,10 +19,10 @@ function classify(s){
  const dates=rows.map(r=>r.match(/^(\d{4})(\s*(?:г(?:од(?:а|у|ом)?)?\.?|year)\s*)?(?:\s*[-–—:]\s*|\s+)(\S.*)$/iu));
  const plausible=dates.every(d=>d&&Number(d[1])>=1000&&Number(d[1])<=2199);
  const datedEvents=plausible&&dates.every(d=>/^\p{L}/u.test(d[3]))&&(timeHeading||dates.every(d=>d[2]?.trim()));
- if(datedEvents&&rows.length<=4&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
+ if(datedEvents&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return rows.length<=4?{type:'timeline',name:'Хронология',rows}:null;
  const processHeading=/(?:^|[^\p{L}])(?:этап\p{L}*|шаг\p{L}*|процесс\p{L}*|последовательност\p{L}*|алгоритм\p{L}*|порядок\s+действий|workflow|process|steps|procedure)(?!\p{L})/u.test(heading);
  const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
- if(rows.length<=4&&(processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return {type:'process',name:'Последовательность',rows};
+ if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return rows.length<=4?{type:'process',name:'Последовательность',rows}:null;
  const items=labelledRows(rows);
  if(items&&rows.length<=4)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
  return {type:'cards',name:'Карточки тезисов',rows};
@@ -47,7 +47,7 @@ function build(s,info,t,style='adaptive'){
   // Three columns for six short ideas; five uses a balanced 3+2 arrangement.
   const columns=style==='rows'?2:3,levels=Math.ceil(n/columns),gapX=3,gapY=2.5,h=(52-(levels-1)*gapY)/levels;
   for(const [i,v] of info.rows.entries()){
-   const level=Math.floor(i/columns),count=Math.min(columns,n-level*columns),w=(88-(count-1)*gapX)/count,x=6+(i%columns)*(w+gapX),y=32+level*(h+gapY),g='auto-'+i;
+   const level=Math.floor(i/columns),count=Math.min(columns,n-level*columns),w=(88-(columns-1)*gapX)/columns,x=6+(columns-count)*(w+gapX)/2+(i%columns)*(w+gapX),y=32+level*(h+gapY),g='auto-'+i;
    if(style==='classic'){
     put('rect',x,y,w,.9,accent,'',24,false,g);
     txt(v,x+1,y+3,w-2,h-4,23,false,g);
@@ -133,21 +133,37 @@ function build(s,info,t,style='adaptive'){
 }
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Every alternative is derived from the same unmodified source.
-function visualOptions(s,t,info,firstOnly=false){
- const extra={labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows','Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
- const styles=[['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
+function visualStyleChoices(info){
+ const extra={labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
+ return [['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
+}
+// Rank only equivalent compositions of the same identified content type.
+function autoVisualStyleOrder(info,usage=new Map(),last='',rhythm='balanced'){
+ const styles=visualStyleChoices(info),key=style=>info.type+':'+style;
+ if(rhythm==='calm')return styles;
+ const penalty=rhythm==='varied'?4:2;
+ return styles.map((v,i)=>({v,i,used:usage.get(key(v[0]))||0,repeat:key(v[0])===last}))
+  .sort((a,b)=>Number(a.used>0)-Number(b.used>0)||(a.i+penalty*a.used+penalty*Number(a.repeat))-(b.i+penalty*b.used+penalty*Number(b.repeat))||a.i-b.i)
+  .map(x=>x.v);
+}
+function visualOptions(s,t,info,firstOnly=false,styles=visualStyleChoices(info)){
  const seen=new Set(),out=[];
  for(const [style,label] of styles){
   const next=build(s,info,t,style);if(!next)continue;
   const key=JSON.stringify(next.elements);
   if(seen.has(key)||!fits(next)||!window.isSafeVisualTransformation(s,next))continue;
-  seen.add(key);out.push({label,slide:next});
+  seen.add(key);out.push({label,slide:next,styleKey:info.type+':'+style});
   if(firstOnly)break;
  }
  return out;
 }
+window.autoVisualStyleOrder=autoVisualStyleOrder;
 window.autoVisualOptions=(s,t)=>{const info=classify(s);return info?visualOptions(s,t,info):[]};
 window.autoVisualCandidate=(s,t,structuredOnly=false)=>{const info=classify(s);if(!info||structuredOnly&&info.type==='cards')return null;return visualOptions(s,t,info,true)[0]?.slide||null};
+window.rankedAutoVisualCandidate=(s,t,structuredOnly=false,usage=new Map(),last='',rhythm='balanced')=>{
+ const info=classify(s);if(!info||structuredOnly&&info.type==='cards')return null;
+ return visualOptions(s,t,info,true,autoVisualStyleOrder(info,usage,last,rhythm))[0]||null;
+};
 let snapshot='',candidates=[];
 const controls=E('div','actions');controls.style.margin='8px 0';
 const all=E('button','','Выбрать все'),none=E('button','','Снять выбор'),current=E('button','','Только текущий слайд'),selectionStatus=E('span','muted');
