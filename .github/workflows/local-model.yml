@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 50
     env:
       MODEL: ${{ inputs.model || 'qwen2.5:1.5b' }}
-      MODE: ${{ inputs.mode || 'draft' }}
+      MODE: ${{ inputs.mode || 'refine' }}
       REPEAT: ${{ inputs.repeat || '1' }}
       SUITE: ${{ inputs.suite || 'all' }}
       OLLAMA_HOST: 127.0.0.1:11434
