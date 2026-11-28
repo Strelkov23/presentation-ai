@@ -385,18 +385,18 @@ function proofDraftOperation(deck,action){
  return {...deck,slides:next};
 }
 window.proofDraftOperation=proofDraftOperation;
-function previewGeneratedDeck(deck,report){
+function previewGeneratedDeck(deck,report,{editable=true}={}){
  return new Promise(resolve=>{
  const before=JSON.stringify(project),initial=JSON.stringify(deck),d=E('dialog');let draft=validate(JSON.parse(initial)),quality=null,page=0,done=false,history=[];
  d.id='generatedProof';d.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';d.setAttribute('aria-labelledby','generatedProofTitle');
  const heading=E('h2','','Предпросмотр новой презентации');heading.id='generatedProofTitle';
  const info=E('p','muted',report),grid=E('div'),tools=E('div','actions'),prev=E('button','','Назад'),next=E('button','','Далее'),status=E('span'),cancel=E('button','','Отмена'),apply=E('button','primary','Заменить проект'),undo=E('button','','Отменить правку черновика'),reset=E('button','','Восстановить черновик');
- const feedback=E('p','muted','Изменения здесь относятся только к новому черновику. Действующий проект не меняется.');
+ const feedback=E('p','muted',editable?'Изменения здесь относятся только к новому черновику. Действующий проект не меняется.':'Предпросмотр без редактирования. Действующий проект не меняется.');
  feedback.id='generatedProofFeedback';feedback.setAttribute('role','status');
  grid.id='generatedProofGrid';grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin:12px 0';status.setAttribute('role','status');
  apply.id='generatedProofApply';cancel.id='generatedProofCancel';prev.id='generatedProofPrev';next.id='generatedProofNext';undo.id='generatedProofUndo';reset.id='generatedProofReset';
  for(const b of [prev,next,cancel,apply,undo,reset])b.type='button';
- tools.append(prev,next,status,undo,reset,cancel,apply);d.append(heading,info,feedback,tools,grid);document.body.append(d);
+ tools.append(prev,next,status);if(editable)tools.append(undo,reset);tools.append(cancel,apply);d.append(heading,info,feedback,tools,grid);document.body.append(d);
  const filter=E('input'),filterLabel=E('label'),qualityStatus=E('p','muted'),reportBtn=E('button','','Скачать отчёт');
  filter.type='checkbox';filter.id='generatedProofFlagged';filter.style.width='auto';filterLabel.style.cssText='display:flex;align-items:center;gap:6px';filterLabel.append(filter,document.createTextNode('Только с замечаниями'));
  qualityStatus.id='generatedProofQuality';qualityStatus.setAttribute('role','status');
@@ -409,6 +409,7 @@ function previewGeneratedDeck(deck,report){
   undo.disabled=!history.length;reset.disabled=!history.length;
  }
  function operate(action){
+  if(!editable)return;
   const proposal=proofDraftOperation(draft,action);if(!proposal){feedback.textContent='Правка недоступна: проверьте текст, ограничения и выбранный слайд.';return}
   history.push(draft);if(history.length>25)history.shift();draft=proposal;
   feedback.textContent='Черновик изменён. Текущий проект не затронут; первоначальный отчёт ИИ относится к исходному черновику.';
@@ -423,7 +424,7 @@ function previewGeneratedDeck(deck,report){
    card.dataset.proofIndex=String(i);const art=renderSlide({...s,theme:s.theme||draft.theme},-1),number=art.querySelector('.foot span:last-child');if(number)number.textContent=String(i+1).padStart(2,'0');
    card.append(E('strong','',String(i+1)+'. '+s.heading),art);
    if(quality)card.append(E('p',warnings.length?'warn':'muted',warnings.length?warnings.join('; '):'Автоматических замечаний к макету нет'));
-   const actions=E('div','actions'),up=E('button','','Выше'),down=E('button','','Ниже'),remove=E('button','','Исключить');
+   if(editable){const actions=E('div','actions'),up=E('button','','Выше'),down=E('button','','Ниже'),remove=E('button','','Исключить');
    for(const b of [up,down,remove])b.type='button';
    up.disabled=i===0;down.disabled=i===draft.slides.length-1;remove.disabled=draft.slides.length===1;
    up.setAttribute('aria-label','Переместить выше слайд '+(i+1));down.setAttribute('aria-label','Переместить ниже слайд '+(i+1));remove.setAttribute('aria-label','Исключить слайд '+(i+1));
@@ -437,7 +438,7 @@ function previewGeneratedDeck(deck,report){
    function selectTarget(){const target=targets[Number(selector.value)];input.value=target?.original||'';input.maxLength=target?.limit||1}
    selector.onchange=selectTarget;save.onclick=()=>operate({type:'text',index:i,target:targets[Number(selector.value)],value:input.value});selectTarget();
    if(targets.length)edit.append(selector,input,save);else edit.append(E('p','muted','Нет доступных однозначно редактируемых полей.'));
-   card.append(edit);
+   card.append(edit);}
    const details=E('details'),text=E('div');text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
    const content=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>o.text).join('\n'):s.body;
    text.textContent=['Видимый текст: '+(content||'—'),'Исходный тезис: '+(s.body||'—'),'Источник: '+(s.source||'Не указан'),'Заметки: '+(s.notes||'—')].join('\n\n');
@@ -457,7 +458,7 @@ function previewGeneratedDeck(deck,report){
  });
 }
 function commitPrepared(prepared,msg){
- const apply=(deck,extra='')=>{const report=[msg,prepared.report,extra].filter(Boolean).join('\n');const commit=(finalDeck=deck)=>{project=finalDeck;selected=0;$('gen').hidden=true;changed();if($('notice').textContent==='Сохранено в браузере')notice(report+(JSON.stringify(finalDeck)!==JSON.stringify(deck)?'\nЧерновик отредактирован перед применением. Отчёт генерации относится к первоначальному результату.':''));return true};if($('genProof').checked)return previewGeneratedDeck(deck,report).then(result=>result?commit(result):false);return confirm(report+'\n\nЗаменить текущий проект новой презентацией?')?commit():false;};
+ const apply=(deck,extra='')=>{const report=[msg,prepared.report,extra].filter(Boolean).join('\n');const commit=(finalDeck=deck)=>{window.lastGeneratedProofEdited=JSON.stringify(finalDeck)!==JSON.stringify(deck);project=finalDeck;selected=0;$('gen').hidden=true;changed();if($('notice').textContent==='Сохранено в браузере')notice(report+(JSON.stringify(finalDeck)!==JSON.stringify(deck)?'\nЧерновик отредактирован перед применением. Отчёт генерации относится к первоначальному результату.':''));return true};if($('genProof').checked)return previewGeneratedDeck(deck,report).then(result=>result?commit(result):false);return confirm(report+'\n\nЗаменить текущий проект новой презентацией?')?commit():false;};
  if($('creationImages').value==='none')return apply(prepared.deck);
  return window.reviewCreationImages(prepared.deck,prepared.imageCandidates).then(r=>r?apply(r.deck,r.report):false);
 }
