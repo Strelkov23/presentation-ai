@@ -561,6 +561,16 @@ function offlineOutlineSections(topic){
  ];
  return variants.find(([pattern])=>pattern.test(t))?.[1]||[['Введение','Уточнить актуальность темы и цель выступления'],['Основные понятия','Добавить определения и ключевые вопросы'],['Анализ','Добавить подтверждённые данные, аргументы и примеры'],['Выводы','Сформулировать результаты и указать источники']];
 }
+// Only split explicit short enumerations with a recognizable context label.
+function explicitMaterialList(text){
+ const m=text.match(/^([^:：\n]{3,76})[:：]\s+(.+)$/u);
+ if(!m||!/^(?:проект|концепция|условн[а-я]*|вымышленн[а-я]*|функции|возможности|перечень|состав|компоненты|этапы)(?=\s|$)/iu.test(m[1]))return null;
+ const context=m[1].trim(),list=m[2].replace(/\.$/u,'');
+ if(/[\d;:：!?()[\]«»]/u.test(list)||/[.!?]/u.test(list)||/(?:^|\s)(?:не|нет|без|кроме|исключая|либо|или|но|если|однако)(?=\s|,|$)/iu.test(list))return null;
+ const items=list.split(/,\s+/u).map(v=>v.trim());
+ if(items.length<3||items.length>12||items.some(v=>! /^[\p{L}][\p{L}\s–-]{3,69}$/u.test(v)||v.split(/\s+/u).length>6)||new Set(items.map(v=>v.toLocaleLowerCase('ru'))).size!==items.length)return null;
+ return {context,items};
+}
 function extractiveDeck(topic,material,max,{distribute=false}={}){
  const deck=[{...blank(),layout:'title',heading:cleanMaterialLine(topic),kicker:material?'ДОКЛАД':'ПЛАН ВЫСТУПЛЕНИЯ',body:''}];
  if(!material){for(const [heading,body] of offlineOutlineSections(topic).slice(0,max-1))deck.push({...blank(),heading,body,kicker:'Заготовка · без фактов'});return {deck,total:0,used:0,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length),outlineOnly:true}}
@@ -575,16 +585,17 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
   const h=materialHeading(row,txt);
   if(h.heading){flush();skip=h.skip;section.heading=txt;continue}
   if(skip)continue;
-  for(const sentence of materialSentenceParts(txt,distribute)){
-   if(!meaningfulMaterialPart(sentence))continue;
-   const attribution=[source,location].filter(Boolean).join(' · '),key=JSON.stringify([attribution,sentence.replace(/\s+/gu,' ').trim()]);total++;
+  const listing=distribute?explicitMaterialList(txt):null;
+  for(const sentence of listing?listing.items:materialSentenceParts(txt,distribute)){
+   if(!listing&&!meaningfulMaterialPart(sentence))continue;
+   const attribution=[source,location].filter(Boolean).join(' · '),key=JSON.stringify([attribution,listing?.context||'',sentence.replace(/\s+/gu,' ').trim()]);total++;
    if(seenExcerpts.has(key)){duplicates++;continue}seenExcerpts.add(key);
-   if(sentence.length+attribution.length+2>10000)throw Error('Один фрагмент превышает объём заметок. Разделите его в исходном материале.');
-   const text=excerptDisplay(sentence);section.items.push({text,source:attribution,document:source,...(text!==sentence?{full:sentence}:{})});
+   if((listing?txt:sentence).length+attribution.length+2>10000)throw Error('Один фрагмент превышает объём заметок. Разделите его в исходном материале.');
+   const text=excerptDisplay(sentence);section.items.push({text,source:attribution,document:source,...(text!==sentence?{full:sentence}:{}),...(listing?{context:listing.context,original:txt}:{})});
   }
  }
  flush();if(!sections.length)throw Error('Не найден содержательный текст. Вставьте основной раздел статьи.');
- const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||f.full||items.some(x=>x.full)||items[0].source!==f.source||items.map(x=>x.text).join('\n').length+1+f.text.length>325))push();items.push(f)}push()}
+ const groups=[];for(const [sectionId,sec] of sections.entries()){let items=[];function push(){if(items.length){groups.push({heading:sec.heading,items,sectionId});items=[]}}for(const f of sec.items){if(items.length&&(items.length>=3||f.full||f.context||items.some(x=>x.full||x.context)||items[0].source!==f.source||items.map(x=>x.text).join('\n').length+1+f.text.length>325))push();items.push(f)}push()}
  // Prefer informative excerpts within sections, then fill unused capacity. Keep source order.
  const cap=Math.max(1,max-1),scores=new Map(groups.map((g,i)=>[g,{score:excerptPriority(g,topic),i}]));
  const rank=(a,b)=>scores.get(b).score-scores.get(a).score||scores.get(a).i-scores.get(b).i;
@@ -626,11 +637,11 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
   else{const stop=original.lastIndexOf(' ',82);excerpt=original.slice(0,stop>=25?stop:82)+'…'}
   excerpt=excerpt.replace(/^\p{Ll}/u,c=>c.toLocaleUpperCase('ru'));
  }
- const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
+ const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:g.items[0].context||'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.original||x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
  const selectedItems=new Set(chosen.flatMap(g=>g.items)),coverage=new Map(),omitted=[];
  for(const sec of sections)for(const item of sec.items){
   if(!coverage.has(item.document))coverage.set(item.document,{document:item.document,total:0,used:0});
-  const c=coverage.get(item.document);c.total++;if(selectedItems.has(item))c.used++;else omitted.push({section:sec.heading,source:item.source,text:item.full||item.text});
+  const c=coverage.get(item.document);c.total++;if(selectedItems.has(item))c.used++;else omitted.push({section:sec.heading,source:item.source,text:item.original||item.full||item.text});
  }
  return {deck,total,used,duplicates,documentCoverage:[...coverage.values()],omitted,shortened:chosen.reduce((n,g)=>n+g.items.filter(x=>x.full).length,0),sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length)};
 }
