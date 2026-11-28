@@ -19,13 +19,48 @@ const reportTitle=E('h2','','Отчёт последней генерации И
 const reportContext=E('p','muted'),reportBody=E('div'),reportSave=E('button','','Сохранить JSON'),reportClose=E('button','','Закрыть'),reportActions=E('div','actions');
 reportContext.id='lastAiReportContext';reportBody.id='lastAiReportBody';reportBody.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';reportSave.id='lastAiReportSave';reportClose.id='lastAiReportClose';reportSave.type=reportClose.type='button';
 const evidencePanel=E('section','stack');evidencePanel.id='lastAiEvidencePanel';
-reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,evidencePanel,reportActions);document.body.append(reportDialog);
+const currentTermsPanel=E('section','stack');currentTermsPanel.id='lastAiCurrentTerms';
+reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,currentTermsPanel,evidencePanel,reportActions);document.body.append(reportDialog);
 function rememberReport(report,topic,summary){
  if(!report){lastReport=null;reportOpen.disabled=true;return}
  lastReport={topic,report:JSON.parse(JSON.stringify(report)),summary,projectState:JSON.stringify(project),created:new Date().toISOString()};
  reportOpen.disabled=false;
 }
-reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderEvidencePanel();reportDialog.showModal()};
+reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderCurrentTerms();renderEvidencePanel();reportDialog.showModal()};
+// Compare the originally requested terms against the currently open deck.
+function currentTermCoverage(deck,terms){
+ const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
+ const rows=deck.slides.slice(1).map((s,i)=>{
+  const visible=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0&&norm(o.text)!==norm(s.source)&&norm(o.text)!==norm(s.kicker)).map(o=>norm(o.text)):[norm(s.heading),norm(s.body)];
+  return {slide:i+2,visible,notes:norm(s.notes)};
+ });
+ const matches=terms.map(term=>{
+  const escaped=norm(term).replace(/[.*+?^${}()|[\]\\]/g,'\\function renderEvidencePanel(){');
+  const pattern=new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','u');
+  const visible=rows.filter(r=>r.visible.some(v=>pattern.test(v))).map(r=>r.slide);
+  const notes=rows.filter(r=>pattern.test(r.notes)).map(r=>r.slide);
+  return {term,status:visible.length?'visible':notes.length?'notes_only':'absent',slides:visible,notes_slides:notes};
+ });
+ return {matches,visible:matches.filter(m=>m.status==='visible').length,total:matches.length,limitations:'Проверяются буквальные совпадения в текстовых полях содержательных слайдов и видимых текстовых объектах. Не проверяются обрезание, перекрытие, цвет, синонимы и содержание изображений.'};
+}
+window.currentTermCoverage=currentTermCoverage;
+function requestedTerms(){
+ const t=lastReport?.report?.term_coverage;
+ return t?[...new Set([...(t.visible||[]),...(t.notes_only||[]),...(t.absent||[])])]:[];
+}
+function renderCurrentTerms(){
+ currentTermsPanel.replaceChildren();
+ const terms=requestedTerms();if(!terms.length)return;
+ const r=currentTermCoverage(project,terms);
+ currentTermsPanel.append(E('h3','','Обязательные понятия в открытом проекте'),E('p','muted',r.visible+' из '+r.total+' в тексте содержательных слайдов. Список взят из последней генерации, даже если открыт другой проект. '+r.limitations));
+ for(const m of r.matches){
+  const row=E('div','actions'),label=E('span',m.status==='visible'?'':'warn',m.term+' · '+(m.status==='visible'?'На слайдах '+m.slides.join(', '):m.status==='notes_only'?'Только в заметках '+m.notes_slides.join(', '):'Не найдено'));
+  row.append(label);
+  const target=(m.slides.length?m.slides:m.notes_slides)[0];
+  if(target){const b=E('button','','Перейти');b.type='button';b.onclick=()=>{reportDialog.close();selected=target-1;refresh()};row.append(b)}
+  currentTermsPanel.append(row);
+ }
+}
 function renderEvidencePanel(){
  evidencePanel.replaceChildren();
  const r=lastReport;if(!r)return;
@@ -52,7 +87,7 @@ function renderEvidencePanel(){
  };
 }
 reportClose.onclick=()=>reportDialog.close();
-reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
+reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
 async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
 ui('genmode').onchange=mode;
