@@ -177,6 +177,14 @@ ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;const t
 // Targeted text revision: preserve all non-text properties and never overwrite a source label.
 function revisionMetadata(s,index){
  const o=s.elements[index],v=o.text;if(!v.trim())return {kind:'independent'};
+ // A converted long body is represented by consecutive, lossless chunks.
+ // Only synchronize when all body objects still reconstruct the original exactly.
+ const excluded=new Set([s.heading,s.kicker,s.source,'']);
+ const parts=s.elements.map((e,j)=>({e,j})).filter(({e})=>e.kind==='text'&&!e.hidden&&(e.opacity??100)>0&&!excluded.has(e.text));
+ if(parts.length>1&&parts.map(({e})=>e.text).join('')===s.body&&parts.some(p=>p.j===index)){
+  let start=0;
+  for(const p of parts){if(p.j===index)return {kind:'chunk',start,end:start+p.e.text.length,limit:1500};start+=p.e.text.length}
+ }
  const matches=[];
  for(const [key,limit] of [['heading',180],['kicker',100],['body',1500]])if(s[key]===v)matches.push({kind:'field',key,limit});
  if(s.body!==v){
@@ -199,7 +207,7 @@ function revisionTarget(s,key,index=-1){
  if(mapping.kind==='ambiguous')return null;
  let limit=500;
  if(mapping.kind==='field')limit=Math.min(limit,mapping.limit);
- if(['row','value','label'].includes(mapping.kind))limit=Math.min(limit,1500-s.body.length+o.text.length);
+ if(['row','value','label','chunk'].includes(mapping.kind))limit=Math.min(limit,1500-s.body.length+o.text.length);
  if(limit<1)return null;
  return {kind:'object',index,original:o.text,limit,mapping};
 }
@@ -215,6 +223,7 @@ function revisedSlide(s,target,value){
   if(['row','value'].includes(m.kind)&&/[\r\n]/u.test(value))return null;
   next.elements[target.index].text=value;
   if(m.kind==='field')next[m.key]=value;
+  if(m.kind==='chunk')next.body=s.body.slice(0,m.start)+value+s.body.slice(m.end);
   if(['row','value','label'].includes(m.kind)){
    const rows=s.body.split('\n');
    rows[m.i]=m.kind==='value'?m.prefix+value:m.kind==='label'?value.trim().slice(0,-1)+m.suffix:value;
