@@ -8,7 +8,7 @@ import pipeline, server
 class EditorialGuidance(unittest.TestCase):
     def test_catalog_matches_renderer(self):
         renderer=(ROOT/'design.js').read_text(encoding='utf-8').lower()
-        self.assertEqual(len(pipeline.EDITORIAL_FIELDS),15)
+        self.assertEqual(len(pipeline.EDITORIAL_FIELDS),20)
         for title,fields in pipeline.EDITORIAL_FIELDS:
             with self.subTest(title=title):
                 self.assertIn("['"+"','".join(f.lower() for f in fields)+"']",renderer)

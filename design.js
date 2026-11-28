@@ -107,7 +107,12 @@ function structuredEditorial(s,t,i){
   [/экономическ.*политик|меры регулирования/iu,['проблема','инструмент','ожидаемый эффект'],'policy'],
   [/межотраслев.*анализ|межотраслев.*модел/iu,['прямые затраты','конечный спрос','валовой выпуск'],'inputoutput'],
   [/качество данных|проверка данных/iu,['источник','период','методика','ограничения'],'dataquality'],
-  [/swot|свот/iu,['сильные стороны','слабые стороны','возможности','угрозы'],'swot']
+  [/swot|свот/iu,['сильные стороны','слабые стороны','возможности','угрозы'],'swot'],
+  [/структур.*затрат/iu,['общие затраты','постоянные','переменные'],'coststructure'],
+  [/исследовательск.*пробел|пробел.*исследован/iu,['что известно','что не изучено','вопрос'],'researchgap'],
+  [/проверка гипотез/iu,['гипотеза','условия проверки','наблюдения'],'hypothesistest'],
+  [/паспорт проекта/iu,['цель','срок','результат'],'projectbrief'],
+  [/анализ чувствительности/iu,['параметр','диапазон','эффект'],'sensitivity']
  ];
  const norm=v=>v.trim().toLocaleLowerCase('ru'),keys=labels.map(x=>norm(x[1]));
  const matches=specs.filter(([re,k])=>re.test(s.heading)&&k.length===keys.length&&k.every(x=>keys.includes(x)));
@@ -130,6 +135,11 @@ function structuredEditorial(s,t,i){
  else if(role==='investment'){block(0,6,31,43,27,tint,soft);block(1,6,60,43,27,tint,soft);block(2,52,31,42,56,ac,on)}
  else if(role==='policy'){block(0,6,31,28,56,tint,soft);block(1,36,31,28,56,ac,on);block(2,66,31,28,56,tint,soft)}
  else if(role==='inputoutput'){block(0,6,31,43,27,tint,soft);block(1,6,60,43,27,tint,soft);block(2,52,31,42,56,ac,on)}
+ else if(role==='coststructure'){block(0,6,31,88,25,ac,on);block(1,6,59,43,28,tint,soft);block(2,51,59,43,28,tint,soft)}
+ else if(role==='researchgap'){block(0,6,31,43,31,tint,soft);block(1,51,31,43,31,ac,on);block(2,6,65,88,22,tint,soft)}
+ else if(role==='hypothesistest'){block(0,6,31,34,56,ac,on);block(1,43,31,51,27,tint,soft);block(2,43,60,51,27,tint,soft)}
+ else if(role==='projectbrief'){block(0,6,31,48,56,tint,soft);block(1,57,31,37,25,ac,on);block(2,57,59,37,28,tint,soft)}
+ else if(role==='sensitivity'){block(0,6,31,88,22,tint,soft);block(1,6,56,43,31,ac,on);block(2,51,56,43,31,tint,soft)}
  else if(role==='dataquality'||role==='swot'){for(let n=0;n<4;n++){const highlight=role==='dataquality'&&n===3;block(n,6+45*(n%2),31+29*Math.floor(n/2),43,27,highlight?ac:tint,highlight?on:soft)}}
  else {for(let n=0;n<3;n++){const y=31+n*19;rect(6,y,5,17,ac);tx(items[n][1]+':',14,y,29,17,21,true,fg,16);tx(items[n][2],46,y,48,17,23,false,fg,18)}}
  tx(s.source,6,91,88,6,11,false,fg,9);
