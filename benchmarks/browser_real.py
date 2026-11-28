@@ -33,6 +33,7 @@ with sync_playwright() as pw:
         p.click('#generate')
         p.fill('#topic','Госплан')
         p.select_option('#count','5')
+        p.select_option('#browserModel',os.environ.get('BROWSER_TEST_MODEL','1.5b'))
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
         p.click('#makeai')
@@ -49,7 +50,7 @@ with sync_playwright() as pw:
         else:
             raise TimeoutError('Browser inference timeout; last status: '+str(previous))
         if not p.locator('#gen').is_hidden():
-            raise RuntimeError(p.locator('#aimsg').inner_text())
+            raise RuntimeError(p.locator('#aimsg').text_content() or 'Generation stopped')
         deck=p.evaluate('project')
         assert len(deck['slides'])==5
         assert deck['slides'][0]['heading']=='Госплан'

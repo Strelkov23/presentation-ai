@@ -33,6 +33,7 @@ jobs:
           python tests/run_all.py --pattern test_browser_labeled.py --output preflight-browser-labeled
           python tests/run_all.py --pattern test_browser_partial.py --output preflight-browser-partial
           python tests/run_all.py --pattern test_browser_content_review.py --output preflight-browser-content
+          python tests/run_all.py --pattern test_browser_stream.py --output preflight-browser-stream
       - name: Install test dependencies
         id: dependencies
         run: |
