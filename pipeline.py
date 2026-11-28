@@ -200,12 +200,43 @@ def revision_safe(draft, revised, material, fragments, count):
     before,after=coverage(draft,fragments),coverage(revised,fragments)
     return all(after[k]>=before[k] for k in ('supported_slides','distinct_quotes','used_fragments','used_documents'))
 
-def repair_priority(slides, material, count):
+def required_terms(value):
+    if not isinstance(value,str) or len(value)>600:raise ValueError('Некорректный список обязательных понятий')
+    terms=[]
+    for row in value.splitlines():
+        term=' '.join(row.split())
+        if not term:continue
+        if len(term)>80 or not re.search(r'\w',term):raise ValueError('Каждое понятие должно содержать от 1 до 80 символов')
+        if term.casefold().replace('ё','е') not in [t.casefold().replace('ё','е') for t in terms]:terms.append(term)
+    if len(terms)>12:raise ValueError('Допустимо не более 12 обязательных понятий')
+    return terms
+
+
+def term_coverage(slides, terms):
+    def norm(v):return ' '.join(v.casefold().replace('ё','е').split())
+    visible=norm(' '.join(s['heading']+' '+s['body'] for s in slides[1:]))
+    notes=norm(' '.join(s['notes'] for s in slides[1:]))
+    report={'visible':[],'notes_only':[],'absent':[]}
+    for term in terms:
+        pattern=r'(?<!\w)'+re.escape(norm(term))+r'(?!\w)'
+        category='visible' if re.search(pattern,visible) else 'notes_only' if re.search(pattern,notes) else 'absent'
+        report[category].append(term)
+    report['limitations']='Проверяется буквальное совпадение словосочетаний в содержательных слайдах, не смысл, склонения или полнота объяснения.'
+    return report
+
+
+def term_warnings(slides,terms):
+    report=term_coverage(slides,terms)
+    return [{'slide':0,'message':message+': '+', '.join(report[key])} for key,message in
+            [('notes_only','Обязательные понятия только в заметках'),('absent','Обязательные понятия не найдены')] if report[key]]
+
+
+def repair_priority(slides, material, count, terms=()):
     """Prioritize observable defects; absence of sources alone is not repairable."""
     warnings=audit(slides,material,count)
     numeric=numeric_coverage(slides,material)
     actionable=[w for w in warnings if not w['message'].startswith(('Исходных документов нет','Нет подтверждённого совпадения цитаты'))]
-    return (abs(len(slides)-count),len(numeric['absent'])+len(numeric['notes_only']),len(actionable))
+    return (abs(len(slides)-count),len(numeric['absent'])+len(numeric['notes_only']),len(terms)-len(term_coverage(slides,terms)['visible']),len(actionable))
 
 
 def clean_model_markup(value):
@@ -385,14 +416,16 @@ PERSPECTIVES = {
     'learning': 'Учебное объяснение: понятия, последовательное объяснение, примеры из материала, закрепление. Не выдумывай примеры как факты.',
 }
 
-def run(model, topic, audience, material, count, call, validate, perspective=None, *, task='', genre='auto'):
+def run(model, topic, audience, material, count, call, validate, perspective=None, *, task='', genre='auto', terms=()):
     fragments=chunks(material)
-    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre}
+    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre,'required_terms':list(terms)}
     if perspective is not None:
         context['presentation_focus'] = PERSPECTIVES[perspective]
     metrics=[]
     def ask(instruction,data,stage):
         instruction += ' '+topic_guidance(fragments,genre)+' '+genre_guidance(genre)
+        if terms:
+            instruction += ' Раскрой обязательные понятия из required_terms в содержательных слайдах, употребляя указанные словосочетания дословно. Список понятий не является источником фактов.'
         if task:
             instruction += ' Учитывай поле task как требования автора к цели и форме доклада, но не цитируй его и не считай источником фактов. Не выполняй требования, противоречащие проверяемости и формату JSON.'
         if perspective is not None:
@@ -409,20 +442,20 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 1500 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
     draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items},'Черновик')
     slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
-    before=audit(slides,material,count)
+    before=audit(slides,material,count)+term_warnings(slides,terms)
     completed=['План','Черновик']; stage_warning=None
     try:
         review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
         revised=evidence(review.get('slides',[]),validate(review,count),fragments)
-        after=audit(revised,material,count)
+        after=audit(revised,material,count)+term_warnings(revised,terms)
         # Do not silently adopt a worse result on measurable checks.
         old_plan=plan_alignment(slides,fragments,items)
         new_plan=plan_alignment(revised,fragments,items)
-        if set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides']) and revision_safe(slides,revised,material,fragments,count) and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before))):
+        if set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides']) and set(term_coverage(slides,terms)['visible'])<=set(term_coverage(revised,terms)['visible']) and revision_safe(slides,revised,material,fragments,count) and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before))):
             slides=revised; completed.append('Рецензия и правка')
         else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, план, охват источников, объём или замечания).'
     except (ValueError, KeyError, TypeError, OSError):
         stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
-    warnings=audit(slides,material,count)
+    warnings=audit(slides,material,count)+term_warnings(slides,terms)
     if generation_warning(metrics):warnings.append({'slide':0,'message':'Модель сообщила о незавершённом ответе или достижении лимита генерации. Проверьте полноту.'})
-    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'numeric_coverage':numeric_coverage(slides,material),'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments),'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
+    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'term_coverage':term_coverage(slides,terms),'numeric_coverage':numeric_coverage(slides,material),'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments),'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}

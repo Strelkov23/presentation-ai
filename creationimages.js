@@ -6,7 +6,7 @@ const BUDGET=2_000_000;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','creationImages','creationImageCount','creationImageDistribution'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
 // Select separated positions first; keep all remaining candidates as fallbacks.
 function spacedOrder(entries,limit,mode){
