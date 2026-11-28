@@ -239,7 +239,7 @@ def outline_content_report(outline,slides,count):
     stop=set('слайд часть тема обзор итоги введение заключение основные основные понятия вопрос вопросы доклад презентация slide overview summary introduction conclusion topic presentation'.split())
     def words(value):
         return {w for w in re.findall(r'[^\W\d_]+',value.casefold().replace('ё','е')) if len(w)>=4 and w not in stop}
-    assessed=[];matched=[];unmatched=[];missing=[];unassessed=[]
+    assessed=[];matched=[];unmatched=[];missing=[];unassessed=[];zero_overlap=[]
     for i,item in enumerate(outline,1):
         if i==1:continue
         if i>len(slides):missing.append(i);continue
@@ -247,12 +247,46 @@ def outline_content_report(outline,slides,count):
         if len(planned)<2:unassessed.append(i);continue
         assessed.append(i)
         actual=words(slides[i-1]['heading']+'\n'+slides[i-1]['body'])
-        if len(planned & actual)>=max(1,(len(planned)+1)//2):matched.append(i)
-        else:unmatched.append(i)
+        overlap=len(planned & actual)
+        if overlap>=max(1,(len(planned)+1)//2):matched.append(i)
+        else:
+            unmatched.append(i)
+            if not overlap:zero_overlap.append(i)
     return {'requested':count,'planned':len(outline),'assessed_slides':len(assessed),
             'matched_slides':matched,'unmatched_slides':unmatched,'missing_slides':missing,
-            'unassessed_slides':unassessed,
+            'unassessed_slides':unassessed,'zero_overlap_slides':zero_overlap,
             'limitations':'Буквальные совпадения слов заголовка плана; не проверяются синонимы, склонения, логика и фактическая достоверность.'}
+
+
+def outline_review_regressions(outline, draft, revised, count):
+    """Conservative topic guard: flag loss of all lexical anchors on a formerly
+    matched slide, not a mere reduction in word overlap. A valid paraphrase
+    may still be flagged; the user may edit the retained draft manually.
+    """
+    before=outline_content_report(outline,draft,count)
+    after=outline_content_report(outline,revised,count)
+    return sorted(set(before['matched_slides']) &
+                  (set(after['zero_overlap_slides'])|set(after['missing_slides'])))
+
+
+def outline_review_context(outline, slides, count):
+    """Provide concrete repair targets rather than a generic review command."""
+    alignment=outline_content_report(outline,slides,count)
+    defects=content_defects(slides)
+    indices=sorted(set(alignment['unmatched_slides']+alignment['missing_slides']) |
+                   {i for positions in defects.values() for i in positions})
+    targets=[]
+    for i in indices:
+        if i<2:continue
+        row={'slide':i,'defects':[key for key,positions in defects.items() if i in positions]}
+        if i<=len(outline):
+            row['planned_heading']=outline[i-1]['heading']
+            row['planned_purpose']=outline[i-1].get('purpose','')
+        if i<=len(slides):row['current_heading']=slides[i-1]['heading']
+        if i in alignment['missing_slides']:row['missing']=True
+        if i in alignment['unmatched_slides']:row['weak_lexical_match']=True
+        targets.append(row)
+    return {'targets':targets,'limitations':alignment['limitations']}
 
 
 def revision_safe(draft, revised, material, fragments, count):
@@ -632,13 +666,16 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     stage_warning='Черновик получен после повторного запроса. Рецензия не выполнялась в пределах бюджета трёх запросов.' if retried else None
     if not retried:
         try:
-            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
+            review_context=outline_review_context(items,slides,count)
+            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
             revised=evidence(review.get('slides',[]),validate(review,count),fragments)
             after=audit(revised,material,count)+term_warnings(revised,terms)
             # Do not silently adopt a worse result on measurable checks.
             old_plan=plan_alignment(slides,fragments,items)
             new_plan=plan_alignment(revised,fragments,items)
+            lost_topics=outline_review_regressions(items,slides,revised,count)
             if (not generation_warning(metrics[-1:])
+                    and not lost_topics
                     and set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides'])
                     and set(term_coverage(slides,terms)['visible'])<=set(term_coverage(revised,terms)['visible'])
                     and revision_safe(slides,revised,material,fragments,count)
@@ -646,6 +683,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
                     and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before)))):
                 slides=revised; selected_stage='Рецензия'; completed.append('Рецензия и правка')
             elif generation_warning(metrics[-1:]):stage_warning='Ответ рецензента незавершён. Сохранён исходный черновик.'
+            elif lost_topics:stage_warning='Правка отклонена: утрачены все буквальные опорные слова ранее раскрытых позиций плана (слайды '+', '.join(map(str,lost_topics))+'). Проверьте смысл вручную.'
             else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, план, охват источников, объём или замечания).'
         except (ValueError, KeyError, TypeError, OSError):
             if not metrics or metrics[-1]['stage']!='Рецензия':metrics.append({'stage':'Рецензия','error':'Запрос не завершён'})
