@@ -34,15 +34,9 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
     page = context.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     task=case.get('task','')
-    # Requirements are not source evidence. Keep the offline extractor input factual.
-    # The existing local API has no task field; pass a bounded task in the audience field.
-    audience='Аудитория: научная и аналитическая.'
-    if task:
-        audience += ' '+task
-    if len(audience)>160:
-        raise ValueError('Benchmark task exceeds local API audience limit')
+    # Requirements are not source evidence. Pass them separately to the local model.
     request = dict(topic=case['topic'], material=case['material'], count=case['count'],
-                   audience=audience, mode=mode, model=model)
+                   audience='Научная и аналитическая аудитория', task=task, mode=mode, model=model)
     write_json(directory/'task.json', {'task':task})
     write_json(directory/'request.json', request)
     result = dict(case=case['id'], mode=mode, model=model, theme=theme, status='error')
