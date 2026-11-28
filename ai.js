@@ -18,13 +18,39 @@ const reportDialog=E('dialog');reportDialog.id='lastAiReportDialog';reportDialog
 const reportTitle=E('h2','','Отчёт последней генерации ИИ');reportTitle.id='lastAiReportTitle';
 const reportContext=E('p','muted'),reportBody=E('div'),reportSave=E('button','','Сохранить JSON'),reportClose=E('button','','Закрыть'),reportActions=E('div','actions');
 reportContext.id='lastAiReportContext';reportBody.id='lastAiReportBody';reportBody.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';reportSave.id='lastAiReportSave';reportClose.id='lastAiReportClose';reportSave.type=reportClose.type='button';
-reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,reportActions);document.body.append(reportDialog);
+const evidencePanel=E('section','stack');evidencePanel.id='lastAiEvidencePanel';
+reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,evidencePanel,reportActions);document.body.append(reportDialog);
 function rememberReport(report,topic,summary){
  if(!report){lastReport=null;reportOpen.disabled=true;return}
  lastReport={topic,report:JSON.parse(JSON.stringify(report)),summary,projectState:JSON.stringify(project),created:new Date().toISOString()};
  reportOpen.disabled=false;
 }
-reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;reportDialog.showModal()};
+reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderEvidencePanel();reportDialog.showModal()};
+function renderEvidencePanel(){
+ evidencePanel.replaceChildren();
+ const r=lastReport;if(!r)return;
+ const rows=(r.report.missing_numeric_evidence||[]).filter(v=>typeof v.text==='string'&&v.text.trim()&&v.text.length<=350);
+ if(!rows.length)return;
+ const original=r.projectState;
+ evidencePanel.append(E('h3','','Восстановить исходные выдержки'),E('p','muted','Добавьте выбранные выдержки отдельными слайдами в конец доклада. Текст переносится дословно, без интерпретации. Числа могут быть несущественными; проверьте контекст. Количество слайдов увеличится.'));
+ if(JSON.stringify(project)!==original){evidencePanel.append(E('p','warn','Проект изменён после генерации. Автоматическое добавление по старому отчёту отключено.'));return}
+ const chosen=new Set(),checks=[],status=E('p','muted'),apply=E('button','primary','Предпросмотр дополнительных слайдов');apply.id='lastAiEvidencePreview';apply.type='button';status.id='lastAiEvidenceStatus';
+ function update(){status.textContent='Выбрано: '+chosen.size+' · итоговое количество слайдов: '+(project.slides.length+chosen.size);apply.disabled=!chosen.size||project.slides.length+chosen.size>100}
+ rows.forEach((v,i)=>{const label=E('label'),check=E('input'),body=E('span');check.type='checkbox';check.dataset.evidenceRow=String(i);check.style.width='auto';label.style.cssText='display:flex;align-items:flex-start;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere';body.textContent=[v.fragment,v.document,v.location].filter(Boolean).join(' · ')+'\n'+v.text;label.append(check,body);check.onchange=()=>{if(check.checked)chosen.add(i);else chosen.delete(i);update()};checks.push(check);evidencePanel.append(label)});
+ evidencePanel.append(status,apply);update();
+ apply.onclick=async()=>{
+  if(!chosen.size||JSON.stringify(project)!==original||project.slides.length+chosen.size>100){renderEvidencePanel();return}
+  const picked=rows.filter((_,i)=>chosen.has(i));
+  const added=picked.map(v=>({...blank(),layout:'body',heading:'Выдержка из исходного материала',body:v.text,notes:'Дословная выдержка. Проверьте её значение для темы доклада.',source:[v.fragment,v.document,v.location].filter(Boolean).join(' · ').slice(0,160),kicker:'Дополнение к докладу'}));
+  const extra=window.finishNewDeck(validate({theme:project.theme,slides:added}),added.length,true).deck.slides;
+  const next=validate({...project,slides:[...project.slides,...extra]});
+  // Refuse any normalization that loses text or changes the existing deck.
+  if(extra.some((s,i)=>s.body!==picked[i].text)||JSON.stringify(next.slides.slice(0,project.slides.length))!==JSON.stringify(project.slides)){status.textContent='Не удалось сохранить исходный текст без изменений.';return}
+  reportDialog.close();
+  const ok=await previewGeneratedDeck(next,'Добавляются '+extra.length+' дословных выдержек. Исходные слайды сохраняются. Проверьте необходимость добавления.');
+  if(ok&&JSON.stringify(project)===original){selected=project.slides.length;project=next;changed();notice('Добавлено выдержек: '+extra.length+'. Можно отменить.');}
+ };
+}
 reportClose.onclick=()=>reportDialog.close();
 reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
