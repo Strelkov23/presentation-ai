@@ -153,17 +153,18 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
    let next=null,caption='',imageChoices=[];
-   if(assets.length){const {choice,reason,candidates}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
-    if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}
-    else if(Array.isArray(candidates)){
-     for(const item of candidates.slice(0,3)){
-      const a=item.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)continue;
-      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
-      if(fits(candidate,deck.theme,i))imageChoices.push({id:a.id,label:a.name,slide:candidate,caption:(a.credit||'Локальная библиотека · источник не указан')+' · '+reason});
-     }
+   if(assets.length){const ranked=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
+    const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)return null;
+     const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
+     if(!fits(candidate,deck.theme,i))return null;
+     return {id:a.id,label:a.name,slide:candidate,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
+    };
+    const primary=makeCandidate(ranked.choice);
+    if(primary){next=primary.slide;used.add(primary.id);caption=primary.caption}
+    else{
+     const pool=ranked.choice?ranked.alternatives:ranked.candidates;
+     imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(Boolean);
      if(imageChoices.length){
-      // Reserve all candidates for this row, including the largest possible final image.
-      // This prevents duplicate asset assignment and budget overruns after user choice.
       for(const v of imageChoices)used.add(v.id);
       next=imageChoices[0].slide;caption=imageChoices[0].caption;
      }
@@ -189,7 +190,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
     imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
     select.onchange=()=>{const v=imageChoices[Number(select.value)];setImage(v.slide,v.caption);check.checked=true};
-    card.append(E('p','muted','Неоднозначное совпадение: выберите изображение и отметьте слайд.'),select);
+    card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны или лучший вариант не помещается. Выберите изображение и отметьте слайд.'),select);
    }
    layout.onchange=show;setImage(next,caption);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
