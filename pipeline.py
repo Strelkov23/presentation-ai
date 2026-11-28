@@ -104,6 +104,21 @@ def claim_texts(slides, fragments):
                 notes = notes.removesuffix('\n\nИсточник: ' + suffix)
         yield s['heading'] + '\n' + s['body'] + '\n' + notes
 
+def numeric_coverage(slides, material):
+    """Lexical coverage of input values, not proof of correct units or context."""
+    known=material_numbers(material)
+    visible=set()
+    # Exclude source labels and citations: they cannot substitute for slide claims.
+    for slide in slides:
+        visible.update(number_tokens(slide['heading']+'\n'+slide['body']))
+    all_claims=number_tokens('\n'.join(claim_texts(slides,chunks(material))))
+    missing=known-visible
+    return {'source_values':len(known),'visible_values':len(known&visible),
+            'visible':sorted(known&visible),'notes_only':sorted(missing&all_claims),
+            'absent':sorted(missing-all_claims),
+            'limitations':'Совпадение числовых значений не подтверждает их контекст. Не каждое исходное число обязательно для краткого доклада.'}
+
+
 def unsupported_numbers(slides, material):
     return number_tokens('\n'.join(claim_texts(slides, chunks(material)))) - material_numbers(material)
 
@@ -160,6 +175,7 @@ def revision_safe(draft, revised, material, fragments, count):
                 for check in (fragment_number_gaps, quote_number_gaps)
                 for i, ref, missing in check(deck, fragments) for n in missing}
     if gaps(revised)-gaps(draft):return False
+    if not set(numeric_coverage(draft,material)['visible'])<=set(numeric_coverage(revised,material)['visible']):return False
     before,after=coverage(draft,fragments),coverage(revised,fragments)
     return all(after[k]>=before[k] for k in ('supported_slides','distinct_quotes','used_fragments','used_documents'))
 
@@ -169,6 +185,9 @@ def audit(slides, material, count):
     if len(slides)!=count:warn(0,f'Запрошено {count}, получено {len(slides)} слайдов.')
     fragments = chunks(material)
     if not fragments:warn(0,'Исходных документов нет: объяснения модели не подтверждены предоставленными источниками.')
+    numeric=numeric_coverage(slides,material)
+    if numeric['notes_only']:warn(0,'Исходные числа только в заметках: '+', '.join(numeric['notes_only'])[:140]+'. Проверьте, нужны ли они на слайдах.')
+    if numeric['absent']:warn(0,'Исходные числа не вошли в доклад: '+', '.join(numeric['absent'])[:140]+'. Проверьте значимость пропусков.')
     for i, (s, text) in enumerate(zip(slides, claim_texts(slides, fragments)), 1):
         h=s['heading'].casefold().strip(); body=s['body']
         if h in seen:warn(i,'Повтор заголовка.')
@@ -327,4 +346,4 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
     warnings=audit(slides,material,count)
     if generation_warning(metrics):warnings.append({'slide':0,'message':'Модель сообщила о незавершённом ответе или достижении лимита генерации. Проверьте полноту.'})
-    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
+    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'numeric_coverage':numeric_coverage(slides,material),'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}

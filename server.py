@@ -64,6 +64,7 @@ def generate(data):
     return {'slides':slides,'report':{
         'stages':['Черновик','Автоматическая проверка'],
         'generation_metrics':metrics,
+        'numeric_coverage':pipeline.numeric_coverage(slides,material),
         'warnings':warnings,
         'stage_warning':None,
         'matched_quotes':sum(bool(s['source']) for s in slides),
