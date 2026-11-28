@@ -10,8 +10,13 @@ const base64=async file=>new Promise((resolve,reject)=>{const reader=new FileRea
 async function read(file){
  if(!file.size||file.size>maxBytes)throw Error('Размер файла должен быть от 1 байта до 8 МБ');
  if(!local){
-   if(!/\.(txt|md)$/i.test(file.name))throw Error('Для этого формата запустите локальный server.py');
-   let text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(!text.trim()||text.includes('\0'))throw Error('Требуется читаемый текст UTF-8');return {text:text.slice(0,limit),warnings:text.length>limit?['Выдержка ограничена 20 000 символами.']:[]};
+   if(!window.PresentationBrowserDocuments){
+    if(!/\.(txt|md)$/i.test(file.name))throw Error('Модуль импорта не загружен.');
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(!text.trim()||text.includes('\0'))throw Error('Требуется читаемый текст UTF-8');
+    return {text:text.slice(0,limit),warnings:text.length>limit?['Выдержка ограничена 20 000 символами.']:[]};
+   }
+   return window.PresentationBrowserDocuments.extract(file);
  }
  const r=await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:file.name,base64:await base64(file)}),signal:AbortSignal.timeout(60000)});
  const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка импорта');return d;
