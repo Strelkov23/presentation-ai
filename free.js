@@ -15,7 +15,45 @@ function renderFree(el,s,i){for(const [j,o] of (s.elements||[]).entries()){
  const shadow=shadowSpec[o.shadow];if(shadow&&!text&&o.kind!=='photo'){const css=`0 ${shadow.offset/7.2}cqw ${shadow.blur/7.2}cqw rgba(0,0,0,${shadow.opacity})`;if(basic)e.style.boxShadow=css;else e.style.filter=`drop-shadow(${css})`;}
  el.append(e);if(i===selected&&s===slide()){e.dataset.element=String(j);}}}
 function syncFree(){const panel=$('freePanel');panel.hidden=slide().layout!=='free';if(panel.hidden)return;if(elementSlide!==slide()){elementSlide=slide();elementIndex=0}const items=freeItems();elementIndex=Math.min(elementIndex,items.length-1);if(elementIndex<0&&items.length)elementIndex=0;const sel=$('elementSelect');sel.replaceChildren();items.forEach((o,j)=>{const opt=E('option','',`${j+1}. ${o.kind==='text'?(o.text.slice(0,32)||'Текст'):(shapeNames[o.kind]||o.kind)}`);opt.value=j;sel.append(opt)});sel.value=String(elementIndex);const o=items[elementIndex];$('elementFields').hidden=!o;$('elementDelete').disabled=$('elementFront').disabled=!o;if(o){$('elementW').min=$('elementH').min=String(elementMinSize(o.kind));for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor'}))$(id).value=o[key];$('elementBold').checked=o.bold;syncEffects(o);$('elementText').disabled=$('elementFont').disabled=$('elementBold').disabled=o.kind!=='text'}for(const node of $('stage').querySelectorAll('[data-element]'))node.classList.toggle('active',Number(node.dataset.element)===elementIndex)}
-function addElement(kind,preset={}){if(slide().layout!=='free'){notice('Сначала успешно преобразуйте слайд в свободный холст.');return}const items=freeItems();if(items.length>=40){notice('Максимум 40 элементов на слайде');return}const t=themeOf(slide());items.push(validElements([{kind,text:kind==='text'?'Новый текст':'',x:10,y:15,w:40,h:15,font:24,color:kind==='text'?t.fg:t.ac,bold:false,...preset}])[0]);elementIndex=items.length-1;changed()}
+// Find a place for a new text block without moving existing objects.
+// Shapes remain intentional backgrounds; existing text and photos are obstacles.
+function textInsertionPlacement(items,w,h){
+ const obstacles=items.filter(o=>!o.hidden&&(o.opacity??100)>0&&['text','photo'].includes(o.kind)&&[o.x,o.y,o.w,o.h].every(Number.isFinite));
+ const gap=2,maxX=100-w,maxY=100-h;
+ const xs=[Math.min(10,maxX),Math.min(5,maxX),maxX,0,...obstacles.flatMap(o=>[o.x-w-gap,o.x+o.w+gap])];
+ const ys=[Math.min(15,maxY),Math.min(5,maxY),maxY,0,...obstacles.flatMap(o=>[o.y-h-gap,o.y+o.h+gap])];
+ const overlap=(x,y,o)=>Math.max(0,Math.min(x+w,o.x+o.w)-Math.max(x,o.x))*Math.max(0,Math.min(y+h,o.y+o.h)-Math.max(y,o.y));
+ let best=null,score=Infinity,overlapArea=Infinity;
+ for(const x of xs)for(const y of ys){
+  if(x<0||y<0||x>maxX||y>maxY)continue;
+  const area=obstacles.reduce((n,o)=>n+overlap(x,y,o),0);
+  const distance=(x-10)**2+(y-15)**2;
+  if(area<overlapArea-.001||(Math.abs(area-overlapArea)<=.001&&distance<score)){best={x,y};overlapArea=area;score=distance}
+ }
+ return {...(best||{x:0,y:0}),overlap:overlapArea>.01};
+}
+window.textInsertionPlacement=textInsertionPlacement;
+function addElement(kind,preset={}){
+ if(slide().layout!=='free'){notice('Сначала успешно преобразуйте слайд в свободный холст.');return}
+ const items=freeItems();
+ if(items.length>=40){notice('Максимум 40 элементов на слайде');return}
+ const t=themeOf(slide()),candidate=validElements([{kind,text:kind==='text'?'Новый текст':'',x:10,y:15,w:40,h:15,font:24,color:kind==='text'?t.fg:t.ac,bold:false,...preset}])[0];
+ let crowded=false;
+ if(kind==='text'&&!Object.hasOwn(preset,'x')&&!Object.hasOwn(preset,'y')){
+  const place=textInsertionPlacement(items,candidate.w,candidate.h);
+  candidate.x=place.x;candidate.y=place.y;crowded=place.overlap;
+  // If the original box cannot fit, try narrower readable text fields.
+  if(crowded){
+   for(const scale of [.8,.65,.5]){
+    const w=Math.max(18,candidate.w*scale),h=candidate.h;
+    const next=textInsertionPlacement(items,w,h);
+    if(!next.overlap){candidate.x=next.x;candidate.y=next.y;candidate.w=w;crowded=false;break}
+   }
+  }
+ }
+ items.push(candidate);elementIndex=items.length-1;changed();
+ if(crowded)notice('Свободного места недостаточно. Переместите новый текстовый блок, чтобы избежать наложения.');
+}
 for(const [id,kind] of [['addText','text'],['addRect','rect'],['addEllipse','ellipse']])$(id).onclick=()=>addElement(kind);
 $('elementSelect').onchange=()=>{elementIndex=Number($('elementSelect').value);syncFree()};$('elementDelete').onclick=()=>{freeItems().splice(elementIndex,1);changed()};$('elementFront').onclick=()=>{const items=freeItems();items.push(...items.splice(elementIndex,1));elementIndex=items.length-1;changed()};
 for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor',bold:'elementBold'}))$(id).onchange=()=>{const items=freeItems(),item=items[elementIndex];if(!item)return;

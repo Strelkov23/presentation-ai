@@ -29,7 +29,30 @@ function openTool(tool){if(tool==='ai'){ $('generate').click();return }if(tool==
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>openTool(b.dataset.tool);
 $('closeTools').onclick=()=>{workspace.classList.add('tools-closed');for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed','false')};$('closeProps').onclick=()=>workspace.classList.add('props-closed');$('toggleProps').onclick=()=>workspace.classList.toggle('props-closed');
 for(const b of document.querySelectorAll('[data-add]'))b.onclick=()=>{if(slide().layout!=='free'){$('layout').value='free';$('layout').dispatchEvent(new Event('change'))}addElement(b.dataset.add);openProps()};for(const b of document.querySelectorAll('[data-text-preset]'))b.onclick=()=>{if(slide().layout!=='free'){$('layout').value='free';$('layout').dispatchEvent(new Event('change'))}const presets={heading:{text:'Заголовок',font:44,bold:true,w:80,h:20},subheading:{text:'Подзаголовок',font:28,bold:true,w:70,h:15},body:{text:'Основной текст',font:22,w:70,h:22},label:{text:'ПОДПИСЬ',font:13,bold:true,letterSpacing:1.5,w:50,h:8}};addElement('text',presets[b.dataset.textPreset]);openProps()};$('quickUpload').onclick=()=>{$('imageFile').click()};$('editHeading').onclick=()=>{openProps();$('heading').focus()};
-$('zoom').oninput=()=>{stage.style.setProperty('--canvas-zoom',$('zoom').value+'%');$('zoomLabel').textContent=$('zoom').value+'%'};$('fitZoom').onclick=()=>{$('zoom').value=100;$('zoom').oninput()};
+// Fit the actual 16:9 canvas inside both dimensions of the workspace.
+const canvasViewport=stage.closest('.canvasScroll');
+let fitCanvas=true;
+function fitCurrentCanvas(){
+ if(!fitCanvas||!canvasViewport)return;
+ const width=canvasViewport.clientWidth,height=canvasViewport.clientHeight;
+ if(width<1||height<1)return;
+ const css=getComputedStyle(stage);
+ const px=(Number.parseFloat(css.paddingLeft)||0)+(Number.parseFloat(css.paddingRight)||0);
+ const py=(Number.parseFloat(css.paddingTop)||0)+(Number.parseFloat(css.paddingBottom)||0);
+ // Mobile uses document scrolling; avoid resizing a self-sizing container.
+ const target=Math.max(1,Math.floor(innerWidth>=851?Math.min(width,Math.max(1,height-py-4)*16/9+px):width));
+ const value=target+'px';
+ if(stage.style.getPropertyValue('--canvas-zoom')!==value)stage.style.setProperty('--canvas-zoom',value);
+ const percent=Math.max(1,Math.round(target/width*100));
+ $('zoom').value=String(Math.max(Number($('zoom').min),Math.min(Number($('zoom').max),percent)));
+ $('zoomLabel').textContent='Вписано · '+percent+'%';
+ $('fitZoom').setAttribute('aria-pressed','true');
+}
+$('zoom').oninput=()=>{fitCanvas=false;$('fitZoom').setAttribute('aria-pressed','false');stage.style.setProperty('--canvas-zoom',$('zoom').value+'%');$('zoomLabel').textContent=$('zoom').value+'%'};
+$('fitZoom').onclick=()=>{fitCanvas=true;fitCurrentCanvas()};
+if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitCurrentCanvas());observer.observe(canvasViewport)}
+window.addEventListener('resize',fitCurrentCanvas);
+requestAnimationFrame(fitCurrentCanvas);
 function decorate(){const a=stage.querySelector('.freeobj.active');for(const n of stage.querySelectorAll('.resizeGrip'))if(n.parentElement!==a)n.remove();if(a&&!a.querySelector('.resizeGrip')&&!a.isContentEditable&&!freeItems()[Number(a.dataset.element)]?.locked&&!freeItems()[Number(a.dataset.element)]?.hidden&&!a.classList.contains('multi-active')){const g=E('span','resizeGrip');g.setAttribute('aria-label','Изменить размер');a.append(g)}}
 const originalSync=syncFree;syncFree=function(){originalSync();decorate()};
 // Thumbnail previews are maintained by syncThumbnails in app.js; do not rebuild them here.
@@ -846,6 +869,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 .public-studio #aimsg{color:#5146a4;background:#f6f4ff;border-radius:8px;padding:9px 12px;margin:6px 0}
 .public-studio #aimsg:empty{display:none}
 .public-studio #gen [hidden]{display:none!important}
+.canvasScroll{grid-template-columns:minmax(0,1fr)}
 .public-studio .canvasScroll{background:#e8eaf0;border:1px solid #dfe2e9;border-radius:12px}
 .public-studio .stage{background:transparent;border:0;box-shadow:none}
 .public-studio #notice{max-height:44px;overflow:auto;color:#667085}
