@@ -60,27 +60,44 @@ function createProjectStore(read,write,parse,serialize,initial){
  }
  function inspect(){try{return {ok:true,raw:read()}}catch(e){return {ok:false,raw:null}}}
  function externalChanged(){const current=inspect();if(!current.ok){status='unavailable';return}if(!known||current.raw!==baseline)status='conflict'}
- return {project,save,inspect,externalChanged,dirty:value=>value!==saved,get status(){return status}};
+ function adopt(expected){
+  const current=inspect();if(!current.ok){status='unavailable';return null}
+  if(current.raw!==expected){status='conflict';return null}
+  if(current.raw===null)return null;
+  try{
+   const next=parse(current.raw),serialized=serialize(next);
+   baseline=current.raw;known=true;protectedCopy=false;saved=serialized;status='saved';
+   return next;
+  }catch(e){status='invalid';return null}
+ }
+ return {project,save,inspect,externalChanged,adopt,dirty:value=>value!==saved,get status(){return status}};
 }
 const storage='presentation-ai-v1',projectStore=createProjectStore(()=>localStorage.getItem(storage),v=>localStorage.setItem(storage,v),v=>validate(JSON.parse(v)),JSON.stringify,initial());
 let project=projectStore.project,selected=0,shown=0;
 const history=[],future=[];let lastState=JSON.stringify(project),lastSelected=selected,scope='deck';
 function notice(s){$('notice').textContent=s}
 function historyButtons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length}
-const storageAlert=E('section','notice'),storageMessage=E('p'),storageBackup=E('button','','Скачать сохранённую версию'),storageReplace=E('button','','Заменить сохранённую версию'),storageCurrent=E('button','','Скачать текущий проект'),storageRetry=E('button','','Повторить автосохранение');
+const storageAlert=E('section','notice'),storageMessage=E('p'),storageBackup=E('button','','Скачать сохранённую версию'),storageReplace=E('button','','Заменить сохранённую версию'),storageCurrent=E('button','','Скачать текущий проект'),storageRetry=E('button','','Повторить автосохранение'),storageOpen=E('button','','Открыть сохранённую версию');
 storageAlert.id='storageAlert';storageAlert.setAttribute('role','status');storageAlert.hidden=true;
-const storageActions=E('div','actions');for(const button of [storageCurrent,storageBackup,storageReplace,storageRetry])button.type='button';
- storageCurrent.id='storageDownloadCurrent';storageBackup.id='storageDownloadSaved';storageReplace.id='storageReplaceSaved';storageRetry.id='storageRetry';
-storageActions.append(storageCurrent,storageBackup,storageReplace,storageRetry);storageAlert.append(storageMessage,storageActions);$('notice').after(storageAlert);
+const storageActions=E('div','actions');for(const button of [storageCurrent,storageBackup,storageReplace,storageRetry,storageOpen])button.type='button';
+ storageCurrent.id='storageDownloadCurrent';storageBackup.id='storageDownloadSaved';storageReplace.id='storageReplaceSaved';storageRetry.id='storageRetry';storageOpen.id='storageOpenSaved';
+storageActions.append(storageCurrent,storageBackup,storageOpen,storageReplace,storageRetry);storageAlert.append(storageMessage,storageActions);$('notice').after(storageAlert);
 function updateStorageAlert(){
  const status=projectStore.status,blocked=['conflict','invalid','unavailable'].includes(status);
  storageAlert.hidden=!blocked;
  storageMessage.textContent=status==='invalid'?'Сохранённый проект повреждён. Он защищён от перезаписи; скачайте его для восстановления.':status==='conflict'?'Сохранённая версия изменилась в другой вкладке или недоступна для безопасного сравнения. Автосохранение остановлено.':status==='unavailable'?'Автосохранение недоступно (возможно, хранилище заполнено). Скачайте текущий проект JSON.':'';
- storageBackup.hidden=storageReplace.hidden=!['conflict','invalid'].includes(status);storageRetry.hidden=status!=='unavailable';
+ storageBackup.hidden=storageReplace.hidden=!['conflict','invalid'].includes(status);storageRetry.hidden=status!=='unavailable';storageOpen.hidden=status!=='conflict';
 }
 storageRetry.onclick=()=>saveLocal();
 storageCurrent.onclick=()=>download(JSON.stringify(project,null,2),'application/json',filename()+'.json');
 storageBackup.onclick=()=>{const current=projectStore.inspect();if(!current.ok||current.raw===null){notice('Сохранённая версия недоступна.');return}download(current.raw,'application/octet-stream','presentation-recovery-'+Date.now()+'.json')};
+storageOpen.onclick=()=>{
+ const current=projectStore.inspect();if(!current.ok||current.raw===null){notice('Сохранённая версия недоступна.');return}
+ if(!confirm('Открыть сохранённую версию? Текущая работа останется в истории отмены до закрытия страницы. Для надёжности скачайте её JSON.'))return;
+ const next=projectStore.adopt(current.raw);updateStorageAlert();
+ if(!next){notice('Не удалось открыть: данные повреждены или версия изменилась.');return}
+ project=next;selected=0;changed();
+};
 storageReplace.onclick=()=>{
  const current=projectStore.inspect();if(!current.ok){notice('Хранилище недоступно.');return}
  if(!confirm('Перезаписать сохранённую версию текущим проектом? Сначала скачайте обе версии, если хотите их сохранить.'))return;
