@@ -10,7 +10,7 @@ with sync_playwright() as pw:
     p=b.new_page(viewport={'width':1440,'height':1000})
     p.set_content(html)
     p.click('#studioTemplateOpen')
-    assert p.locator('#studioTemplateGrid button').count()==71
+    assert p.locator('#studioTemplateGrid button').count()==79
     p.locator('[data-favorite-template=chapter]').check()
     p.locator('[data-favorite-template=range]').check()
     p.check('#studioFavoriteOnly')
@@ -19,7 +19,7 @@ with sync_playwright() as pw:
     assert p.locator('#studioTemplateGrid button').count()==1
     p.fill('#studioSearch','')
     p.uncheck('#studioFavoriteOnly')
-    assert p.locator('#studioTemplateGrid button').count()==71
+    assert p.locator('#studioTemplateGrid button').count()==79
     n=p.evaluate('project.slides.length')
     geometries=[]
     for id in ids:

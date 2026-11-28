@@ -204,7 +204,15 @@ const catalog=[
  ['servicejourney','Путь пользователя','Продукт','#e8f4f3','#173e44','#227f83','Arial','услуга клиент опыт сценарий'],
  ['faq','Вопросы и ответы','Инструкции','#f4f0e9','#453a2c','#9a6a2f','Arial','вопрос ответ справка помощь'],
  ['schedule','Программа события','События','#f2edf9','#3b2b55','#7652b0','Arial','программа расписание событие'],
- ['landmark','Достопримечательность','Путешествия','#eff3ee','#2e463e','#54846b','Georgia','место архитектура культура туризм']
+ ['landmark','Достопримечательность','Путешествия','#eff3ee','#2e463e','#54846b','Georgia','место архитектура культура туризм'],
+ ['sportprofile','Спортивный профиль','Спорт','#162d36','#f6f7f3','#a8d59b','Arial','спорт команда спортсмен дисциплина'],
+ ['recipe','Рецепт и приготовление','Быт','#fff3e5','#4f3929','#b15e36','Georgia','еда кухня рецепт ингредиенты'],
+ ['ecosystem','Экосистема','Природа','#e7f2e7','#244a36','#4a8054','Arial','экология природа среда организмы'],
+ ['musicprofile','Музыкальный портрет','Творчество','#242139','#f8f2f4','#c7a6df','Georgia','музыка альбом жанр исполнитель'],
+ ['lawcase','Правовая ситуация','Право','#eef1f7','#253a58','#456e9d','Arial','право закон ситуация норма'],
+ ['community','Общественная инициатива','Общество','#fbf1e7','#543a32','#a95a43','Arial','общество волонтерство инициатива'],
+ ['reading','Разбор произведения','Истории','#f3eee1','#42352e','#987343','Georgia','книга литература автор произведение'],
+ ['fieldguide','Полевой определитель','Природа','#eaf1f3','#263e46','#487a85','Arial','вид признаки наблюдение природа']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -496,6 +504,51 @@ if(id==='schedule'){
 if(id==='landmark'){
  rect(0,0,57,100,tint);rect(6,10,45,63,t.ac);tx('Вид места',11,30,35,22,31,true,on,'center');tx('Название места',6,78,45,15,27,true,soft);
  tx(name,62,7,32,19,28,true);tx('Контекст',62,31,32,11,22,true,accent);tx('Чем известно',62,44,32,17,21);tx('Что увидеть',62,65,32,11,22,true,accent);tx('Главная деталь',62,78,32,15,20);
+}
+if(id==='sportprofile'){
+ rect(0,0,100,29,t.ac);tx(name,6,5,88,18,37,true,on);
+ rect(6,35,34,53,tint);tx('Фото или эмблема',10,49,26,25,24,true,soft,'center');
+ tx('Дисциплина',45,35,49,11,25,true,accent);tx('Особенности подготовки',45,48,49,16,22);
+ tx('Достижения',45,66,49,11,25,true,accent);tx('Подтверждённые результаты',45,79,49,15,20);
+}
+if(id==='recipe'){
+ tx(name,6,5,88,14,37,true);rect(6,25,32,63,tint);tx('Ингредиенты',10,29,24,11,23,true,soft);tx('Перечень продуктов',10,44,24,35,22,false,soft);
+ for(let i=0;i<3;i++){const y=25+i*21;rect(43,y,9,15,t.ac);tx(String(i+1),44,y+2,7,11,23,true,on,'center');tx('Этап приготовления',56,y,38,15,21)}
+ tx('Проверьте готовность блюда',43,90,51,7,16);
+}
+if(id==='ecosystem'){
+ tx(name,6,5,88,14,37,true);rect(34,31,32,42,t.ac,'ellipse');tx('Среда обитания',38,43,24,16,24,true,on,'center');
+ rect(6,27,24,23,tint);tx('Организмы',8,32,20,13,22,true,soft,'center');
+ rect(6,57,24,23,tint);tx('Ресурсы',8,62,20,13,22,true,soft,'center');
+ rect(70,27,24,23,tint);tx('Условия',72,32,20,13,22,true,soft,'center');
+ rect(70,57,24,23,tint);tx('Изменения',72,62,20,13,22,true,soft,'center');
+ tx('Связи подтверждаются наблюдениями',6,88,88,8,18);
+}
+if(id==='musicprofile'){
+ rect(6,8,43,76,t.ac);rect(12,17,31,49,tint,'ellipse');rect(24,35,7,12,t.ac,'ellipse');tx('Название',10,72,35,9,23,true,on,'center');
+ tx(name,54,8,40,18,30,true);tx('Жанр и контекст',54,31,40,13,23,true,accent);tx('Особенности звучания',54,47,40,16,22);
+ tx('Главная композиция',54,68,40,12,22,true,accent);tx('Описание',54,83,40,11,21);
+}
+if(id==='lawcase'){
+ tx(name,6,5,88,14,37,true);rect(6,24,88,22,t.ac);tx('Обстоятельства ситуации',10,28,80,14,25,true,on);
+ rect(6,52,43,35,tint);tx('Применимая норма',9,55,37,11,22,true,soft);tx('Текст или ссылка',9,69,37,14,20,false,soft);
+ rect(52,52,42,35,tint);tx('Правовой вывод',55,55,36,11,22,true,soft);tx('Условия и ограничения',55,69,36,14,20,false,soft);
+ tx('Проверьте актуальную редакцию нормы',6,91,88,7,16);
+}
+if(id==='community'){
+ tx(name,6,5,88,14,37,true);rect(6,26,39,58,t.ac);tx('Цель инициативы',10,36,31,33,32,true,on);
+ tx('Кому помогает',50,27,44,12,24,true,accent);tx('Участники и потребности',50,42,44,13,21);
+ tx('Что можно сделать',50,59,44,12,24,true,accent);tx('Способ участия',50,74,44,13,21);tx('Следующий шаг',6,91,88,7,17);
+}
+if(id==='reading'){
+ rect(0,0,32,100,t.ac);tx('Обложка',5,20,22,44,31,true,on,'center');tx('Автор',5,73,22,14,23,true,on,'center');
+ tx(name,38,5,56,17,33,true);rect(38,28,56,1,t.ac);tx('Тема произведения',38,34,56,12,25,true);tx('Главная мысль',38,49,56,15,23);
+ tx('Вопрос для обсуждения',38,69,56,12,24,true,accent);tx('Обоснуйте ответ',38,84,56,11,20);
+}
+if(id==='fieldguide'){
+ tx(name,6,5,88,14,37,true);rect(6,26,46,61,tint);tx('Изображение объекта',11,43,36,24,28,true,soft,'center');
+ for(let i=0;i<3;i++){const y=26+i*20;rect(56,y,38,17,i===0?t.ac:tint);tx(['Внешний вид','Среда обитания','Особый признак'][i],59,y+2,32,13,20,true,i===0?on:soft)}
+ tx('Идентификация требует проверки',6,91,88,7,16);
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());
