@@ -1,4 +1,4 @@
-"""Public simplified creator: all existing controls remain wired."""
+"""Public creator is compact, and original generation controls remain functional."""
 from playwright.sync_api import sync_playwright
 from browser_harness import editor_html
 with sync_playwright() as pw:
@@ -11,20 +11,37 @@ with sync_playwright() as pw:
     p.evaluate('simplifyPublicStudio()')
     p.click('#generate')
     assert p.input_value('#genmode')=='browser'
+    assert p.input_value('#quickStyle')=='auto-topic'
     assert p.input_value('#genTheme')=='auto-topic'
     assert p.locator('#makeai').is_visible() and not p.locator('#make').is_visible()
-    assert p.locator('#topic').is_visible()
-    assert not p.locator('#material').is_visible()
-    p.locator('summary').filter(has_text='Добавить текст или загрузить').click()
-    assert p.locator('#material').is_visible()
-    p.locator('summary').filter(has_text='Способ создания').click()
+    assert p.locator('#topic').is_visible() and p.locator('#count').is_visible()
+    for control in ['#material','#genTask','#genTheme','#genmode','#browserModel','#loadmodels','#autoFinish','#genProof','#genIcons']:
+        assert not p.locator(control).is_visible(), control
+    assert p.is_checked('#autoFinish') and p.is_checked('#genIcons')
+    assert not p.is_checked('#genProof')
+    p.select_option('#quickStyle','science')
+    assert p.input_value('#genTheme')=='science'
+    p.select_option('#count','5')
+    p.locator('#createSources > summary').click()
+    p.locator('#docfiles').set_input_files({'name':'test.txt','mimeType':'text/plain','buffer':'Материал для презентации.'.encode()})
+    p.wait_for_function("document.getElementById('material').value.includes('Материал для презентации.')")
+    assert 'test.txt' in p.input_value('#material')
+    p.locator('#createAdvanced > summary').click()
     p.select_option('#genmode','summary')
     assert p.locator('#make').is_visible() and not p.locator('#makeai').is_visible()
     p.select_option('#genmode','browser')
+    p.locator('#createAdvanced > summary').click()
     p.fill('#topic','Госплан')
-    p.evaluate("""()=>{PresentationBrowserAI.generate=async(r)=>({slides:Array.from({length:r.count},(_,i)=>({heading:i?'Тезис '+i:r.topic,layout:i?'body':'title',body:i?'Описание '+i:''})),warning:'Тест'})}""")
+    p.evaluate("""()=>{PresentationBrowserAI.generate=async(r,progress)=>{
+      window.lastBrowserRequest=r;progress('Генерация слайдов');
+      return {slides:Array.from({length:r.count},(_,i)=>({heading:i?'Тезис '+i:r.topic,layout:i?'body':'title',body:i?'Описание '+i:''})),warning:'Тест'};
+    }}""")
     p.click('#makeai')
     p.wait_for_function("project.slides[0].heading==='Госплан'")
+    assert p.evaluate('project.slides.length')==5
+    assert p.evaluate('project.theme.id')=='science'
+    assert 'Материал для презентации.' in p.evaluate('window.lastBrowserRequest.material')
+    assert p.evaluate('window.lastBrowserRequest.count')==5
     assert not errors,errors
     browser.close()
-    print('PASS: public creator defaults, simplified controls, explicit fallback, browser AI UI')
+    print('PASS: simple creator, hidden expert controls, automatic file import, palette and slide count applied')

@@ -850,6 +850,17 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 .public-studio #notice{max-height:44px;overflow:auto;color:#667085}
 .public-studio .toolrail button[aria-pressed=true]{background:#eeeaff;color:#5540bd}
 @media(max-width:600px){.public-studio #gen .dialog{padding:16px;border-radius:14px}.public-studio #gen .create-toprow{grid-template-columns:1fr}.public-studio #gen .create-footer{bottom:-16px}}
+
+.public-studio #gen .quick-preview{display:grid;gap:4px}
+.public-studio #gen #genThemePreview{margin:0!important;min-height:64px;display:flex;align-items:center;font-size:19px;border-radius:10px;overflow-wrap:anywhere}
+.public-studio #gen .quick-summary{font-size:12px;line-height:1.55;background:#f4f3fc;border-radius:9px;padding:10px 12px;color:#403d66;margin:0}
+.public-studio #gen .create-status{min-width:0}
+.public-studio #gen .create-status:has(>p:empty):not(:has(>p:not(:empty))):not(:has(section:not([hidden]))):not(:has(div:not([hidden]))){display:none}
+.public-studio #gen .create-footer{justify-content:space-between}
+.public-studio #gen .create-footer button.primary{flex:1;max-width:320px}
+.public-studio #gen #createSources input[type=file]{padding:10px;background:white}
+.public-studio #gen #createSources input[type=file]::file-selector-button{border:1px solid #d5cdf4;border-radius:7px;background:#f2effe;color:#503ab9;font-weight:650;padding:7px 10px;margin-right:8px;cursor:pointer}
+.public-studio #gen #createAdvanced .create-options{background:white}
 </style>
 <script>
 (()=>{
@@ -859,29 +870,79 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   document.body.classList.add('public-studio');
   const dialog=by('gen').querySelector('.dialog'),fields=dialog.querySelector('.fields'),ai=by('aifields');
   const field=id=>{const el=by(id),label=dialog.querySelector('label[for="'+id+'"]'),box=document.createElement('div');if(label)box.append(label);box.append(el);return box};
-  const details=(title,nodes)=>{const d=document.createElement('details'),s=document.createElement('summary'),box=document.createElement('div');d.className='create-options';s.textContent=title;box.append(...nodes);d.append(s,box);return d};
+  const details=(title,nodes,id)=>{const d=document.createElement('details'),s=document.createElement('summary'),box=document.createElement('div');if(id)d.id=id;d.className='create-options';s.textContent=title;box.append(...nodes);d.append(s,box);return d};
   const topic=by('topic').parentElement,material=by('material').parentElement,count=by('count').parentElement;
   const mode=field('genmode'),theme=field('genTheme'),modeHelp=by('aiModeHelp'),task=field('genTask'),models=by('browserModelFields'),localModels=by('localModelFields'),progress=by('aimsg');
-  const taskLabel=task.querySelector('label');taskLabel.textContent='Что должно быть в презентации (необязательно)';
   const action=by('makeai'),prepare=by('loadmodels'),cancel=by('cancelgen'),make=by('make'),footer=document.createElement('div');footer.className='create-footer';
-  const restAi=[...ai.children].filter(n=>![modeHelp,models,localModels,progress,by('contentVariants'),by('aireport')].includes(n)&&!n.contains(action)&&!n.contains(prepare));
-  const advancedAi=details('Аудитория, жанр и дополнительные параметры ИИ',restAi);
-  ai.replaceChildren(task,models,localModels,modeHelp,progress,advancedAi,by('contentVariants'),by('aireport'));
-  const leftovers=[...fields.children].filter(n=>![topic,material,count,ai].includes(n));
-  const more=details('Дизайн, композиция и дополнительные настройки',leftovers);
-  const top=document.createElement('div');top.className='create-toprow';top.append(count,theme);
-  const modeDetails=details('Способ создания и режим без ИИ',[mode]);
-  const sourceDetails=details('Добавить текст или загрузить PDF, Word, Excel',[material]);
-  fields.replaceChildren(topic,top,ai,sourceDetails,modeDetails,more,by('genmsg'));
-  footer.append(cancel,prepare,action,make);dialog.append(footer);
-  by('creationImages').addEventListener('change',()=>{if(by('creationImages').value!=='none')more.open=true});
+  topic.querySelector('label').textContent='Тема презентации';
+  count.querySelector('label').textContent='Количество слайдов';
+  by('topic').placeholder='Например: История и принципы Госплана';
+  by('genTask').placeholder='Например: сравни подходы, добавь примеры и выводы';
+  task.querySelector('label').textContent='Пожелания к содержанию';
+  mode.querySelector('label').textContent='Способ создания';
+  theme.querySelector('label').textContent='Все палитры и авторские темы';
+  const themePreview=by('genThemePreview');
+  // The compact style selector drives the real palette field. Advanced palettes remain accessible.
+  const quick=document.createElement('div'),quickLabel=document.createElement('label'),style=document.createElement('select');
+  quickLabel.htmlFor=style.id='quickStyle';quickLabel.textContent='Стиль';
+  const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный']];
+  for(const [id,title] of styles)style.add(new Option(title,id));
+  const other=new Option('Особый дизайн','custom');other.disabled=true;style.add(other);
+  quick.append(quickLabel,style);
+  const syncStyle=()=>{style.value=styles.some(([id])=>id===by('genTheme').value)?by('genTheme').value:'custom'};
+  style.addEventListener('change',()=>{if(style.value!=='custom'){by('genTheme').value=style.value;by('genTheme').dispatchEvent(new Event('change',{bubbles:true}))}});
+  by('genTheme').addEventListener('change',syncStyle);
+  by('genThemeSuggestions')?.addEventListener('click',syncStyle);
+
+  const variants=by('contentVariants'),report=by('aireport'),genmsg=by('genmsg');
+  const restAi=[...ai.children].filter(n=>![modeHelp,models,localModels,progress,variants,report].includes(n)&&!n.contains(action)&&!n.contains(prepare));
+  const aiContent=details('Аудитория, жанр и обязательные понятия',restAi);
+  const modelControls=details('Модель и подключение',[models,localModels,modeHelp,prepare]);
+  ai.replaceChildren(task,aiContent,modelControls);
+  const leftovers=[...fields.children].filter(n=>![topic,material,count,ai,themePreview].includes(n));
+  const visualOptions=details('Точное оформление, иллюстрации и проверка',leftovers);
+  const more=details('Дополнительные настройки',[mode,ai,visualOptions],'createAdvanced');
+
+  // Import selected files automatically; explicit replace/append commands remain available.
+  const input=by('docfiles'),sourceTools=by('docreplace').parentElement,knowledge=by('knowledgePanel');
+  const uploadHint=document.createElement('p');uploadHint.className='muted';uploadHint.textContent='Выберите файлы — текст добавится автоматически. До 8 МБ на файл. Для сканов требуется распознавание текста.';
+  input.after(uploadHint);
+  const sourceAdvanced=details('Управление загруженным материалом',[sourceTools,knowledge]);
+  material.append(sourceAdvanced);
+  material.querySelector('label[for="material"]').textContent='Исходный текст';
+  by('material').rows=4;
+  const sourceDetails=details('Добавить текст или загрузить PDF, Word, Excel',[material],'createSources');
+  const sourceTitle=sourceDetails.querySelector('summary');
+  const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Добавить текст или загрузить PDF, Word, Excel'};
+  by('material').addEventListener('input',sourceSummary);
+  input.addEventListener('change',()=>{if(input.files?.length&&!input.disabled)by(by('material').value.trim()?'docappend':'docreplace').click()});
+
+  const top=document.createElement('div');top.className='create-toprow';top.append(count,quick);
+  const preview=document.createElement('div');preview.className='quick-preview';const previewLabel=document.createElement('span');previewLabel.className='muted';previewLabel.textContent='Предпросмотр цветов';preview.append(previewLabel,themePreview);
+  const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
+  const status=document.createElement('div');status.className='create-status';status.append(progress,genmsg,variants,report);
+  fields.replaceChildren(topic,top,preview,sourceDetails,more,summary,status);
+  footer.append(cancel,action,make);dialog.append(footer);
+  const oldFooter=dialog.querySelector(':scope > .actions');if(oldFooter&&!oldFooter.children.length)oldFooter.remove();
+  // Keep the existing automation pipeline, and make the useful defaults explicit.
   by('genTheme').value='auto-topic';by('genArt').value='auto';by('genRhythm').value='varied';by('genmode').value='browser';
+  by('autoFinish').checked=true;by('genIcons').checked=true;by('genProof').checked=false;by('creationImages').value='none';
   by('genmode').dispatchEvent(new Event('change',{bubbles:true}));
   by('genTheme').dispatchEvent(new Event('change',{bubbles:true}));
-  const refresh=()=>{const normal=['summary','rules'].includes(by('genmode').value);action.hidden=prepare.hidden=normal;make.hidden=!normal;make.textContent='Собрать без ИИ';if(normal)sourceDetails.open=true;};
-  by('genmode').addEventListener('change',refresh);refresh();
-  dialog.querySelector(':scope > p').textContent='От темы до редактируемых слайдов. Выберите количество страниц и нажмите «Создать с ИИ».';
-  by('topic').placeholder='Например: Госплан — история, задачи и современные подходы';
+  const modes={browser:'ИИ создаёт содержание и оформляет слайды',ai:'Локальная модель создаёт черновик',refine:'Локальная модель создаёт и проверяет черновик',pipeline:'Локальная модель строит план и рецензирует текст',variants:'Локальная модель предлагает три версии содержания',summary:'Без ИИ: конспект из текста или план для заполнения',rules:'Без ИИ: разложить весь исходный текст по слайдам'};
+  const refresh=()=>{
+   const selected=by('genmode').value,normal=['summary','rules'].includes(selected);
+   action.hidden=normal;make.hidden=!normal;make.textContent='Собрать без ИИ';
+   if(normal)sourceDetails.open=true;
+   summary.textContent=(modes[selected]||'')+' · до '+by('count').value+' слайдов · '+(by('autoFinish').checked?'автооформление':'без автооформления')+' · редактируемый PowerPoint';
+  };
+  for(const id of ['genmode','count','autoFinish'])by(id).addEventListener('change',refresh);
+  by('creationImages').addEventListener('change',()=>{if(by('creationImages').value!=='none'){more.open=true;visualOptions.open=true}});
+  // Prevent starting generation before asynchronous import finishes.
+  dialog.addEventListener('click',e=>{if((e.target.closest('#makeai')||e.target.closest('#make'))&&input.disabled){e.preventDefault();e.stopImmediatePropagation();genmsg.textContent='Файл ещё загружается. Дождитесь появления текста в исходном материале.';sourceDetails.open=true}},true);
+  by('generate').addEventListener('click',()=>{syncStyle();sourceSummary();refresh()});
+  refresh();syncStyle();sourceSummary();
+  dialog.querySelector(':scope > p').textContent='Укажите тему, выберите количество слайдов и стиль. Остальное сделает ИИ.';
   by('runtimeOpen').textContent='Статус ИИ';
   if(innerWidth>=851){const focus=by('focusStudio'),notes=by('notesToggle');if(focus?.getAttribute('aria-pressed')!=='true')focus?.click();if(notes?.getAttribute('aria-expanded')==='true')notes.click()}
  }
