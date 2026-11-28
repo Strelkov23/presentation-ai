@@ -1,8 +1,8 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-p=Path(__file__).resolve().parents[1];s=(p/'index.html').read_text()
-for f in ['vendor/pptxgen.bundle.js','app.js','free.js','library.js','ai.js','documents.js','design.js','visuals.js','datacharts.js','knowledge.js','photos.js','presenter.js']:
- s=s.replace(f'<script src="{f}"></script>', '<script>'+ (p/f).read_text().replace('</script','<\\/script')+'</script>')
+p=Path(__file__).resolve().parents[1]
+from browser_harness import editor_html
+s=editor_html()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e: errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.set_content(s);page.wait_for_timeout(200)
  assert page.locator('#thumbs .mini .slide').count()==4
