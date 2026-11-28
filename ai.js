@@ -8,6 +8,8 @@ function generationResultSummary(r){
  if(!g||!Number.isInteger(g.actual_slides)||!Number.isInteger(g.requested_slides))return '';
  const status=g.response_status==='incomplete'?'модель сообщила о незавершённом ответе':g.response_status==='reported_complete'?'модель сообщила о завершении ответа':'нет достоверного статуса завершения от модели';
  const lines=['Сохранённый результат: '+g.actual_slides+' из '+g.requested_slides+' слайдов · '+String(g.selected_stage||'этап неизвестен')+'.',status+'.'];
+ const c=g.completion;
+ if(c&&Number.isInteger(c.preserved_slides)&&Number.isInteger(c.appended_slides))lines.push('Сохранено из черновика: '+c.preserved_slides+'; дописано: '+c.appended_slides+'. Полная повторная рецензия не выполнялась.');
  if(Array.isArray(g.other_incomplete_stages)&&g.other_incomplete_stages.length)lines.push('Другие незавершённые этапы (не итоговый ответ): '+g.other_incomplete_stages.join(', ')+'.');
  return lines.join('\n')+'\n';
 }
