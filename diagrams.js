@@ -54,7 +54,10 @@ function branchLayout(rows) {
 // Lines are native editable rectangles and arrows, not decorative text glyphs.
 function branchGeometry(tree){
  const column=90/tree.levels,row=58/tree.leaves;
- const nodes=tree.nodes.map(n=>({...n,x:5+n.depth*column,y:27+n.first*row,w:column-5,h:row*n.span-2}));
+ const nodes=tree.nodes.map(n=>{
+  const span=row*n.span-2,h=Math.min(span,n.label?22:16);
+  return {...n,x:5+n.depth*column,y:27+n.first*row+(span-h)/2,w:column-5,h};
+ });
  const edges=[];
  for(const parent of nodes){
   const children=nodes.filter(n=>n.parent===parent.name);
@@ -93,7 +96,7 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
   for (const node of geometry.nodes) {
    const {x,y,w:width,h:height}=node;
    const group = 'branch-node-' + a.length;
-   const top = node.label ? height * .39 : 0;
+   const top = node.label ? Math.max(5,height * .39) : 0;
    put('roundRect', x, y, width, height, tint, '', 22, false, group);
    const textBox = (value, ty, th, preferred, minimum, bold) => {
     const font = exportTextSize(value, (width - 3) * 13.333333 / 100, th * 7.5 / 100, preferred, t.font, bold);
