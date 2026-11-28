@@ -3,7 +3,19 @@
 const ui=id=>document.getElementById(id);let busy=false, stop=false, runId=0;
 const local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
 function message(s){ui('aimsg').textContent=s}
-function metricsSummary(r){const rows=r.generation_metrics;if(!Array.isArray(rows)||!rows.length)return '';return rows.map(m=>[m.stage,m.eval_count===undefined?'':m.eval_count+' токенов',m.total_duration_seconds===undefined?'':m.total_duration_seconds+' с',m.done_reason?'завершение: '+m.done_reason:'',m.error||''].filter(Boolean).join(' · ')).join('\n')+'\n'}
+function generationResultSummary(r){
+ const g=r?.generation_result;
+ if(!g||!Number.isInteger(g.actual_slides)||!Number.isInteger(g.requested_slides))return '';
+ const status=g.response_status==='incomplete'?'модель сообщила о незавершённом ответе':g.response_status==='reported_complete'?'модель сообщила о завершении ответа':'нет достоверного статуса завершения от модели';
+ const lines=['Сохранённый результат: '+g.actual_slides+' из '+g.requested_slides+' слайдов · '+String(g.selected_stage||'этап неизвестен')+'.',status+'.'];
+ if(Array.isArray(g.other_incomplete_stages)&&g.other_incomplete_stages.length)lines.push('Другие незавершённые этапы (не итоговый ответ): '+g.other_incomplete_stages.join(', ')+'.');
+ return lines.join('\n')+'\n';
+}
+function metricsSummary(r){
+ const result=generationResultSummary(r),rows=r.generation_metrics;
+ if(!Array.isArray(rows)||!rows.length)return result;
+ return result+rows.map(m=>[m.stage,m.eval_count===undefined?'':m.eval_count+' токенов ответа',m.requested_num_predict===undefined?'':'запрошенный предел ответа '+m.requested_num_predict,m.requested_num_ctx===undefined?'':'запрошенный контекст '+m.requested_num_ctx,m.total_duration_seconds===undefined?'':m.total_duration_seconds+' с',m.done_reason?'завершение: '+m.done_reason:'',m.error||''].filter(Boolean).join(' · ')).join('\n')+'\n';
+}
 function coverageSummary(r){const c=r.coverage;if(!c)return '';const n=r.numeric_coverage;const numeric=n&&n.source_values?'Исходных числовых значений на слайдах: '+n.visible_values+' из '+n.source_values+'\n'+(n.notes_only.length?'Только в заметках: '+n.notes_only.join(', ')+'\n':'')+(n.absent.length?'Не вошли: '+n.absent.join(', ')+'\n':'')+'Совпадение чисел не доказывает правильность контекста.\n':'';return numeric+'Слайды с найденной цитатой (без обложки): '+c.supported_slides+' из '+c.content_slides+'\nРазных цитат: '+c.distinct_quotes+'; использовано фрагментов: '+c.used_fragments+' из '+c.total_fragments+'\n'+(c.total_documents?'Документов с найденной цитатой: '+c.used_documents+' из '+c.total_documents+'\n':'')+(r.source_details?.unused_documents?.length?'Документы без найденной цитаты: '+r.source_details.unused_documents.join('; ')+'\n':'')+(r.source_details?.unused_ids?.length?'Фрагменты без найденной цитаты: '+r.source_details.unused_ids.join(', ')+'\n':'')+(r.plan_alignment?'Цитаты из запланированных фрагментов: '+r.plan_alignment.aligned_slides+' из '+r.plan_alignment.planned_slides+' слайдов с привязкой в плане.\n'+(r.plan_alignment.unmatched_slides.length?'Нет совпадения с планом на слайдах: '+r.plan_alignment.unmatched_slides.join(', ')+'\n':''):'')+'Это охват совпадений, не проверка смысла.\n'}
 function contentDiagnosticsSummary(r){
  const p=r.outline_content,defects=r.content_defects,lines=[];
