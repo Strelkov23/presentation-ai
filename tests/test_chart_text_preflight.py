@@ -1,6 +1,7 @@
 """Real Chromium canvas checks and consistency of imported numeric series."""
 from pathlib import Path
 import subprocess
+import json
 from playwright.sync_api import sync_playwright
 
 root=Path(__file__).resolve().parents[1]
@@ -13,8 +14,10 @@ fit=app[app.index('let exportMeasureContext=null;'):app.index('function exportTe
 checks=r"""
 const assert=require('node:assert/strict');
 const T=globalThis.TableCharts;
+const standalone={};new Function('globalThis',TABLE_SOURCE)(standalone);
 for(const value of ['0','-0','−2,5','1 234,50','1\u202f234.5','1\u00a0234','1 2','12%','0xFF','1e3','0.0000001','0.000001','9007199254740991','9007199254740992','123456789012345.67','1.0000000000000001','000.0100','1,5,6']){
  assert.equal(T.number(value),chartNumber(value),value);
+ assert.equal(standalone.TableCharts.number(value),chartNumber(value),value);
 }
 const series=T.parse('Категория | Значение\nА | 1 234,5\nБ | −2,5');
 assert.equal(series.length,1);
@@ -25,7 +28,7 @@ assert.equal(T.parse('Категория | Значение\nА | 1\n\nБ | 2').
 assert.equal(T.parse('Категория | Значение\nА | 1\nБ | 2\n\nВ | 3\nГ | 4').length,1);
 console.log('PASS: numeric import consistency, precision and table boundaries');
 """
-subprocess.run(['node','-e',chart+'\n'+table+'\n'+checks],check=True)
+subprocess.run(['node','-e',chart+'\n'+table+'\nconst TABLE_SOURCE='+json.dumps(table)+';\n'+checks],check=True)
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
     page=browser.new_page()
