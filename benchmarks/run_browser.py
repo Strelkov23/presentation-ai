@@ -21,6 +21,7 @@ def write_json(path, obj):
 def make_contact_sheet(paths, output, columns=3):
     """Fixed-size review thumbnails; original screenshots remain untouched."""
     if not paths:return
+    if not isinstance(columns,int) or columns<1:raise ValueError('columns must be a positive integer')
     columns=min(columns,len(paths))
     tile_w,tile_h=320,180
     margin,caption=12,24
