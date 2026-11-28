@@ -159,25 +159,50 @@ ui('loadmodels').onclick=async()=>{try{message('Проверка локальн�
 ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const m=await request('/api/models');if(m.models.length!==1)throw Error(m.models.length?'Найдено несколько моделей. Нажмите «Найти модели» и выберите одну.':'Нет установленных локальных моделей.');model=m.models[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};
 
 // Targeted text revision: preserve all non-text properties and never overwrite a source label.
+function revisionMetadata(s,index){
+ const o=s.elements[index],v=o.text;if(!v.trim())return {kind:'independent'};
+ const matches=[];
+ for(const [key,limit] of [['heading',180],['kicker',100],['body',1500]])if(s[key]===v)matches.push({kind:'field',key,limit});
+ if(s.body!==v){
+  const rows=s.body.split('\n');
+  rows.forEach((row,i)=>{
+   if(row.trim()===v){matches.push({kind:'row',i,limit:1500});return}
+   const m=row.match(/^(\s*[^:：]{1,45})([:：]\s*)(\S.*)$/u);
+   if(m&&m[3]===v)matches.push({kind:'value',i,prefix:m[1]+m[2],limit:1500});
+   if(m&&(m[1].trim()+':')===v)matches.push({kind:'label',i,suffix:m[2]+m[3],limit:1500});
+  });
+ }
+ if(matches.length>1||matches.length&&s.elements.some((e,j)=>j!==index&&e.kind==='text'&&e.text===v))return {kind:'ambiguous'};
+ return matches[0]||{kind:'independent'};
+}
 function revisionTarget(s,key,index=-1){
  if(s.layout!=='free')return ['heading','body'].includes(key)?{kind:'field',key,original:s[key],limit:key==='heading'?180:1500}:null;
  const o=s.elements?.[index];
  if(!o||o.kind!=='text'||o.hidden||o.locked||(o.group&&s.elements.some(v=>v.group===o.group&&(v.hidden||v.locked)))||o.text===s.source&&s.source)return null;
- return {kind:'object',index,original:o.text,limit:500};
+ const mapping=revisionMetadata(s,index);
+ if(mapping.kind==='ambiguous')return null;
+ let limit=500;
+ if(mapping.kind==='field')limit=Math.min(limit,mapping.limit);
+ if(['row','value','label'].includes(mapping.kind))limit=Math.min(limit,1500-s.body.length+o.text.length);
+ if(limit<1)return null;
+ return {kind:'object',index,original:o.text,limit,mapping};
 }
 function revisedSlide(s,target,value){
  if(!target||typeof value!=='string'||!value.trim()||value.length>target.limit)return null;
  const current=revisionTarget(s,target.key,target.index);
- if(!current||current.original!==target.original)return null;
+ if(!current||current.original!==target.original||value.length>current.limit)return null;
  const next=JSON.parse(JSON.stringify(s));
  if(target.kind==='field')next[target.key]=value;
  else{
+  const m=current.mapping;
+  if(m.kind==='label'&&(!value.trim().endsWith(':')||/[\r\n]/u.test(value)))return null;
+  if(['row','value'].includes(m.kind)&&/[\r\n]/u.test(value))return null;
   next.elements[target.index].text=value;
-  // Update an unambiguous exact metadata match, otherwise leave source metadata untouched.
-  const matches=['heading','body','kicker'].filter(k=>s[k]===target.original&&target.original);
-  if(matches.length===1){const k=matches[0],max={heading:180,body:1500,kicker:100}[k];if(value.length<=max)next[k]=value}
-  else if(!matches.length){const rows=s.body.split('\n'),indices=rows.map((r,i)=>r.trim()===target.original?i:-1).filter(i=>i>=0);
-   if(indices.length===1){rows[indices[0]]=value;const body=rows.join('\n');if(body.length<=1500)next.body=body}
+  if(m.kind==='field')next[m.key]=value;
+  if(['row','value','label'].includes(m.kind)){
+   const rows=s.body.split('\n');
+   rows[m.i]=m.kind==='value'?m.prefix+value:m.kind==='label'?value.trim().slice(0,-1)+m.suffix:value;
+   const body=rows.join('\n');if(body.length>1500)return null;next.body=body;
   }
  }
  return next;
@@ -198,7 +223,7 @@ function resetRevisionTarget(){
  ui('reviseNew').maxLength=target?.limit||1;
  ui('revisePreview').disabled=!target;
  ui('reviseRun').disabled=!local||!target||!target.original.trim()||revisionBusy;
- revStatus(target?(local?'Редактирование одного поля.':'Ручная правка доступна; для ИИ нужен server.py.'):'Выберите доступный текстовый объект.');
+ revStatus(target?((local?'Редактирование одного поля.':'Ручная правка доступна; для ИИ нужен server.py.')+(target.mapping?.kind==='independent'?' Независимый объект: исходные поля не изменяются.':target.mapping?.kind==='label'?' Сохраните двоеточие в конце метки.':'')):'Выберите доступный текстовый объект. Неоднозначные совпадения защищены.');
 }
 reviseOpen.onclick=()=>{
  const s=slide(),options=ui('reviseField');options.replaceChildren();revisionState={snapshot:JSON.stringify(project),index:selected,slide:JSON.parse(JSON.stringify(s)),target:null};revisionSerial++;revisionBusy=false;
