@@ -11,26 +11,34 @@ const artStyles={
  painterly:{label:'Живописная иллюстрация',description:'Painterly editorial illustration, subtle brush textures, unified composition, restrained colors.'}
 };
 const genreStyles={auto:'illustration',overview:'illustration',learning:'illustration',story:'painterly',creative:'abstract',tutorial:'technical',product:'photo',report:'technical',research:'technical'};
+function imageShape(slide,shape='landscape'){
+ if(['landscape','square','portrait'].includes(shape))return shape;
+ if(shape!=='auto')return 'landscape';
+ const length=slide.body.trim().length,rows=slide.body.split('\n').filter(v=>v.trim()).length;
+ return length<=100&&rows<=2?'landscape':length>=180||rows>=4?'portrait':'square';
+}
 function imageArtDirection(slide,theme,style='auto',genre='auto',shape='landscape'){
  const key=style==='auto'?(genreStyles[genre]||'illustration'):Object.hasOwn(artStyles,style)?style:'illustration';
- const chosen=artStyles[key],format=['landscape','square','portrait'].includes(shape)?shape:'landscape';
- const prefix=chosen.description+' Use a restrained palette inspired by '+theme.bg+', '+theme.ac+'. ';
+ const chosen=artStyles[key],format=imageShape(slide,shape);
+ const geometry={landscape:'Wide balanced scene, one focal subject, visual breathing room.',square:'Centered focal subject, balanced square framing.',portrait:'Vertical composition, one focal subject, uncluttered background.'}[format];
+ const prefix=chosen.description+' '+geometry+' Palette inspired by '+theme.bg+', '+theme.ac+'. ';
  const suffix=' Conceptual synthetic illustration, not documentary evidence. No text, numbers, logos or charts.';
- const content=clean(slide.heading+'. '+slide.body,800-prefix.length-suffix.length);
+ const content=clean('Subject: '+slide.heading+'. Context: '+slide.body.replace(/\s+/gu,' ').trim(),800-prefix.length-suffix.length);
  return {style:key,label:chosen.label,shape:format,prompt:prefix+content+suffix};
 }
-window.creationImageArtDirection=imageArtDirection;
+window.creationImageArtDirection=imageArtDirection;window.creationImageShape=imageShape;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
 function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
-function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
+function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5&&!lines(s.body).some(r=>r.includes('|')||r==='---');}
 // Select separated positions first; keep all remaining candidates as fallbacks.
 function spacedOrder(entries,limit,mode){
- if(mode!=='spread'||entries.length<=limit)return entries;
+ if(mode!=='spread'||entries.length<=limit)return entries.slice();
  const remaining=entries.slice(),chosen=[];
  while(remaining.length){
   let best=0;
+  if(!chosen.length&&limit===1){const center=(remaining[0].i+remaining.at(-1).i)/2;for(let j=1;j<remaining.length;j++)if(Math.abs(remaining[j].i-center)<Math.abs(remaining[best].i-center))best=j;}
   if(chosen.length){
    const distance=e=>Math.min(...chosen.map(x=>Math.abs(x.i-e.i)));
    for(let j=1;j<remaining.length;j++)if(distance(remaining[j])>distance(remaining[best]))best=j;
@@ -39,6 +47,7 @@ function spacedOrder(entries,limit,mode){
  }
  return chosen;
 }
+window.creationImageOrder=spacedOrder;
 function fits(s,theme,i){const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);host.append(art);document.body.append(host);try{const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot');return !!c&&c.scrollHeight<=c.clientHeight+3&&c.scrollWidth<=c.clientWidth+3&&h.getBoundingClientRect().bottom<f.getBoundingClientRect().top;}finally{host.remove();}}
 // All alternatives reuse the same embedded bitmap; no extra inference or download.
 function editorialImage(s,t,style){
@@ -52,7 +61,7 @@ function editorialImage(s,t,style){
  function fittedPhoto(x,y,w,h){
   const f=imageFit(s.image,x*13.333333/100,y*7.5/100,w*13.333333/100,h*7.5/100);
   const px=f.x/13.333333*100,py=f.y/7.5*100,pw=f.w/13.333333*100,ph=f.h/7.5*100;
-  if(pw<4||ph<4){ok=false;return}
+  if(pw<5||ph<5){ok=false;return}
   rect(px-1,py-1,pw+2,ph+2,ac);photo(px,py,pw,ph);
  }
  if(style==='adaptive-left'||style==='adaptive-right'){
@@ -66,6 +75,10 @@ function editorialImage(s,t,style){
   tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
   fittedPhoto(8,30,84,38);
   tx(s.body,6,72,88,15,24,false);
+ }else if(style==='framed-side'){
+  tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
+  rect(6,31,42,55,tint);fittedPhoto(9,34,36,49);rect(53,31,13,1,ac);
+  tx(s.body,53,36,41,49,26,false);
  }else if(style==='feature'){
   rect(0,0,45,100,tint);rect(5,14,39,66,ac);photo(7,16,35,62);
   tx(s.kicker,49,5,45,8,14,false,10);tx(s.heading,49,16,45,26,34,true,22);
@@ -78,15 +91,28 @@ function editorialImage(s,t,style){
  tx(s.source,6,91,88,7,12,false,10);
  return ok?{...s,layout:'free',image:'',elements:validElements(elements)}:null;
 }
+// Check the actual embedded photo and every visible text field, not just metadata.
+function imageContentPreserved(source,next){
+ if(!next||!['heading','body','notes','source','kicker','imageAlt'].every(k=>source[k]===next[k]))return false;
+ if(next.layout==='image')return next.image===source.image;
+ if(next.layout!=='free'||next.image)return false;
+ const elements=next.elements||[],photos=elements.filter(o=>o.kind==='photo'&&!o.hidden&&(o.opacity??100)>0);
+ const texts=new Set(elements.filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>String(o.text).trim().replace(/\s+/gu,' ')));
+ return photos.length===1&&photos[0].image===source.image&&photos[0].alt===source.imageAlt&&
+ ['heading','body','kicker','source'].every(k=>!String(source[k]||'').trim()||texts.has(String(source[k]).trim().replace(/\s+/gu,' ')));
+}
+window.creationImageContentPreserved=imageContentPreserved;
+
 function alternatives(s,theme,i){
  const t=s.theme||theme,options=[{label:'Исходная композиция',slide:s}];
- const add=(label,next)=>{if(!next)return;
+ const add=(label,next)=>{if(!imageContentPreserved(s,next))return;
   if(next.layout==='image'&&!fits(next,theme,i))return;
   if(next.layout==='free'&&window.presentationQualityReport({theme:t,slides:[next]}).flagged)return;
   options.push({label,slide:next});
  };
  add(s.imageSide==='right'?'Изображение слева':'Изображение справа',{...s,imageSide:s.imageSide==='right'?'left':'right'});
  add('Редакционная · крупная иллюстрация',editorialImage(s,t,'feature'));
+ add('Редакционная · рамка и текст',editorialImage(s,t,'framed-side'));
  add('Панорама · текст под изображением',editorialImage(s,t,'panorama'));
  add('По пропорциям · фото слева',editorialImage(s,t,'adaptive-left'));
  add('По пропорциям · фото справа',editorialImage(s,t,'adaptive-right'));
@@ -99,7 +125,7 @@ function recommendImageLayout(s,options,i){
  const side=i%2?'справа':'слева',other=i%2?'слева':'справа';
  const sideLabels=['По пропорциям · фото '+side,'По пропорциям · фото '+other];
  // Wide images get horizontal space when there is little accompanying text.
- const labels=ratio>=1.35&&s.body.length<=100?['По пропорциям · фото над текстом',...sideLabels]:sideLabels;
+ const labels=ratio>=1.35&&s.body.length<=100?['По пропорциям · фото над текстом',...sideLabels]:ratio<.85?sideLabels:([...sideLabels,'Редакционная · рамка и текст']);
  for(const label of labels){const index=options.findIndex(o=>o.label===label);if(index>=0)return index}
  return 0;
 }
