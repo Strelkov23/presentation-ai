@@ -421,9 +421,12 @@ SQLite FTS5 (встроенный в большинство сборок Python)
 Тесты запускаются отдельными процессами, поскольку часть сценариев браузера — обычные Python-скрипты, а не классы unittest. Из корня проекта:
 
 ```bash
-python -m pip install -r requirements.txt playwright python-docx reportlab python-pptx
-python tests/run_regressions.py --pattern 'test_*_package.py' --report regression.json
-python tests/run_regressions.py --timeout 180 --report regression-all.json
+python -m pip install -r requirements.txt playwright python-docx reportlab python-pptx Pillow pytest
+python -m playwright install chromium
+python tests/run_all.py --pattern 'test_*_package.py' --output test-results-package
+python tests/run_all.py --timeout 240 --output test-results
 ```
 
-Браузерные сценарии ожидают Chromium по пути `/usr/bin/chromium`. Отчёт содержит статус, длительность и последние строки вывода каждого файла; ошибки и тайм-ауты дают ненулевой код завершения. Прогон не заменяет проверку реальной модели, визуальное сравнение и открытие PPTX в Microsoft PowerPoint. В этой итерации синтаксис внешних модулей и встроенных скриптов проверен; полный регрессионный прогон не выполнен.
+Браузерные сценарии ожидают Chromium по пути `/usr/bin/chromium`. Полный CI дополнительно устанавливает CPU-версию PyTorch; при локальном запуске могут потребоваться те же зависимости. Актуальный механизм `tests/run_all.py` автоматически выбирает unittest, pytest или запуск отдельного сценария. Полностью пропущенные наборы и пустая коллекция тестов не засчитываются как успех. Для unittest/pytest в JSON-отчёте сохраняется число обнаруженных тестов и пропусков; также сохраняются полные журналы и XML pytest. Ошибки и тайм-ауты дают ненулевой код завершения, не мешая запуску следующих файлов. Проверено три комплексных теста на 12 временных файлах: unittest, pytest, отдельные сценарии, пустой набор, пропуски, ошибки и тайм-ауты. Файлы механизма запуска и его теста сверены с Git blob SHA. Полный прогон редактора и настоящей модели на этой ревизии пока не подтверждён.
+
+В GitHub Actions workflow Presentation regression выполняет быструю проверку исходников через тот же механизм, полный набор тестов и офлайн-бенчмарк десяти тем с автоматической темой и разнообразной композицией. Архивы предварительных результатов и полных тестов сохраняются. Офлайн-бенчмарк не является испытанием нейросети; предупреждения качества не считаются сертификатом готовности. Для проверки конкретной ревизии открывайте журналы соответствующего коммита: https://github.com/Strelkov23/presentation-ai/actions .
