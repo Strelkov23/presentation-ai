@@ -384,12 +384,16 @@ window.editorialCandidate=(s,t,variant=0)=>{
  if(t.art==='minimal'){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+3,5,5,accent);tx(v,15,y+2,79,h-4,rows.length===1?34:27,rows.length===1,fg)})}
  else if(t.art==='bold'&&rows.length>1){rect(6,top,88,54,accent);rows.forEach((v,i)=>{const y=top+i*step,h=step-2;tx(v,11,y+2,78,h-4,28,i===0,on)})}
  else if(rows.length===1){
-  if(variant===3){rect(67,30,27,57,tint);rect(73,36,15,20,accent);rect(73,61,15,2,accent);rect(73,67,15,14,accent);tx(rows[0],6,36,57,46,37,true,fg,21)}
+  if(variant===5){rect(6,33,18,54,tint);rect(10,38,10,9,accent);rect(10,52,10,2,accent);rect(10,59,10,22,accent);tx(rows[0],29,36,65,47,37,true,fg,21)}
+  else if(variant===6){rect(6,33,88,3,accent);rect(6,39,88,43,tint);tx(rows[0],10,43,80,35,37,true,ink,21);rect(6,85,33,2,accent)}
+  else if(variant===3){rect(67,30,27,57,tint);rect(73,36,15,20,accent);rect(73,61,15,2,accent);rect(73,67,15,14,accent);tx(rows[0],6,36,57,46,37,true,fg,21)}
   else if(variant===4){rect(6,top,88,1.3,accent);rect(6,85,88,1.3,accent);tx(rows[0],8,39,84,38,39,true,fg,22)}
   else if(variant===1){rect(6,top,5,54,accent);tx(rows[0],15,top+3,79,48,38,true,fg,22)}
   else if(variant===2){rect(6,top,88,54,tint);rect(6,top,88,5,accent);tx(rows[0],11,top+10,78,39,36,true,ink,20)}
   else{rect(6,top,88,54,accent);tx(rows[0],11,top+5,78,44,36,true,on,20)}
  }
+ else if(variant===8){const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+3);rect(x,33,w,54,tint);rect(x+3,37,w-6,1,accent);tx(v,x+3,42,w-6,39,27,false,ink)})}
+ else if(variant===9){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+1,88,h,tint);rect(6,y+1,1.5,h,accent);tx(v,11,y+2,79,h-2,27,false,ink)})}
  else if(variant===6){const h=54/rows.length;rect(6,top,1,54,accent);rows.forEach((v,i)=>{const y=top+i*h;rect(9,y+3,4,4,accent);tx(v,17,y+1,77,h-3,27,false,fg);if(i<rows.length-1)rect(17,y+h-1,77,.35,tint)})}
  else if(variant===7){const h=54/rows.length;rect(67,top,27,54,tint);rect(73,top+7,15,19,accent);rect(73,top+31,15,2,accent);rect(73,top+37,15,10,accent);rows.forEach((v,i)=>tx(v,6,top+i*h+1,56,h-2,26,i===0,fg))}
  else if(variant===3){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,13,h,accent);tx(String(i+1).padStart(2,'0'),8,y+1,9,h-2,26,true,on,16);rect(22,y,72,h,tint);tx(v,25,y+1,66,h-2,27,false,ink)})}

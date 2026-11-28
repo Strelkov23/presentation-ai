@@ -668,7 +668,7 @@ function showRestyle(){
  if(s.layout!=='body'||s.image||s.elements?.length){restyleStatus.textContent='Подходит для обычного текстового слайда без изображений и свободных объектов. Ручное оформление не заменяется.';return}
  const options=[],seen=new Set(),art=validTheme({...t,art:'editorial'});
  const norm=v=>v.trim().replace(/\s+/gu,' ');
- for(let variant=0;variant<(lines(s.body).length===1?5:8);variant++){
+ for(const variant of window.editorialVariantOrder(s,'editorial')){
   const next=window.editorialCandidate?.(s,art,variant);if(!next)continue;
   const candidate={...next,theme:art},visible=new Set(candidate.elements.filter(o=>o.kind==='text'&&!o.hidden).map(o=>norm(o.text)));
   if(![s.heading,s.kicker,s.source].filter(Boolean).every(v=>visible.has(norm(v)))||!lines(s.body).every(v=>visible.has(norm(v))))continue;

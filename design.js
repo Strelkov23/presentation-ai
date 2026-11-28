@@ -153,17 +153,18 @@ function structuredEditorial(s,t,i){
 // Prefer visual hierarchy that agrees with the actual text structure.
 function editorialVariantOrder(s,art,usage=new Map(),last=null){
  const rows=lines(s.body),n=rows.length,key=art+':'+(n===1?'single':'multi');
+ if(!n||n>3)return [];
  if(art!=='editorial')return [0];
  let preference;
  if(n===1){
   // Wide text needs a wide text box rather than ornamental side panels.
-  preference=rows[0].length>120?[4,1,2,0,3]:[3,4,1,2,0];
+  preference=rows[0].length>120?[4,1,2,6,0,3,5]:[3,5,4,1,6,2,0];
  }else{
-  const ordered=rows.every((r,i)=>new RegExp('^'+(i+1)+'[.)]\\s','u').test(r))||/^(этапы|последовательность|порядок действий|шаги)(?:\\s|:|$)/iu.test(s.heading.trim());
+  const ordered=rows.every((r,i)=>new RegExp('^'+(i+1)+'[.)]\\s','u').test(r))||/^(этапы|последовательность|порядок действий|шаги)(?:\s|:|$)/iu.test(s.heading.trim());
   const lengths=rows.map(r=>r.length),long=Math.max(...lengths)>95;
   const asymmetric=lengths[0]>1.45*Math.max(...lengths.slice(1))&&lengths[0]>45;
   // Do not suggest extra sequence numbers for parallel or unrelated statements.
-  preference=ordered?[3,6,1,5,0,2,4,7]:asymmetric?[2,4,6,1,5,0,7]:long?[6,1,5,0,2,4,7]:[0,7,5,6,1,2,4];
+  preference=ordered?[3,6,1,9,5,0,2,4,7,8]:asymmetric?[2,4,8,6,1,5,0,7,9]:long?[6,1,9,5,0,2,4,7,8]:[0,8,7,9,5,6,1,2,4];
  }
  return preference.slice().sort((a,b)=>Number(last===key+':'+a)-Number(last===key+':'+b)||Math.min(2,usage.get(key+':'+a)||0)-Math.min(2,usage.get(key+':'+b)||0)||preference.indexOf(a)-preference.indexOf(b));
 }
