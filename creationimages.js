@@ -47,7 +47,26 @@ function editorialImage(s,t,style){
  const rect=(x,y,w,h,color)=>elements.push({kind:'rect',x,y,w,h,color});
  const tx=(text,x,y,w,h,font,bold,min=16)=>{if(!text)return;const size=exportTextSize(text,w*13.333333/100,h*7.5/100,font,t.font,bold);if(size<min)ok=false;elements.push({kind:'text',text,x,y,w,h,font:size,bold,color:fg})};
  const photo=(x,y,w,h)=>elements.push({kind:'photo',x,y,w,h,image:s.image,alt:s.imageAlt});
- if(style==='feature'){
+ // Fit the photograph in physical slide units, then convert to editor percentages.
+ // Frame the actual image, not the unused area around it; never crop or resample.
+ function fittedPhoto(x,y,w,h){
+  const f=imageFit(s.image,x*13.333333/100,y*7.5/100,w*13.333333/100,h*7.5/100);
+  const px=f.x/13.333333*100,py=f.y/7.5*100,pw=f.w/13.333333*100,ph=f.h/7.5*100;
+  if(pw<4||ph<4){ok=false;return}
+  rect(px-1,py-1,pw+2,ph+2,ac);photo(px,py,pw,ph);
+ }
+ if(style==='adaptive-left'||style==='adaptive-right'){
+  const left=style==='adaptive-left',px=left?7:53,tx0=left?53:6;
+  fittedPhoto(px,17,40,65);
+  tx(s.kicker,tx0,5,40,8,14,false,10);
+  tx(s.heading,tx0,16,40,25,34,true,22);
+  rect(tx0,44,12,1,ac);
+  tx(s.body,tx0,49,40,36,26,false);
+ }else if(style==='adaptive-wide'){
+  tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
+  fittedPhoto(8,30,84,38);
+  tx(s.body,6,72,88,15,24,false);
+ }else if(style==='feature'){
   rect(0,0,45,100,tint);rect(5,14,39,66,ac);photo(7,16,35,62);
   tx(s.kicker,49,5,45,8,14,false,10);tx(s.heading,49,16,45,26,34,true,22);
   rect(49,45,13,1,ac);tx(s.body,49,49,45,36,26,false);
@@ -69,8 +88,12 @@ function alternatives(s,theme,i){
  add(s.imageSide==='right'?'Изображение слева':'Изображение справа',{...s,imageSide:s.imageSide==='right'?'left':'right'});
  add('Редакционная · крупная иллюстрация',editorialImage(s,t,'feature'));
  add('Панорама · текст под изображением',editorialImage(s,t,'panorama'));
+ add('По пропорциям · фото слева',editorialImage(s,t,'adaptive-left'));
+ add('По пропорциям · фото справа',editorialImage(s,t,'adaptive-right'));
+ add('По пропорциям · фото над текстом',editorialImage(s,t,'adaptive-wide'));
  return options;
 }
+window.creationImageAlternatives=alternatives;
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
