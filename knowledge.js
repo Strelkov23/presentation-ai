@@ -107,14 +107,23 @@ for(const id of ['make','makeai']){
   try{
    const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked});
    if(by('gen').hidden||state()!==snapshot){autoStatus.textContent='Настройки изменились. Повторите создание.';return}
-   if(!d.sources.length){autoStatus.textContent=d.found?'Новые фрагменты не добавлены: повторы или лимит. Отключите автоподбор, чтобы использовать текущий материал.':'В базе нет совпадений. Добавьте документы, уточните тему или отключите автоподбор.';return}
-   const names=[...new Set(d.sources.map(f=>f.name))];
-   const summary=`Подобрано фрагментов: ${d.sources.length}; документов: ${names.length}.\n${names.join('\n')}\nИтоговый объём: ${d.characters} символов.`;
-   autoStatus.textContent=summary;
-   if(!confirm(summary+'\n\nИспользовать эти источники?')){autoStatus.textContent='Подбор отменён. Материал не изменён.';return}
-   material.value=d.material;material.dispatchEvent(new Event('input',{bubbles:true}));
-   if(!by('topic').value.trim()){by('topic').value=query;by('topic').dispatchEvent(new Event('input',{bubbles:true}))}
-   proceed=true;
+   if(!d.sources.length){
+    const reason=d.found?'Новые фрагменты не добавлены: повторы или лимит.':'В базе нет совпадений.';
+    autoStatus.textContent=reason;
+    if(!before.trim()){autoStatus.textContent+=' Добавьте документы, уточните тему или отключите автоподбор.';return}
+    if(!confirm(reason+' Продолжить только с уже введённым материалом?')){autoStatus.textContent+=' Генерация отменена.';return}
+    autoStatus.textContent+=' Используется только текущий материал.';
+    proceed=true;
+   }else{
+    const docs=new Set(d.sources.map(f=>f.doc_id));
+    const references=d.sources.map(f=>f.name+' · '+f.doc_id.slice(0,10)+(f.location?' · '+f.location:'')+' · фрагмент '+f.position);
+    const summary='Подобрано фрагментов: '+d.sources.length+'; документов: '+docs.size+'.\n'+references.join('\n')+'\nИтоговый объём: '+d.characters+' символов.';
+    autoStatus.textContent=summary;
+    if(!confirm(summary+'\n\nИспользовать эти источники?')){autoStatus.textContent='Подбор отменён. Материал не изменён.';return}
+    material.value=d.material;material.dispatchEvent(new Event('input',{bubbles:true}));
+    if(!by('topic').value.trim()){by('topic').value=query;by('topic').dispatchEvent(new Event('input',{bubbles:true}))}
+    proceed=true;
+   }
   }catch(e){autoStatus.textContent='Подбор не выполнен: '+e.message}
   finally{preparing=false;button.disabled=false}
   if(proceed)return original.call(button);
