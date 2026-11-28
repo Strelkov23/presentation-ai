@@ -249,7 +249,7 @@ function designRhythm(deck){
  const signatures=[],palettes=new Set();
  for(const s of deck.slides){
   const t=s.theme||deck.theme;palettes.add(JSON.stringify([t.bg,t.fg,t.ac,t.font,t.gradient,t.gradientEnd]));
-  const geometry=s.layout==='free'?['free',...(s.elements||[]).filter(o=>!o.hidden&&(o.opacity??100)>0).map(o=>[o.kind,...['x','y','w','h'].map(k=>Math.round(o[k]/2)*2)])]:[s.layout];
+  const geometry=s.layout==='free'?['free',...(s.elements||[]).filter(o=>!o.hidden&&(o.opacity??100)>0).map(o=>[o.kind,...['x','y','w','h'].map(k=>Math.round(o[k]/2)*2)])]:[s.layout,t.style||'classic',s.layout==='image'?(s.imageSide||'left'):''];
   signatures.push(JSON.stringify(geometry));
  }
  const counts=new Map(),adjacent=[];
@@ -258,34 +258,59 @@ function designRhythm(deck){
   largest_geometry_group:Math.max(0,...counts.values()),
   limitations:'Геометрическая повторяемость не оценивает художественное качество; одинаковые макеты могут быть намеренными.'};
 }
+// Read-only deck-wide textual diagnostics, separate from layout warnings.
+function contentReview(deck){
+ const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const groups=new Map(),headings=new Map();
+ function add(map,key,i){if(!map.has(key))map.set(key,[]);map.get(key).push(i+1)}
+ for(const [i,s] of deck.slides.entries()){
+  if(i===0||s.layout==='title')continue;
+  const heading=norm(s.heading);
+  const fields=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>norm(o.text)):[norm(s.body)];
+  // On free slides the text objects, not the old body metadata, are the source.
+  const excluded=new Set([heading,norm(s.kicker),norm(s.source),'']);
+  const body=(s.layout==='free'?fields.filter(v=>!excluded.has(v)).join(' '):fields.join(' '));
+  if(body.length>=30&&body.split(' ').length>=5)add(groups,body,i);
+  if(heading.length>=8&&(s.layout!=='free'||fields.includes(heading)))add(headings,heading,i);
+ }
+ const duplicates=map=>[...map.values()].filter(v=>v.length>1);
+ return {repeated_text:duplicates(groups),repeated_headings:duplicates(headings),limitations:'Буквальные повторы после нормализации регистра и пунктуации. Для свободного холста используются видимые текстовые объекты; порядок объектов учитывается. Заметки и изображения не анализируются. Повторы могут быть намеренными.'};
+}
+function searchableSlide(s){
+ const visible=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>o.text):[s.heading,s.body,s.kicker,s.source];
+ return visible.join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/gu,' ').trim();
+}
+window.presentationContentReview=contentReview;
 // Read-only structured report shared by the editor and benchmark.
 window.presentationQualityReport=(input)=>{
  const deck=validate(input),previous=measurementCache;measurementCache=new Map();
  try{
   const slides=deck.slides.map((s,i)=>({index:i+1,heading:s.heading,layout:s.layout,warnings:reviewWarnings({...s,theme:s.theme||deck.theme},i)}));
   const counts={};for(const s of slides)for(const w of s.warnings)counts[w]=(counts[w]||0)+1;
-  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,rhythm:designRhythm(deck),limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
+  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,rhythm:designRhythm(deck),content:contentReview(deck),limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
  }finally{measurementCache=previous}
 };
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
 const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
-reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewDownload">Отчёт JSON</button><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
-document.body.append(reviewDialog);let reviewPage=0,reviewCache=new Map();
+reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewRepeated"> Только повторы</label><input id="deckReviewSearch" aria-label="Поиск слайдов" placeholder="Поиск по заголовку или тексту" style="width:min(270px,100%)"><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewDownload">Отчёт JSON</button><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
+document.body.append(reviewDialog);let reviewPage=0,reviewCache=new Map(),reviewContent=null;
 function cachedReview(i){if(!reviewCache.has(i))reviewCache.set(i,reviewWarnings(project.slides[i],i));return reviewCache.get(i)}
+function repeatNotes(i){const out=[];for(const [key,label] of [['repeated_text','Повтор текста'],['repeated_headings','Повтор заголовка']]){const group=reviewContent?.[key].find(g=>g.includes(i+1));if(group)out.push(label+': слайды '+group.filter(v=>v!==i+1).join(', '))}return out}
 function renderReview(){
- const pageSize=12,filter=$('deckReviewFlagged').checked,all=project.slides.map((_,i)=>i),indices=filter?all.filter(i=>cachedReview(i).length):all,total=indices.length;
+ const pageSize=12,filter=$('deckReviewFlagged').checked,repeated=$('deckReviewRepeated').checked,query=$('deckReviewSearch').value.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/gu,' ').trim(),all=project.slides.map((_,i)=>i);
+ const indices=all.filter(i=>(!query||searchableSlide(project.slides[i]).includes(query))&&(!repeated||repeatNotes(i).length)&&(!filter||cachedReview(i).length)),total=indices.length;
  reviewPage=Math.max(0,Math.min(reviewPage,Math.ceil(total/pageSize)-1));
  const start=reviewPage*pageSize,end=Math.min(total,start+pageSize),grid=$('deckReviewGrid');grid.replaceChildren();let flagged=0;
- for(const i of indices.slice(start,end)){const s=project.slides[i],warnings=cachedReview(i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),renderSlide(s,-1),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В этой проверке замечаний нет'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};grid.append(b)}
- if(!total)grid.append(E('p','muted','Слайдов с замечаниями не найдено. Это не гарантия отсутствия ошибок.'));
- $('deckReviewStatus').textContent=(total?(start+1)+'–'+end:'0')+' из '+total+(filter?' с замечаниями (всего слайдов: '+all.length+')':' · с замечаниями на странице: '+flagged);
+ for(const i of indices.slice(start,end)){const s=project.slides[i],warnings=cachedReview(i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),renderSlide(s,i),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В проверке макета замечаний нет'));const repeats=repeatNotes(i);if(repeats.length)b.append(E('p','muted',repeats.join('; ')+' · проверьте необходимость повтора'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};grid.append(b)}
+ if(!total)grid.append(E('p','muted','По выбранным условиям слайды не найдены. Измените фильтры.'));
+ $('deckReviewStatus').textContent=(total?(start+1)+'–'+end:'0')+' из '+total+' · всего слайдов: '+all.length+' · с замечаниями на странице: '+flagged+' · групп повторов текста: '+(reviewContent?.repeated_text.length||0)+'; заголовков: '+(reviewContent?.repeated_headings.length||0);
  $('deckReviewPrev').disabled=!start;$('deckReviewNext').disabled=end===total;
 }
-reviewOpen.onclick=()=>{reviewCache=new Map();$('deckReviewFlagged').checked=false;reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};
-$('deckReviewFlagged').onchange=()=>{reviewPage=0;renderReview()};
+reviewOpen.onclick=()=>{reviewCache=new Map();reviewContent=contentReview(project);$('deckReviewFlagged').checked=false;$('deckReviewRepeated').checked=false;$('deckReviewSearch').value='';reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};
+$('deckReviewFlagged').onchange=$('deckReviewRepeated').onchange=$('deckReviewSearch').oninput=()=>{reviewPage=0;renderReview()};
 $('deckReviewPrev').onclick=()=>{reviewPage--;renderReview()};$('deckReviewNext').onclick=()=>{reviewPage++;renderReview()};$('deckReviewClose').onclick=()=>reviewDialog.close();
 $('deckReviewDownload').onclick=()=>{try{download(JSON.stringify(window.presentationQualityReport(project),null,2),'application/json',filename()+'-quality.json')}catch(e){notice('Не удалось создать отчёт: '+e.message)}};
-reviewDialog.addEventListener('close',()=>reviewCache.clear());
+reviewDialog.addEventListener('close',()=>{reviewCache.clear();reviewContent=null});
 // Check the complete deck before downloading; process in small batches to keep the UI responsive.
 const originalPptx=$('pptx').onclick;
 let checkingExport=false;
