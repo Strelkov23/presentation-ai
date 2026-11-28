@@ -191,9 +191,9 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
  if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
- const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map();let lastEditorial=null,lastFamily=null;
+ const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='';
  for(const [sourceIndex,source] of deck.slides.entries()){
-  if(repairProtected(source)){result.push(source);lastEditorial=lastFamily=null;continue}
+  if(repairProtected(source)){result.push(source);lastEditorial=lastFamily=null;lastInfographic='';continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
   const t=source.theme||deck.theme;
   let s={...source,theme:validTheme({...t,id:'smart-finish'})};
@@ -201,27 +201,36 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
   const fix=repairOne(s,result.length,budget);
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
-   let appliedEditorial=false;
+   let appliedEditorial=false,appliedInfographic='';
    const composition=safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
-    const i=result.length;let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||safeVisual(part,window.autoVisualCandidate(part,part.theme,true),i);const structured=!!visual;
+    const i=result.length;
+    const auto=structuredOnly=>{
+     const option=window.rankedAutoVisualCandidate?.(part,part.theme,structuredOnly,infographicUsage,lastInfographic,rhythm);
+     if(option){const checked=safeVisual(part,option.slide,i);if(checked){appliedInfographic=option.styleKey;return checked}}
+     return safeVisual(part,window.autoVisualCandidate(part,part.theme,structuredOnly),i);
+    };
+    let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
+    if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||auto(true);
+    const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
      const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm);
      for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
-    if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);
+    if(!visual)visual=auto(false);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
    }
    // Keep the user's selected theme name/palette where no contrast correction was needed.
    if(part.theme.id==='smart-finish')part={...part,theme:source.theme||null};
    result.push(part);if(!appliedEditorial)lastEditorial=lastFamily=null;
+   if(appliedInfographic)infographicUsage.set(appliedInfographic,(infographicUsage.get(appliedInfographic)||0)+1);lastInfographic=appliedInfographic;
   }
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
