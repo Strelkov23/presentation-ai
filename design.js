@@ -150,6 +150,24 @@ function structuredEditorial(s,t,i){
  return repairIssues(next,i).length?null:next;
 }
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
+// Prefer visual hierarchy that agrees with the actual text structure.
+function editorialVariantOrder(s,art,usage=new Map(),last=null){
+ const rows=lines(s.body),n=rows.length,key=art+':'+(n===1?'single':'multi');
+ if(art!=='editorial')return [0];
+ let preference;
+ if(n===1){
+  // Wide text needs a wide text box rather than ornamental side panels.
+  preference=rows[0].length>120?[4,1,2,0,3]:[3,4,1,2,0];
+ }else{
+  const ordered=rows.every((r,i)=>new RegExp('^'+(i+1)+'[.)]\\s','u').test(r))||/^(этапы|последовательность|порядок действий|шаги)(?:\\s|:|$)/iu.test(s.heading.trim());
+  const lengths=rows.map(r=>r.length),long=Math.max(...lengths)>95;
+  const asymmetric=lengths[0]>1.45*Math.max(...lengths.slice(1))&&lengths[0]>45;
+  // Do not suggest extra sequence numbers for parallel or unrelated statements.
+  preference=ordered?[3,6,1,5,0,2,4,7]:asymmetric?[2,4,6,1,5,0,7]:long?[6,1,5,0,2,4,7]:[0,7,5,6,1,2,4];
+ }
+ return preference.slice().sort((a,b)=>Number(last===key+':'+a)-Number(last===key+':'+b)||Math.min(2,usage.get(key+':'+a)||0)-Math.min(2,usage.get(key+':'+b)||0)||preference.indexOf(a)-preference.indexOf(b));
+}
+window.editorialVariantOrder=editorialVariantOrder;
 function finishNewDeck(original,max,enabled){
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
@@ -168,8 +186,8 @@ function finishNewDeck(original,max,enabled){
     const i=result.length;let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||safeVisual(part,window.autoVisualCandidate(part,part.theme,true),i);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
-     const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi'),count=art==='editorial'?(n===1?5:8):1;
-     const choices=Array.from({length:count},(_,v)=>v).sort((a,b)=>Number(lastEditorial===key+':'+a)-Number(lastEditorial===key+':'+b)||(editorialUsage.get(key+':'+a)||0)-(editorialUsage.get(key+':'+b)||0)||a-b);
+     const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
+     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial);
      for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
     if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);

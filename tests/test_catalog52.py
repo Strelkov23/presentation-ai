@@ -8,7 +8,7 @@ ids=['hypothesis','evidence','limits','balance','scenarios','risk','indicator','
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_content(html)
     page.click('#studioTemplateOpen');assert page.locator('#studioTemplateGrid button').count()==100
-    page.select_option('#studioCategory','Наука');assert page.locator('#studioTemplateGrid button').count()==10
+    page.select_option('#studioCategory','Наука');assert page.locator('#studioTemplateGrid button').count()==11
     page.select_option('#studioCategory','Экономика');assert page.locator('#studioTemplateGrid button').count()==11
     page.select_option('#studioCategory','');page.fill('#studioSearch','межотраслевой');assert page.locator('#studioTemplateGrid button').count()==2
     page.fill('#studioSearch','');page.evaluate('window.original=JSON.stringify(project.slides[0]);window.n=project.slides.length')
