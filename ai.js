@@ -5,12 +5,28 @@ const local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(loca
 function message(s){ui('aimsg').textContent=s}
 function metricsSummary(r){const rows=r.generation_metrics;if(!Array.isArray(rows)||!rows.length)return '';return rows.map(m=>[m.stage,m.eval_count===undefined?'':m.eval_count+' токенов',m.total_duration_seconds===undefined?'':m.total_duration_seconds+' с',m.done_reason?'завершение: '+m.done_reason:'',m.error||''].filter(Boolean).join(' · ')).join('\n')+'\n'}
 function coverageSummary(r){const c=r.coverage;if(!c)return '';const n=r.numeric_coverage;const numeric=n&&n.source_values?'Исходных числовых значений на слайдах: '+n.visible_values+' из '+n.source_values+'\n'+(n.notes_only.length?'Только в заметках: '+n.notes_only.join(', ')+'\n':'')+(n.absent.length?'Не вошли: '+n.absent.join(', ')+'\n':'')+'Совпадение чисел не доказывает правильность контекста.\n':'';return numeric+'Слайды с найденной цитатой (без обложки): '+c.supported_slides+' из '+c.content_slides+'\nРазных цитат: '+c.distinct_quotes+'; использовано фрагментов: '+c.used_fragments+' из '+c.total_fragments+'\n'+(c.total_documents?'Документов с найденной цитатой: '+c.used_documents+' из '+c.total_documents+'\n':'')+(r.source_details?.unused_documents?.length?'Документы без найденной цитаты: '+r.source_details.unused_documents.join('; ')+'\n':'')+(r.source_details?.unused_ids?.length?'Фрагменты без найденной цитаты: '+r.source_details.unused_ids.join(', ')+'\n':'')+(r.plan_alignment?'Цитаты из запланированных фрагментов: '+r.plan_alignment.aligned_slides+' из '+r.plan_alignment.planned_slides+' слайдов с привязкой в плане.\n'+(r.plan_alignment.unmatched_slides.length?'Нет совпадения с планом на слайдах: '+r.plan_alignment.unmatched_slides.join(', ')+'\n':''):'')+'Это охват совпадений, не проверка смысла.\n'}
+function contentDiagnosticsSummary(r){
+ const p=r.outline_content,defects=r.content_defects,lines=[];
+ if(p){
+  lines.push('План: '+p.planned+' из '+p.requested+' слайдов.');
+  if(p.assessed_slides)lines.push('Лексическое совпадение заголовков плана с содержанием: '+p.matched_slides.length+' из '+p.assessed_slides+'.');
+  if(p.unmatched_slides?.length)lines.push('Слабое буквальное совпадение: слайды '+p.unmatched_slides.join(', ')+'. Проверьте вручную.');
+  if(p.missing_slides?.length)lines.push('Запланированные позиции отсутствуют: '+p.missing_slides.join(', ')+'.');
+  if(p.unassessed_slides?.length)lines.push('Недостаточно слов для сравнения: '+p.unassessed_slides.join(', ')+'.');
+  if(p.limitations)lines.push(p.limitations);
+ }
+ const labels={empty_body:'Пустые тезисы',repeated_heading:'Повторы заголовков',generic_heading:'Обобщённые заголовки',title_only:'Тезис повторяет заголовок',copied_notes:'Заметки повторяют тезис',invalid_structure:'Некорректная структура',markup:'Остатки разметки'};
+ if(defects)for(const [key,label] of Object.entries(labels))if(Array.isArray(defects[key])&&defects[key].length)lines.push(label+': слайды '+defects[key].join(', ')+'.');
+ return lines.length?lines.join('\n')+'\n':'';
+}
+window.contentDiagnosticsSummary=contentDiagnosticsSummary;
+
 function evidenceSummary(r){
  const terms=r.term_coverage;
  const termText=terms&&terms.visible.length+terms.notes_only.length+terms.absent.length?'Обязательные понятия: '+terms.visible.length+' из '+(terms.visible.length+terms.notes_only.length+terms.absent.length)+' на содержательных слайдах.\n'+(terms.notes_only.length?'Только в заметках: '+terms.notes_only.join(', ')+'\n':'')+(terms.absent.length?'Не найдены: '+terms.absent.join(', ')+'\n':'')+terms.limitations+'\n':'';
 
  const rows=Array.isArray(r.missing_numeric_evidence)?r.missing_numeric_evidence:[];
- return termText+(rows.length?'Исходные выдержки с числами, отсутствующими на слайдах:\n'+rows.map(v=>[v.fragment,v.document,v.location].filter(Boolean).join(' · ')+' · '+v.values.join(', ')+'\n'+v.text) .join('\n\n')+'\n':'');
+ return termText+contentDiagnosticsSummary(r)+(rows.length?'Исходные выдержки с числами, отсутствующими на слайдах:\n'+rows.map(v=>[v.fragment,v.document,v.location].filter(Boolean).join(' · ')+' · '+v.values.join(', ')+'\n'+v.text) .join('\n\n')+'\n':'');
 }
 let lastReport=null;
 const reportOpen=E('button','','Отчёт ИИ');reportOpen.id='lastAiReportOpen';reportOpen.type='button';reportOpen.disabled=true;ui('audit').after(reportOpen);
