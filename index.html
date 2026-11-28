@@ -872,8 +872,9 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const top=document.createElement('div');top.className='create-toprow';top.append(count,theme);
   const modeDetails=details('Способ создания и режим без ИИ',[mode]);
   const sourceDetails=details('Добавить текст или загрузить PDF, Word, Excel',[material]);
-  fields.replaceChildren(topic,top,ai,sourceDetails,modeDetails,more);
+  fields.replaceChildren(topic,top,ai,sourceDetails,modeDetails,more,by('genmsg'));
   footer.append(cancel,prepare,action,make);dialog.append(footer);
+  by('creationImages').addEventListener('change',()=>{if(by('creationImages').value!=='none')more.open=true});
   by('genTheme').value='auto-topic';by('genArt').value='auto';by('genRhythm').value='varied';by('genmode').value='browser';
   by('genmode').dispatchEvent(new Event('change',{bubbles:true}));
   by('genTheme').dispatchEvent(new Event('change',{bubbles:true}));
