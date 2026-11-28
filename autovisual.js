@@ -13,18 +13,26 @@ function classify(s){
  const rows=lines(s.body);if(rows.length<2||rows.length>4||rows.some(r=>r.length>95||r==='---'))return null;
  // A pipe-delimited table belongs in the chart tool, not in this transformation.
  if(rows.some(r=>r.includes('|')))return null;
- const dates=rows.map(r=>r.match(/^(\d{4})(?:\s*[-–—:]\s*|\s+)(\S.*)$/u));
- if(dates.every(Boolean)&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
- const steps=rows.map(r=>r.match(/^(?:этап\s+|шаг\s+)?(\d+)[.):–—-]\s+\S/iu));
- if(steps.every(Boolean)&&steps.every((d,i)=>Number(d[1])===i+1))return {type:'process',name:'Последовательность',rows};
+ // A leading number alone does not establish a date or causal sequence.
+ const heading=s.heading.toLocaleLowerCase('ru').replace(/ё/g,'е');
+ const timeHeading=/(?:^|[^\p{L}])(?:хронолог\p{L}*|истори\p{L}*|временн\p{L}*\s+шкал\p{L}*|событи\p{L}*|timeline|chronology|history|milestones)(?!\p{L})/u.test(heading);
+ const dates=rows.map(r=>r.match(/^(\d{4})(\s*(?:г(?:од(?:а|у|ом)?)?\.?|year)\s*)?(?:\s*[-–—:]\s*|\s+)(\S.*)$/iu));
+ const plausible=dates.every(d=>d&&Number(d[1])>=1000&&Number(d[1])<=2199);
+ const datedEvents=plausible&&dates.every(d=>/^\p{L}/u.test(d[3]))&&(timeHeading||dates.every(d=>d[2]?.trim()));
+ if(datedEvents&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
+ const processHeading=/(?:^|[^\p{L}])(?:этап\p{L}*|шаг\p{L}*|процесс\p{L}*|последовательност\p{L}*|алгоритм\p{L}*|порядок\s+действий|workflow|process|steps|procedure)(?!\p{L})/u.test(heading);
+ const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
+ if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return {type:'process',name:'Последовательность',rows};
  const items=labelledRows(rows);
  if(items)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
  return {type:'cards',name:'Карточки тезисов',rows};
 }
+window.classifyAutoVisual=s=>classify(s)?.type||null;
 function build(s,info,t,style='adaptive'){
  const classic=style==='classic';
  const a=[],put=(kind,x,y,w,h,color,text='',font=24,bold=false,group='')=>a.push({kind,x,y,w,h,color,text,font,bold,group});
- const titleColor=themeContrast(t,t.fg)>=4.5?t.fg:themeContrast(t,'#000000')>=4.5?'#000000':'#ffffff';
+ const titleColor=[t.fg,'#000000','#ffffff'].find(c=>themeContrast(t,c)>=4.5);
+ if(!titleColor)return null; // No uniform text color is legible over the complete gradient.
  let tint=mix(t.bg,t.ac,.12);if(contrast(tint,titleColor)<4.5)tint=t.bg;
  const accent=contrast(t.bg,t.ac)>=3?t.ac:titleColor;
  let valid=true;
