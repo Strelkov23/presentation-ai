@@ -65,6 +65,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         deck = prepared['deck']
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
+        result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
         result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
@@ -140,7 +141,7 @@ def main():
                     results.append(dict(r, repeat=repeat))
                     write_json(args.output/'summary.json',results)
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
-                    print(json.dumps({k:r.get(k) for k in ('case','extraction','content_check','layout_check','error')},ensure_ascii=False),flush=True)
+                    print(json.dumps({k:r.get(k) for k in ('case','extraction','generation_metrics','content_check','layout_check','error')},ensure_ascii=False),flush=True)
         finally:
             browser.close()
     if any(r['status']=='error' or r['browser_errors'] or r['blocked_browser_requests'] for r in results):
