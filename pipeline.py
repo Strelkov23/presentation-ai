@@ -273,7 +273,8 @@ def outline_review_context(outline, slides, count):
     """Provide concrete repair targets rather than a generic review command."""
     alignment=outline_content_report(outline,slides,count)
     defects=content_defects(slides)
-    indices=sorted(set(alignment['unmatched_slides']+alignment['missing_slides']) |
+    missing=set(range(len(slides)+1,count+1))
+    indices=sorted(set(alignment['unmatched_slides']) | missing |
                    {i for positions in defects.values() for i in positions})
     targets=[]
     for i in indices:
@@ -283,7 +284,8 @@ def outline_review_context(outline, slides, count):
             row['planned_heading']=outline[i-1]['heading']
             row['planned_purpose']=outline[i-1].get('purpose','')
         if i<=len(slides):row['current_heading']=slides[i-1]['heading']
-        if i in alignment['missing_slides']:row['missing']=True
+        if i in missing:row['missing']=True
+        if i>len(outline):row['unplanned']=True
         if i in alignment['unmatched_slides']:row['weak_lexical_match']=True
         targets.append(row)
     return {'targets':targets,'limitations':alignment['limitations']}
@@ -659,7 +661,8 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
     items=normalize_outline(items,fragments)
     schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 800 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Каждый содержательный слайд должен отвечать на отдельный вопрос аудитории или раскрывать отдельное утверждение. Заголовок формулирует главную мысль; тезисы объясняют её конкретными деталями, а не пересказывают заголовок. В заметках добавляй пояснение или связь со следующим слайдом, не копируй body. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
-    draft,slides,retried=draft_with_retry(ask,'Создай презентацию по плану и материалам. '+schema,{**context,'outline':items},validate,count,fragments,metrics)
+    plan_instruction=' Если план содержит меньше count позиций, дополни недостающие содержательные позиции по теме и материалам, не повторяй уже раскрытые мысли и не добавляй вымышленные факты.' if len(items)<count else ''
+    draft,slides,retried=draft_with_retry(ask,'Создай презентацию по плану и материалам. '+schema+plan_instruction,{**context,'outline':items},validate,count,fragments,metrics)
     before=audit(slides,material,count)+term_warnings(slides,terms)
     selected_stage='Повтор черновика' if retried else 'Черновик'
     completed=['План',selected_stage]
