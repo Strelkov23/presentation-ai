@@ -237,6 +237,8 @@ function visibleTextComplete(s,next){
  });
 }
 function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&visibleTextComplete(s,next)&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
+// Apply the same non-destructive checks in manual infographic preview.
+window.isSafeVisualTransformation=(source,next,i=0)=>!!safeVisual(source,next,i);
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
