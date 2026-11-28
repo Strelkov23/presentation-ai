@@ -72,7 +72,7 @@ function editorialCover(s,t,i){
  else {rect(81,0,19,100,accent);rect(85,8,11,20,tint);rect(85,31,11,2,tint);rect(85,36,11,42,tint);rect(7,61,17,1.3,accent);
  tx(s.kicker,7,6,70,10,17,true,fg,12);tx(s.heading,7,18,70,40,46,true,fg,26);tx(s.body,7,66,70,20,27,false,fg,18);tx(s.source,7,91,70,6,12,false,fg,9)}
  if(!valid)return null;
- const next={...s,layout:'free',elements:validElements(a)};
+ const next={...s,layout:'free',cover:true,elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
 }
 // Role-aware compositions use the same inset, palette and accent band as the cover.
