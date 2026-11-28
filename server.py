@@ -149,7 +149,7 @@ def generate(data):
 def revision_number_sequence(value):
     """Preserve order, signs, grouped digits and explicit percentage units."""
     pattern = re.compile(
-        r'(?<!\w)([+−-]?)[ \t\u00a0\u202f]*(\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)'
+        r'([+−-]?)[ \t\u00a0\u202f]*(\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)'
         r'([.,]\d+)?(?:[ \t\u00a0\u202f]*(%|‰|п\.\s*п\.|процентн\w*\s+пункт\w*|процент(?:а|ов|ы)?\b))?',
         re.I,
     )
