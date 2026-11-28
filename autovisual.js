@@ -10,7 +10,7 @@ function labelledRows(rows){
 }
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
- const rows=lines(s.body);if(rows.length<2||rows.length>4||rows.some(r=>r.length>95||r==='---'))return null;
+ const rows=lines(s.body);if(rows.length<2||rows.length>6||rows.some(r=>r.length>(rows.length>4?65:95)||r==='---'))return null;
  // A pipe-delimited table belongs in the chart tool, not in this transformation.
  if(rows.some(r=>r.includes('|')))return null;
  // A leading number alone does not establish a date or causal sequence.
@@ -19,12 +19,12 @@ function classify(s){
  const dates=rows.map(r=>r.match(/^(\d{4})(\s*(?:г(?:од(?:а|у|ом)?)?\.?|year)\s*)?(?:\s*[-–—:]\s*|\s+)(\S.*)$/iu));
  const plausible=dates.every(d=>d&&Number(d[1])>=1000&&Number(d[1])<=2199);
  const datedEvents=plausible&&dates.every(d=>/^\p{L}/u.test(d[3]))&&(timeHeading||dates.every(d=>d[2]?.trim()));
- if(datedEvents&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
+ if(datedEvents&&rows.length<=4&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
  const processHeading=/(?:^|[^\p{L}])(?:этап\p{L}*|шаг\p{L}*|процесс\p{L}*|последовательност\p{L}*|алгоритм\p{L}*|порядок\s+действий|workflow|process|steps|procedure)(?!\p{L})/u.test(heading);
  const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
- if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return {type:'process',name:'Последовательность',rows};
+ if(rows.length<=4&&(processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return {type:'process',name:'Последовательность',rows};
  const items=labelledRows(rows);
- if(items)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
+ if(items&&rows.length<=4)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
  return {type:'cards',name:'Карточки тезисов',rows};
 }
 window.classifyAutoVisual=s=>classify(s)?.type||null;
@@ -42,7 +42,24 @@ function build(s,info,t,style='adaptive'){
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(style==='horizontal'&&info.type==='timeline'){
+ if(info.type==='cards'&&n>=5){
+  // Equal visual weight: no ranking, causal connection or invented labels.
+  // Three columns for six short ideas; five uses a balanced 3+2 arrangement.
+  const columns=style==='rows'?2:3,levels=Math.ceil(n/columns),gapX=3,gapY=2.5,h=(52-(levels-1)*gapY)/levels;
+  for(const [i,v] of info.rows.entries()){
+   const level=Math.floor(i/columns),count=Math.min(columns,n-level*columns),w=(88-(count-1)*gapX)/count,x=6+(i%columns)*(w+gapX),y=32+level*(h+gapY),g='auto-'+i;
+   if(style==='classic'){
+    put('rect',x,y,w,.9,accent,'',24,false,g);
+    txt(v,x+1,y+3,w-2,h-4,23,false,g);
+   }else if(style==='rows'){
+    put('roundRect',x,y,w,h,tint,'',24,false,g);put('rect',x,y,1.3,h,accent,'',24,false,g);
+    txt(v,x+3,y+1,w-5,h-2,21,false,g);
+   }else{
+    put('roundRect',x,y,w,h,tint,'',24,false,g);put('rect',x+2,y+2,Math.min(w-4,7),.7,accent,'',24,false,g);
+    txt(v,x+2,y+5,w-4,h-7,23,false,g);
+   }
+  }
+ }else if(style==='horizontal'&&info.type==='timeline'){
   // A horizontal rail is chronological, not causal. Preserve the full date and event.
   const gap=3,w=(88-(n-1)*gap)/n;
   put('rect',6+w/2,36,(n-1)*(w+gap),.6,accent);
@@ -139,6 +156,6 @@ function choose(predicate){for(const input of $('autoVisualList').querySelectorA
 all.onclick=()=>choose(()=>true);none.onclick=()=>choose(()=>false);current.onclick=()=>choose(i=>i===selected);
 function close(){$('autoVisualDialog').hidden=true;snapshot='';candidates=[]}
 function toggle(){const n=$('autoVisualList').querySelectorAll('input:checked').length;$('autoVisualApply').disabled=!n;all.disabled=none.disabled=!candidates.length;current.disabled=!candidates.some(c=>c.i===selected);selectionStatus.textContent='Выбрано: '+n+' из '+candidates.length}
-function open(){snapshot=JSON.stringify(project);candidates=[];const list=$('autoVisualList');list.replaceChildren();project.slides.forEach((s,i)=>{const info=classify(s);if(!info)return;const options=visualOptions(s,themeOf(s),info);if(!options.length)return;const candidate={i,next:options[0].slide};candidates.push(candidate);const card=E('section','designPreviewCard'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;check.dataset.index=String(i);check.onchange=toggle;label.append(check,document.createTextNode(` Слайд ${i+1} · ${info.name}`));card.append(label);const preview=E('div');preview.style.containerType='inline-size';const select=E('select');select.className='autoVisualChoice';select.setAttribute('aria-label','Композиция слайда '+(i+1));options.forEach((v,j)=>select.append(new Option(v.label,String(j))));const show=()=>{candidate.next=options[Number(select.value)].slide;preview.replaceChildren(renderSlide(candidate.next,i))};select.onchange=show;if(options.length>1)card.append(select);card.append(preview);show();list.append(card)});$('autoVisualSummary').textContent=candidates.length?`Подходит ${candidates.length} из ${project.slides.length}. Выберите композицию и отметьте нужные слайды. Остальные слайды не меняются. Тезисы, числа, заметки и источники сохраняются.`:'Подходящих слайдов нет. Нужен текстовый слайд с 2–4 короткими тезисами. Таблицы, длинный текст и ручной дизайн не преобразуются.';$('autoVisualDialog').hidden=false;toggle()}
+function open(){snapshot=JSON.stringify(project);candidates=[];const list=$('autoVisualList');list.replaceChildren();project.slides.forEach((s,i)=>{const info=classify(s);if(!info)return;const options=visualOptions(s,themeOf(s),info);if(!options.length)return;const candidate={i,next:options[0].slide};candidates.push(candidate);const card=E('section','designPreviewCard'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;check.dataset.index=String(i);check.onchange=toggle;label.append(check,document.createTextNode(` Слайд ${i+1} · ${info.name}`));card.append(label);const preview=E('div');preview.style.containerType='inline-size';const select=E('select');select.className='autoVisualChoice';select.setAttribute('aria-label','Композиция слайда '+(i+1));options.forEach((v,j)=>select.append(new Option(v.label,String(j))));const show=()=>{candidate.next=options[Number(select.value)].slide;preview.replaceChildren(renderSlide(candidate.next,i))};select.onchange=show;if(options.length>1)card.append(select);card.append(preview);show();list.append(card)});$('autoVisualSummary').textContent=candidates.length?`Подходит ${candidates.length} из ${project.slides.length}. Выберите композицию и отметьте нужные слайды. Остальные слайды не меняются. Тезисы, числа, заметки и источники сохраняются.`:'Подходящих слайдов нет. Нужен текстовый слайд с 2–6 короткими тезисами. Таблицы, длинный текст и ручной дизайн не преобразуются.';$('autoVisualDialog').hidden=false;toggle()}
 $('autoVisualOpen').onclick=open;$('autoVisualClose').onclick=close;$('autoVisualApply').onclick=()=>{if(snapshot!==JSON.stringify(project)){close();notice('Проект изменился: откройте инфографику заново');return}const chosen=new Set([...$('autoVisualList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));if(!chosen.size)return;for(const c of candidates)if(chosen.has(c.i))project.slides[c.i]=c.next;close();changed();notice(`Преобразовано слайдов: ${chosen.size}. Можно отменить одним действием.`)};
 })();
