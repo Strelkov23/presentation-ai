@@ -75,7 +75,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
-        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','coverage','stage_warning')} if raw else None
+        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','missing_numeric_evidence','coverage','stage_warning')} if raw else None
         result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
