@@ -6,7 +6,10 @@ const copy=o=>JSON.parse(JSON.stringify(o));
 function accessible(bg,fg,min=4.5){if(contrast(bg,fg)>=min)return fg;for(let i=1;i<=20;i++){const c=mix(fg,contrast(bg,'#000000')>contrast(bg,'#ffffff')?'#000000':'#ffffff',i/20);if(contrast(bg,c)>=min)return c}return contrast(bg,'#000000')>contrast(bg,'#ffffff')?'#000000':'#ffffff'}
 function palette(audience,profile){const t=themes.find(t=>t.id===familyByAudience[audience])||themes[0];let bg=t.bg,fg=t.fg,ac=t.ac;if(profile==='editorial'){bg=mix('#ffffff',t.ac,.07);fg='#172033'}if(profile==='contrast'){bg='#111827';fg='#f8fafc';ac=mix(t.ac,'#ffffff',.45)}return validTheme({...t,id:'smart-'+audience+'-'+profile,name:t.name+' / '+variants[profile],bg,fg:accessible(bg,fg),ac:accessible(bg,ac),style:'classic'})}
 // Do not reinterpret narrative prose or alter specialized slides. A change must preserve every input row.
-function safeLayout(s){if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^-?\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
+function safeLayout(s){
+ if(s.layout==='comparison'&&(s.body.split(/\n\s*---\s*\n/).length!==2||!comparisonData(s.body).every(([a,b])=>a.trim()&&b.trim())))return 'body';
+ if(s.layout==='process'&&(!lines(s.body).length||lines(s.body).length>4||!lines(s.body).every(x=>x.split('|').length===2&&x.split('|').every(v=>v.trim()))))return 'body';
+ if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^-?\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
 // Cache only within a synchronous finishing pass. Images are excluded because
 // their decoding can change layout, and large keys would waste memory.
 let measurementCache=null;
@@ -165,7 +168,7 @@ function finishNewDeck(original,max,enabled){
     const i=result.length;let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||safeVisual(part,window.autoVisualCandidate(part,part.theme,true),i);const structured=!!visual;
     if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
     if(!visual&&window.editorialCandidate){
-     const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi'),count=art==='editorial'?(n===1?3:6):1;
+     const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi'),count=art==='editorial'?(n===1?5:8):1;
      const choices=Array.from({length:count},(_,v)=>v).sort((a,b)=>Number(lastEditorial===key+':'+a)-Number(lastEditorial===key+':'+b)||(editorialUsage.get(key+':'+a)||0)-(editorialUsage.get(key+':'+b)||0)||a-b);
      for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;lastEditorial=key+':'+v;editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
