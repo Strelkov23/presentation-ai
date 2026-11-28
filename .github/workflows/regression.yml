@@ -34,6 +34,7 @@ jobs:
           python tests/run_all.py --pattern test_browser_partial.py --output preflight-browser-partial
           python tests/run_all.py --pattern test_browser_content_review.py --output preflight-browser-content
           python tests/run_all.py --pattern test_browser_stream.py --output preflight-browser-stream
+          python tests/run_all.py --pattern test_cpu_stream_adapter.py --output preflight-cpu-adapter
       - name: Install test dependencies
         id: dependencies
         run: |

@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'browserai.js'
+      - 'browserai-worker.js'
+      - 'browserai-cpu.js'
       - 'ai.js'
       - 'index.html'
       - 'benchmarks/browser_real.py'
@@ -18,6 +20,12 @@ jobs:
   inference:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ['cpu', '0.5b']
+    env:
+      BROWSER_TEST_MODEL: ${{ matrix.model }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,6 +51,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-real-results
+          name: browser-real-results-${{ matrix.model }}
           path: browser-real/
           if-no-files-found: warn

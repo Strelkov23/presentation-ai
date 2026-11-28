@@ -27,7 +27,66 @@
   if(!Object.hasOwn(MODELS,size))throw Error('Неизвестная браузерная модель.');
   return MODELS[size]+(fp16?'-q4f16_1-MLC':'-q4f32_1-MLC');
  }
+ // A second inference backend uses ONNX/WebAssembly instead of WebGPU.
+ // This adapter translates the dedicated worker's messages into the same
+ // async stream consumed by the ordinary WebLLM generation pipeline.
+ function createCpuEngine(w){
+  let sequence=0;
+  return {chat:{completions:{create:async params=>{
+   const id=++sequence,queue=[];let wake=null,ended=false,error=null;
+   const notify=()=>{if(wake){const fn=wake;wake=null;fn()}};
+   const receive=e=>{
+    const d=e.data;
+    if(d?.id!==id)return;
+    if(d.kind==='cpu-delta'&&typeof d.text==='string')queue.push({choices:[{delta:{content:d.text}}]});
+    else if(d.kind==='cpu-done'){queue.push({choices:[{delta:{},finish_reason:'stop'}]});ended=true}
+    else if(d.kind==='cpu-error'){error=Error(String(d.message||'Ошибка процессорной модели.'));ended=true}
+    notify();
+   };
+   const failed=()=>{error=Error('Процессорный движок остановился.');ended=true;notify()};
+   w.addEventListener('message',receive);w.addEventListener('error',failed);
+   try{w.postMessage({kind:'cpu-generate',id,messages:params.messages,maxTokens:params.max_tokens})}
+   catch(e){w.removeEventListener('message',receive);w.removeEventListener('error',failed);throw e}
+   return (async function*(){
+    try{
+     while(true){
+      if(queue.length){yield queue.shift();continue}
+      if(error)throw error;
+      if(ended)break;
+      await new Promise(resolve=>{wake=resolve});
+     }
+    }finally{w.removeEventListener('message',receive);w.removeEventListener('error',failed)}
+   })();
+  }}}};
+ }
+ async function prepareCpu(progress=()=>{}){
+  if(engine&&loaded==='cpu')return engine;
+  if(loading)throw Error('Модель уже загружается.');
+  if(typeof Worker==='undefined'||typeof WebAssembly==='undefined')throw Error('Браузер не поддерживает запуск модели на процессоре.');
+  loading=(async()=>{
+   discardWorker();progress('Подключение облегчённой модели на процессоре…');
+   worker=new Worker(new URL('browserai-cpu.js',location.href),{type:'module'});
+   const w=worker;
+   try{
+    await bounded(new Promise((resolve,reject)=>{
+     const receive=e=>{
+      const d=e.data;
+      if(d?.kind==='cpu-ready'){w.removeEventListener('message',receive);resolve()}
+      else if(d?.kind==='cpu-init-error'){w.removeEventListener('message',receive);reject(Error(d.message))}
+      else if(d?.kind==='cpu-progress')progress(String(d.message||'Загрузка модели…'));
+     };
+     w.addEventListener('message',receive);
+     w.addEventListener('error',()=>reject(Error('Не удалось запустить процессорный движок.')),{once:true});
+     w.postMessage({kind:'cpu-init'});
+    }),720000,'Облегчённая модель не загрузилась за 12 минут.',discardWorker);
+    engine=createCpuEngine(w);streamingEngines.add(engine);loaded='cpu';
+    progress('Облегчённая модель готова.');return engine;
+   }catch(e){discardWorker();throw e}
+  })();
+  try{return await loading}finally{loading=null}
+ }
  async function prepare(size,progress=()=>{}){
+  if(size==='cpu'||(size==='1.5b'&&!navigator.gpu))return prepareCpu(progress);
   if(!Object.hasOwn(MODELS,size))throw Error('Неизвестная браузерная модель.');
   if(engine&&loaded===size)return engine;
   if(loading)throw Error('Модель уже загружается. Дождитесь окончания.');
@@ -286,9 +345,24 @@
  async function generate(request,progress=()=>{},active=()=>true){
   requiredTerms(request.required_terms);
   splitMaterial(request.material,Math.ceil((request.count-1)/2));
-  const e=await prepare(request.model,progress);
-  if(!active())throw Error('Создание отменено.');
-  return generateWithEngine(request,e,progress,active);
+  let e;
+  try{
+   e=await prepare(request.model,progress);
+   if(!active())throw Error('Создание отменено.');
+   const result=await generateWithEngine(request,e,progress,active);
+   if(loaded==='cpu')result.warning='Облегчённая модель на процессоре. Качество текста может быть ниже. '+result.warning;
+   return result;
+  }catch(error){
+   // Default mode can fall back automatically, but never discard a recovered
+   // partial deck, override an explicit larger model, or retry a cancellation.
+   if(!active()||request.model!=='1.5b'||loaded==='cpu'||error.partialDeck||error.message==='Создание отменено.'||(e&&!dead.has(e)))throw error;
+   progress('Ускорение видеокартой не сработало. Переключаемся на облегчённую модель на процессоре…');
+   const cpu=await prepareCpu(progress);
+   if(!active())throw Error('Создание отменено.');
+   const result=await generateWithEngine(request,cpu,progress,active);
+   result.warning='Использована облегчённая модель на процессоре после сбоя видеокарты. Проверьте содержание. '+result.warning;
+   return result;
+  }
  }
  async function generateWithEngine(request,e,progress=()=>{},active=()=>true){
   const complete=(prompt,maxTokens=1000)=>requestText(e,prompt,maxTokens,progress);
@@ -315,5 +389,5 @@
   if(!plan)result.warning+=' Предварительный план не получен: проверьте связность слайдов.';
   return result;
  }
- window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview,cancel,activeEngine:()=>engine,streamText};
+ window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview,cancel,activeEngine:()=>engine,streamText,createCpuEngine};
 })();

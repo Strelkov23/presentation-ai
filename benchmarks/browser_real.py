@@ -28,12 +28,14 @@ with sync_playwright() as pw:
           return a?{available:true,features:[...a.features],info:a.info?.description||''}:{available:false};
         }""")
         (OUT/'adapter.json').write_text(json.dumps(adapter,ensure_ascii=False),encoding='utf-8')
-        assert adapter['available'],'No WebGPU adapter on this runner'
+        model=os.environ.get('BROWSER_TEST_MODEL','1.5b')
+        if model!='cpu':
+            assert adapter['available'],'No WebGPU adapter on this runner'
         p.evaluate('simplifyPublicStudio()')
         p.click('#generate')
         p.fill('#topic','Госплан')
         p.select_option('#count','5')
-        p.locator('#browserModel').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change",{bubbles:true}))}',os.environ.get('BROWSER_TEST_MODEL','1.5b'))
+        p.locator('#browserModel').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change",{bubbles:true}))}',model)
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
         p.click('#makeai')
