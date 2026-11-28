@@ -7,26 +7,50 @@ from pathlib import Path
 
 def visible_text(slide, *, include_source=False):
     """Text model of the current renderer, including its lossless fallback.
-    Source labels do not establish that a required claim appears in the main content.
+    Exclude the source object rather than every object with an identical string.
     """
     source=str(slide.get('source',''))
     if slide.get('layout') == 'free':
-        return '\n'.join(str(e.get('text','')) for e in slide.get('elements', [])
-                         if isinstance(e, dict) and e.get('kind') == 'text'
-                         and not e.get('hidden') and e.get('opacity',100) > 0
-                         and (include_source or not source or str(e.get('text','')) != source))
-    # Incompatible structured layouts now display all original rows as text.
+        objects=[e for e in slide.get('elements', [])
+                 if isinstance(e, dict) and e.get('kind') == 'text'
+                 and not e.get('hidden') and e.get('opacity',100) > 0]
+        if not include_source and source:
+            matches=[i for i,e in enumerate(objects)
+                     if str(e.get('text','')) == source]
+            # Generated layouts put the source at the bottom. For old projects
+            # without geometry, exclude only the last exact matching object.
+            if matches:
+                index=max(matches,key=lambda i:(objects[i].get('y',0) or 0,i))
+                objects.pop(index)
+        return '\n'.join(str(e.get('text','')) for e in objects)
     body = str(slide.get('body',''))
     fields=[str(slide.get('kicker','')),str(slide.get('heading','')),body]
     if include_source:fields.append(source)
     return '\n'.join(fields)
 
 
+# Normalize grouping only within a plausible decimal token, not arbitrary spaces
+# or line breaks between unrelated rows. Preserve signs and decimal fractions.
+NUMBER_TOKEN=re.compile(r'(?<![\d.,])([+−-]?\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|[+−-]?\d+)([.,]\d+)?(?!\d)')
+
+
+def normalized_match_text(value):
+    value=str(value).casefold().replace('−','-')
+    value=NUMBER_TOKEN.sub(lambda m: re.sub(r'[ \u00a0\u202f]','',m[1])+(m[2] or '').replace(',','.'),value)
+    value=re.sub(r'\s+',' ',value).strip()
+    return re.sub(r'\s*([<>≤≥=])\s*',r'\1',value)
+
+
 def contains(text, fragment):
-    # A required integer must not match part of a larger number.
-    fragment = fragment.casefold()
-    if fragment.isdecimal():
-        return bool(re.search(r'(?<![\d.,])'+re.escape(fragment)+r'(?!\d|[.,]\d)',text))
+    text=normalized_match_text(text)
+    fragment=normalized_match_text(fragment)
+    if not fragment:return False
+    # Numeric fragments and expressions starting with numbers must not match
+    # substrings of larger or signed values (e.g. 2 млн in 12 млн).
+    if re.match(r'^[+-]?\d',fragment):
+        prefix=r'(?<![\d.,-])' if not fragment.startswith(('-','+')) else r'(?<![\d.,])'
+        end=r'(?!\d|[.,]\d)' if fragment[-1].isdigit() else ''
+        return bool(re.search(prefix+re.escape(fragment)+end,text))
     return fragment in text
 
 
