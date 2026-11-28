@@ -315,7 +315,10 @@ function freeFieldObject(s,key){
  const {o,i}=matches[0];
  if(o.hidden||o.locked||(o.opacity??100)<=0||o.group&&items.some(v=>v.group===o.group&&(v.hidden||v.locked)))return -1;
  // A heading or caption may also occur as one of the structured body rows.
- if(key!=='body'&&String(s.body||'').split('\n').some(row=>row.trim()===value))return -1;
+ if(key!=='body'&&String(s.body||'').split('\n').some(row=>{
+  const label=row.match(/^\s*([^:：]{1,45})[:：]\s*(\S.*)$/u);
+  return row.trim()===value||label&&(label[1].trim()+':'===value||label[2]===value);
+ }))return -1;
  return i;
 }
 function freeFieldEdit(s,key,value){
@@ -353,7 +356,7 @@ for(const k of ['kicker','heading','body','source','notes']){
   if(!next){input.value=s[k];notice('Поле не изменено: отредактируйте соответствующие объекты на холсте.');return}
   Object.assign(s,next);changed();
  });
-}$('layout').onchange=()=>{slide().layout=$('layout').value;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
+}$('layout').onchange=()=>{slide().layout=$('layout').value;if(slide().layout!=='free')delete slide().cover;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
 $('size').onchange=()=>{slide().size=validSize($('size').value);changed()};$('imageSide').onchange=()=>{slide().imageSide=$('imageSide').value;changed()};
 function changed(){refresh();persist()}
 $('add').onclick=()=>{if(project.slides.length>=100)return;project.slides.splice(++selected,0,blank());changed()};$('copy').onclick=()=>{if(project.slides.length>=100)return;const s=JSON.parse(JSON.stringify(slide()));project.slides.splice(++selected,0,s);changed()};$('remove').onclick=()=>{if(project.slides.length>1&&confirm('Удалить текущий слайд?')){project.slides.splice(selected,1);selected=Math.min(selected,project.slides.length-1);changed()}};function move(dir){const n=selected+dir;if(n<0||n>=project.slides.length)return;[project.slides[n],project.slides[selected]]=[project.slides[selected],project.slides[n]];selected=n;changed()}$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);$('new').onclick=()=>{if(confirm('Создать новый проект? Текущий будет заменён.')){project={version:4,theme:{...project.theme},slides:[{...blank(),layout:'title',heading:'Новая презентация'}]};selected=0;changed()}};
