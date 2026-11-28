@@ -31,7 +31,11 @@ function syncEffects(o){$('elementOpacity').value=effectOpacity(o);$('elementOpa
 for(const [key,id] of Object.entries({opacity:'elementOpacity',italic:'elementItalic',underline:'elementUnderline',align:'elementAlign',fontFace:'elementFontFace',lineSpacing:'elementLineSpacing',letterSpacing:'elementLetterSpacing',verticalAlign:'elementVerticalAlign',shadow:'elementShadow'}))$(id).onchange=()=>{const a=freeItems(),o=a[elementIndex];if(!o)return;const field=$(id);a[elementIndex]=validElements([{...o,[key]:field.type==='checkbox'?field.checked:field.value}])[0];changed()};
 $('elementOpacity').oninput=()=>{$('elementOpacityValue').textContent=$('elementOpacity').value+'%'};
 $('resetEffects').onclick=()=>{const a=freeItems(),o=a[elementIndex];if(!o)return;a[elementIndex]=validElements([{...o,opacity:100,italic:false,underline:false,align:'left',fontFace:'',lineSpacing:115,letterSpacing:0,verticalAlign:'mid',shadow:'none'}])[0];changed()};
-function recommend(s){const l=lines(s.body),p=pairs(s.body);if(s.layout==='free')return 'free';if(s.image)return 'image';if(l.length>=2&&l.length<=7&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2)return 'comparison';if(p.length>=2&&p.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90))return 'process';return s.layout==='title'||s.layout==='quote'?s.layout:'body'}
+function recommend(s){
+ if(s.layout==='free'||s.layout==='title'||s.layout==='quote')return s.layout;
+ if(s.image)return 'image';
+ return recommendedStructuredLayout(s,{requireSource:false})||'body';
+}
 $('autoLayout').onclick=()=>{const s=slide(),next=recommend(s);if(next===s.layout){notice('Текущий макет уже подходит по структуре данных');return}if(!confirm('Применить макет: '+[...$('layout').options].find(o=>o.value===next).text+'? Текст не будет изменён.'))return;s.layout=next;delete s.cover;changed()};
 // Estimate text contrast only on known solid backgrounds; photos and partial overlaps are uncertain.
 function freeTextBackground(s,o,t){let bg=t.bg;for(const other of s.elements||[]){if(other===o)break;if(other.hidden||other.kind==='text'||effectOpacity(other)===0)continue;const overlap=other.x<o.x+o.w&&o.x<other.x+other.w&&other.y<o.y+o.h&&o.y<other.y+other.h;if(!overlap)continue;const covers=['rect','roundRect'].includes(other.kind)&&other.x<=o.x&&other.y<=o.y&&other.x+other.w>=o.x+o.w&&other.y+other.h>=o.y+o.h;if(covers){const opacity=effectOpacity(other);bg=opacity===100?other.color:bg?blendedColor(other.color,bg,opacity):null}else bg=null}return bg}
