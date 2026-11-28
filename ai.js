@@ -107,8 +107,26 @@ const profiles={
 };
 function selectedProfiles(genre){return profiles[genre]||profiles.auto}
 window.generationProfiles=selectedProfiles;
+// Lexical overlap, not a semantic or factual quality score.
+function variantSimilarity(a,b){
+ const normalize=value=>String(value||'').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[];
+ const fingerprint=deck=>{
+  const slides=deck.slides||[], chunks=slides.slice(slides.length>1?1:0).flatMap(s=>[s.heading,s.body]);
+  const words=new Set(),phrases=new Set();
+  for(const chunk of chunks){
+   const tokens=normalize(chunk);
+   for(const token of tokens)words.add(token);
+   for(let i=0;i+2<tokens.length;i++)phrases.add(tokens.slice(i,i+3).join(' '));
+  }
+  return {words,phrases};
+ };
+ const left=fingerprint(a),right=fingerprint(b);
+ const jaccard=(x,y)=>{const union=new Set([...x,...y]);return union.size?[...x].filter(v=>y.has(v)).length/union.size:0};
+ return left.phrases.size&&right.phrases.size?.65*jaccard(left.phrases,right.phrases)+.35*jaccard(left.words,right.words):jaccard(left.words,right.words);
+}
+window.variantSimilarity=variantSimilarity;
 async function compareContent(params,theme,autoFinish){
- const id=++runId,frozen=snapshot(),list=ui('variantList'),seen=new Set(),actions=[];let completed=0,failed=0;
+ const id=++runId,frozen=snapshot(),list=ui('variantList'),seen=new Set(),previous=[],actions=[];let completed=0,failed=0;
  const current=()=>id===runId&&!ui('gen').hidden&&snapshot()===frozen;
  stop=false;list.replaceChildren();ui('variantStop').disabled=false;
  try{for(const [perspective,label] of selectedProfiles(params.genre)){
@@ -120,13 +138,17 @@ async function compareContent(params,theme,autoFinish){
    const next=validate({theme,slides:d.slides}),prepared=window.finishNewDeck(next,params.count,autoFinish,{rhythm:ui('genRhythm').value}),r=d.report;
    const summary=r?`Этапы: ${r.stages.join(' → ')}\nЦитат с точным совпадением: ${r.matched_quotes}\n${coverageSummary(r)}${evidenceSummary(r)}${metricsSummary(r)}Замечаний: ${r.warnings.length}\n${r.stage_warning||''}\n${r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')}\n${r.limitations}`:'Отчёт модели отсутствует. Проверьте содержание.';
    const key=JSON.stringify(next.slides.map(s=>[s.heading,s.body].map(v=>v.toLocaleLowerCase().replace(/\s+/g,' ').trim()))),duplicate=seen.has(key);seen.add(key);
+   const nearest=previous.map(v=>({label:v.label,score:variantSimilarity(next,v.deck)})).sort((a,b)=>b.score-a.score)[0];previous.push({label,deck:next});
+   const overlap=nearest?'Сходство текста с «'+nearest.label+'»: '+Math.round(nearest.score*100)+'%. '+(nearest.score>=.65?'Высокое совпадение формулировок; варианты могут дублировать друг друга.':'Сравните аргументацию и структуру вручную.'):'Первый вариант для сравнения.';
+   const quality=r?.coverage?'Цитаты найдены на '+r.coverage.supported_slides+' из '+r.coverage.content_slides+' содержательных слайдов. ':'';
+   const warnings=Array.isArray(r?.warnings)?'Замечаний проверки: '+r.warnings.length+'. ':'';
    const card=E('section','auditrow'),preview=E('div');preview.style.cssText='container-type:inline-size;max-width:560px;margin:12px auto';
    const select=E('select');select.setAttribute('aria-label','Слайд: '+label);prepared.deck.slides.forEach((s,i)=>select.append(new Option(`${i+1}. ${s.heading}`,String(i))));
    const details=E('details'),content=E('div');details.append(E('summary','','Текст, источники и отчёт'),content);content.style.whiteSpace='pre-wrap';
    function show(){const i=Number(select.value),s=prepared.deck.slides[i];preview.replaceChildren(renderSlide({...s,theme:s.theme||prepared.deck.theme},i));content.textContent=[s.heading,s.body,s.source,s.notes,'Отчёт по черновику:',summary,prepared.report].filter(Boolean).join('\n\n')}
    select.onchange=show;show();const button=E('button','primary','Выбрать этот вариант');button.disabled=true;actions.push(button);
    button.onclick=async()=>{if(window.creationImagesBusy)return;if(!current()){message('Настройки или проект изменились. Создайте варианты заново.');return}if(ui('creationImages').value==='none'&&!ui('genProof').checked){if(!confirm('Заменить текущий проект вариантом «'+label+'»?'))return;project=validate(prepared.deck);selected=0;ui('gen').hidden=true;changed();notice('Выбран вариант: '+label+'. Проверьте факты и источники.');}else if(!await commitPrepared(prepared,'Выбран вариант: '+label+'. Проверьте факты и источники.'))return;rememberReport(r,params.topic,summary);runId++;list.replaceChildren()};
-   card.append(E('h3','',label),E('p','muted',`Слайдов: ${prepared.deck.slides.length}. ${duplicate?'Содержание совпадает с предыдущим вариантом.':'Проверьте, отличается ли аргументация.'}`),select,preview,details,button);list.append(card);completed++;
+   card.append(E('h3','',label),E('p','muted',`Слайдов: ${prepared.deck.slides.length}. ${duplicate?'Содержание совпадает с предыдущим вариантом.':'Проверьте, отличается ли аргументация.'}`),E('p','muted',overlap+' Оценка по словам и фразам, не по смыслу.'),E('p','muted',quality+warnings+(r?'Проверка не подтверждает истинность фактов.':'Отчёт ИИ отсутствует.')),select,preview,details,button);list.append(card);completed++;
   }catch(e){if(!current())break;failed++;list.append(E('p','warn',label+': '+e.message));}
  }
  if(current()){for(const button of actions)button.disabled=false;message(`Готово вариантов: ${completed}; ошибок: ${failed}. ${stop?'Очередь остановлена. ':''}Выберите вариант; исходный проект пока не изменён.`)}else if(id===runId){list.replaceChildren();message('Настройки изменились. Результаты не применены.')}
