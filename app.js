@@ -316,6 +316,32 @@ for(const f of families){const o=E('option','',f.name);o.value=f.id;$('family').
 $('themeSearch').oninput=themePanel;$('family').onchange=themePanel;$('scope').onchange=()=>{scope=$('scope').value;themePanel()};$('clearTheme').onclick=()=>{slide().theme=null;changed()};
 // Plan a photo insertion without hiding a free-form composition or changing
 // its original textual fields. The caller commits only to the same slide.
+// Prefer a readable, empty rectangle. Ignore only full-slide background shapes.
+// Existing content is never moved, resized or deleted to make room.
+function photoPlacement(s,img){
+ const ratio=img.width/img.height*9/16,defaultW=Math.max(5,Math.min(60,55*ratio)),defaultH=Math.max(5,Math.min(55,60/ratio));
+ const items=(s.elements||[]).filter(o=>!o.hidden&&(o.opacity??100)>0&&[o.x,o.y,o.w,o.h].every(Number.isFinite)&&o.w>0&&o.h>0&&
+  !(['rect','roundRect'].includes(o.kind)&&o.x<=2&&o.y<=2&&o.x+o.w>=98&&o.y+o.h>=98));
+ const overlap=(r,o)=>Math.max(0,Math.min(r.x+r.w,o.x+o.w)-Math.max(r.x,o.x))*Math.max(0,Math.min(r.y+r.h,o.y+o.h)-Math.max(r.y,o.y));
+ const center=(w,h)=>({x:(100-w)/2,y:(100-h)/2,w,h});
+ if(!items.length)return {...center(defaultW,defaultH),overlap:false};
+ for(const scale of [1,.85,.7,.55,.4]){
+  const w=Math.max(5,defaultW*scale),h=Math.max(5,defaultH*scale);
+  if(w*h<100&&scale!==1)continue;
+  const xs=[(100-w)/2,3,97-w,...items.flatMap(o=>[o.x-w-2,o.x+o.w+2])],ys=[(100-h)/2,3,97-h,...items.flatMap(o=>[o.y-h-2,o.y+o.h+2])];
+  let best=null,score=Infinity;
+  for(const x of xs)for(const y of ys){
+   if(x<0||y<0||x+w>100||y+h>100)continue;
+   const r={x,y,w,h};
+   if(items.some(o=>overlap(r,o)>.01))continue;
+   const distance=(x+w/2-50)**2+(y+h/2-50)**2;
+   if(distance<score){best=r;score=distance}
+  }
+  if(best)return {...best,overlap:false};
+ }
+ // A densely populated slide requires explicit confirmation, not hidden overlap.
+ return {...center(defaultW,defaultH),overlap:true};
+}
 function photoInsertion(s,img,name){
  if(!validImage(img.data)||!Number.isFinite(img.width)||!Number.isFinite(img.height)||img.width<=0||img.height<=0)throw Error('Некорректное изображение');
  if(s.layout!=='free'){
@@ -323,11 +349,11 @@ function photoInsertion(s,img,name){
   return {next,index:null};
  }
  if((s.elements||[]).length>=40)throw Error('Максимум 40 элементов на слайде');
- const ratio=img.width/img.height*9/16,w=Math.max(5,Math.min(60,55*ratio)),h=Math.max(5,Math.min(55,60/ratio));
- const photo=validElements([{kind:'photo',image:img.data,alt:name,x:(100-w)/2,y:(100-h)/2,w,h}])[0];
+ const {overlap,...geometry}=photoPlacement(s,img);
+ const photo=validElements([{kind:'photo',image:img.data,alt:name,...geometry}])[0];
  if(!photo)throw Error('Не удалось подготовить фотографию');
  const elements=[...(s.elements||[]),photo];
- return {next:{...s,elements},index:elements.length-1};
+ return {next:{...s,elements},index:elements.length-1,overlap};
 }
 let imageUploadSerial=0;
 $('imageFile').onchange=async()=>{
@@ -340,6 +366,7 @@ $('imageFile').onchange=async()=>{
   if(serial!==imageUploadSerial)return;
   if(slide()!==target||!project.slides.includes(target)||JSON.stringify(target)!==before)throw Error('Слайд изменился во время загрузки. Повторите операцию.');
   const result=photoInsertion(target,img,file.name);
+  if(result.overlap&&!confirm('На слайде нет достаточно свободного места. Добавить фотографию поверх существующих объектов?'))return;
   Object.assign(target,result.next);
   if(!Object.hasOwn(result.next,'cover'))delete target.cover;
   if(result.index!==null){elementSlide=target;elementIndex=result.index}
