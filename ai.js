@@ -161,7 +161,7 @@ let modelLookup=0;
 ui('genmode').onchange=mode;
 function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','browserModel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
-for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
+for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren();if(id==='cancelgen'&&busy&&ui('genmode').value==='browser')window.PresentationBrowserAI?.cancel?.()});
 const profiles={
  auto:[['research','Научный доклад'],['decision','Аналитическая записка'],['learning','Учебное объяснение']],
  overview:[['thematic','Тематический обзор'],['audience','Вопросы аудитории'],['concept','Центральная идея']],

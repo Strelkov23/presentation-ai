@@ -16,7 +16,7 @@ with sync_playwright() as pw:
     assert p.locator('#makeai').is_visible() and not p.locator('#make').is_visible()
     assert p.locator('#topic').is_visible() and p.locator('#count').is_visible()
     for control in ['#material','#genTask','#genTheme','#genmode','#browserModel','#loadmodels','#autoFinish','#genProof','#genIcons']:
-        assert not p.locator(control).is_visible(), control
+        assert not p.locator(control).is_visible(), (control,p.locator(control).evaluate('(el)=>({html:el.outerHTML,parents:[el.closest("details")?.outerHTML.slice(0,250),el.closest("#createAdvanced")?.open],style:getComputedStyle(el).visibility})'))
     assert p.is_checked('#autoFinish') and p.is_checked('#genIcons')
     assert not p.is_checked('#genProof')
     p.select_option('#quickStyle','science')

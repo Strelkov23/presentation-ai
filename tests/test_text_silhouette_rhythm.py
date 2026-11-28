@@ -16,7 +16,7 @@ const window={},$=()=>({checked:true}),lines=s=>s.split('\n').filter(Boolean);
 const validate=x=>JSON.parse(JSON.stringify(x)),validTheme=t=>t;
 const repairProtected=s=>s.layout==='free'||!!s.protected;
 const checkedLayout=s=>s,repairOne=()=>null,repairIssues=s=>s.invalid?['bad']:[],
- editorialCover=()=>null,editorialRole=()=>null,structuredEditorial=()=>null;
+ editorialCover=()=>null,editorialRole=()=>null,structuredEditorial=()=>null,systemComposition=()=>null;
 const safeVisual=(s,n)=>n&&['heading','body','notes','source'].every(k=>s[k]===n[k])?n:null;
 const candidate=(s,x,kind)=>({...s,layout:'free',elements:[
  {kind:'text',text:s.heading,x:5,y:5,w:90,h:10},

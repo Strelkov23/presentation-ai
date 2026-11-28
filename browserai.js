@@ -2,7 +2,27 @@
 (()=>{
  const RUNTIME='https://esm.run/@mlc-ai/web-llm@0.2.86';
  const MODELS={'1.5b':'Qwen2.5-1.5B-Instruct','3b':'Qwen2.5-3B-Instruct','7b':'Qwen2.5-7B-Instruct'};
- let engine=null,loaded='',loading=null;
+ let engine=null,loaded='',loading=null,worker=null,abortCurrent=null;
+ const dead=new WeakSet();
+ function bounded(promise,ms,label,onAbort=()=>{}){
+  return new Promise((resolve,reject)=>{
+   let done=false;
+   const finish=(fn,value)=>{if(done)return;done=true;clearTimeout(timer);if(abortCurrent===abort)abortCurrent=null;fn(value)};
+   const abort=message=>{if(done)return;try{onAbort()}finally{finish(reject,Error(message||'Операция отменена.'))}};
+   const timer=setTimeout(()=>abort(label),ms);
+   abortCurrent=abort;
+   Promise.resolve(promise).then(v=>finish(resolve,v),e=>finish(reject,e));
+  });
+ }
+ function discardWorker(){
+  if(engine)dead.add(engine);
+  worker?.terminate();worker=null;engine=null;loaded='';
+ }
+ function cancel(){abortCurrent?.('Создание отменено.');discardWorker()}
+ async function loadRuntime(){
+  try{return await bounded(import(RUNTIME),45000,'Движок не загрузился за 45 секунд.')}
+  catch(e){if(e.message==='Создание отменено.')throw e;return bounded(import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.86/+esm'),45000,'Не удалось загрузить движок. Проверьте интернет.')}
+ }
  function modelId(size,fp16){
   if(!Object.hasOwn(MODELS,size))throw Error('Неизвестная браузерная модель.');
   return MODELS[size]+(fp16?'-q4f16_1-MLC':'-q4f32_1-MLC');
@@ -13,21 +33,27 @@
   if(loading)throw Error('Модель уже загружается. Дождитесь окончания.');
   if(!globalThis.isSecureContext||!navigator.gpu)throw Error('Для ИИ в браузере нужен WebGPU. Откройте сайт в актуальном Chrome или Edge с аппаратным ускорением.');
   loading=(async()=>{
-   const adapter=await navigator.gpu.requestAdapter();
+   const adapter=await bounded(navigator.gpu.requestAdapter(),30000,'Видеокарта не ответила. Проверьте аппаратное ускорение.');
    if(!adapter)throw Error('WebGPU не обнаружил совместимую видеокарту.');
    const id=modelId(size,adapter.features.has('shader-f16'));
-   if(engine){await engine.unload();engine=null;loaded=''}
+   if(engine||worker)discardWorker();
    progress('Подключение браузерного движка…');
    let runtime;
-   try{runtime=await import(RUNTIME)}catch{try{runtime=await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.86/+esm')}catch{throw Error('Не удалось загрузить движок WebLLM. Проверьте подключение к интернету и повторите.')}}
+   runtime=await loadRuntime();
    if(!runtime.prebuiltAppConfig.model_list.some(m=>m.model_id===id))throw Error('Выбранная модель недоступна в каталоге браузерного движка.');
    try{
-    engine=await runtime.CreateMLCEngine(id,{initProgressCallback:p=>{
+    if(typeof Worker==='undefined'||typeof runtime.CreateWebWorkerMLCEngine!=='function')throw Error('Браузер не поддерживает фоновую работу модели.');
+    worker=new Worker(new URL('browserai-worker.js',location.href),{type:'module'});
+    await bounded(new Promise((resolve,reject)=>{
+     worker.addEventListener('message',e=>{if(e.data?.kind==='presentation-worker-ready')resolve();if(e.data?.kind==='presentation-worker-error')reject(Error(e.data.message))});
+     worker.addEventListener('error',()=>reject(Error('Не удалось запустить фоновый движок.')),{once:true});
+    }),90000,'Фоновый движок не загрузился.',discardWorker);
+    engine=await bounded(runtime.CreateWebWorkerMLCEngine(worker,id,{initProgressCallback:p=>{
       const v=Number(p.progress);
       progress('Загрузка и подготовка модели'+(Number.isFinite(v)?': '+Math.max(0,Math.min(100,Math.round(v*100)))+'%':'')+'…');
-    }});
+    }}),720000,'Подготовка модели превысила 12 минут. Проверьте интернет или выберите меньшую модель.',discardWorker);
     loaded=size;progress('Модель готова.');return engine;
-   }catch(e){engine=null;loaded='';throw Error('Не удалось подготовить модель. Проверьте интернет, свободную память видеокарты или выберите меньшую модель. '+String(e.message||e).slice(0,150))}
+   }catch(e){discardWorker();throw Error('Не удалось подготовить модель. Проверьте интернет, свободную память видеокарты или выберите меньшую модель. '+String(e.message||e).slice(0,150))}
   })();
   try{return await loading}finally{loading=null}
  }
@@ -69,7 +95,9 @@
  async function requestText(engine,prompt,maxTokens=1000){
   // WebLLM 0.2.86 can fail while initializing json_object grammar. Plain text
   // generation bypasses that code path; parseBatch/parseOutline validate the result.
-  const r=await engine.chat.completions.create({messages:[{role:'system',content:'Ты редактор презентаций. Строго соблюдай формат ответа, указанный в задании. Не выдумывай факты.'},{role:'user',content:prompt}],temperature:0.15,max_tokens:maxTokens,stream:false});
+  if(dead.has(engine))throw Error('Модель остановлена после тайм-аута. Запустите создание заново.');
+  const pending=engine.chat.completions.create({messages:[{role:'system',content:'Ты редактор презентаций. Строго соблюдай формат ответа, указанный в задании. Не выдумывай факты.'},{role:'user',content:prompt}],temperature:0.15,max_tokens:maxTokens,stream:false});
+  const r=await bounded(pending,240000,'Нейросеть не ответила за 4 минуты. Попробуйте меньшую модель или меньше слайдов.',()=>{if(engine===window.PresentationBrowserAI?.activeEngine?.())discardWorker()});
   const choice=r.choices?.[0];
   if(choice?.finish_reason==='length')throw Error('Модель достигла предела ответа.');
   if(typeof choice?.message?.content!=='string'||!choice.message.content.trim())throw Error('Модель вернула пустой ответ.');
@@ -246,5 +274,5 @@
   if(!plan)result.warning+=' Предварительный план не получен: проверьте связность слайдов.';
   return result;
  }
- window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview};
+ window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview,cancel,activeEngine:()=>engine};
 })();

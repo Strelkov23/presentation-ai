@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from pptx import Presentation
@@ -35,9 +36,18 @@ with sync_playwright() as pw:
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
         p.click('#makeai')
-        p.wait_for_function("""()=>document.getElementById('gen').hidden||
-          document.getElementById('aimsg').textContent.startsWith('Не удалось создать презентацию:')""",
-          timeout=1800000)
+        deadline=time.monotonic()+1800
+        previous=None
+        while time.monotonic()<deadline:
+            state=p.evaluate("""()=>({closed:document.getElementById('gen').hidden,status:document.getElementById('aimsg').textContent})""")
+            if state['status']!=previous:
+                print('Browser status:',state['status'],flush=True)
+                previous=state['status']
+            if state['closed'] or state['status'].startswith('Не удалось создать презентацию:'):
+                break
+            p.wait_for_timeout(5000)
+        else:
+            raise TimeoutError('Browser inference timeout; last status: '+str(previous))
         if not p.locator('#gen').is_hidden():
             raise RuntimeError(p.locator('#aimsg').inner_text())
         deck=p.evaluate('project')
@@ -47,7 +57,7 @@ with sync_playwright() as pw:
         assert len({s['heading'].casefold() for s in deck['slides']})==5
         (OUT/'deck.json').write_text(json.dumps(deck,ensure_ascii=False,indent=2),encoding='utf-8')
         for i in range(5):
-            p.evaluate('i=>{selected=i;render()}',i)
+            p.evaluate('i=>{selected=i;refresh()}',i)
             p.locator('#stage').screenshot(path=str(OUT/f'slide-{i+1}.png'))
         encoded=p.evaluate("async()=>await makePptx().write({outputType:'base64'})")
         file=OUT/'generated.pptx'

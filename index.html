@@ -903,6 +903,10 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const leftovers=[...fields.children].filter(n=>![topic,material,count,ai,themePreview].includes(n));
   const visualOptions=details('Точное оформление, иллюстрации и проверка',[theme,...leftovers]);
   const more=details('Дополнительные настройки',[mode,ai,visualOptions],'createAdvanced');
+  // Explicitly hide individual expert controls while the outer section is closed.
+  const expertControls=[...more.querySelectorAll('input,select,textarea,button')];
+  const syncExpert=()=>{for(const el of expertControls){if(!more.open)el.style.setProperty('visibility','hidden','important');else el.style.removeProperty('visibility')}};
+  more.addEventListener('toggle',syncExpert);syncExpert();
 
   // Import selected files automatically; explicit replace/append commands remain available.
   const input=by('docfiles'),sourceTools=by('docreplace').parentElement,knowledge=by('knowledgePanel');
