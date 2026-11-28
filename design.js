@@ -242,6 +242,78 @@ function visibleTextComplete(s,next){
 function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&visibleTextComplete(s,next)&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
 // Apply the same non-destructive checks in manual infographic preview.
 window.isSafeVisualTransformation=(source,next,i=0)=>!!safeVisual(source,next,i);
+
+function compositionBase(s,i=0){
+ if(s.image||!s.heading.trim())return null;
+ if(s.layout!=='free')return ['title','body','quote'].includes(s.layout)&&!s.elements?.length?{...s,elements:[]}:null;
+ const elements=s.elements||[];
+ // Refuse to discard protected objects, photos, or object-level animation.
+ if(!elements.length||elements.some(o=>o.kind==='photo'||o.hidden||o.locked||(o.opacity??100)===0||o.appearStep>0))return null;
+ const norm=v=>String(v||'').trim().replace(/\s+/gu,' ');
+ const sorted=a=>a.map(norm).filter(Boolean).sort();
+ const actual=sorted(elements.filter(o=>o.kind==='text').map(o=>o.text));
+ const fixed=[s.heading,s.kicker,s.source],rows=s.body.split('\n').map(v=>v.trim()).filter(Boolean);
+ const split=rows.flatMap(row=>{const m=row.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u);return m?[m[1]+':',m[2]]:[row]});
+ const expected=[[...fixed,s.body],[...fixed,...rows],[...fixed,...split]].map(sorted);
+ if(!expected.some(v=>JSON.stringify(v)===JSON.stringify(actual)))return null;
+ return {...s,layout:i===0?'title':'body',elements:[]};
+}
+window.compositionBase=compositionBase;
+function compositionOptions(source,i,baseTheme){
+ const base=compositionBase(source,i);if(!base)return [];
+ const previous=measurementCache;measurementCache=new Map();
+ try{
+  const result=[],seen=new Set(),styles=[['editorial','Редакционный'],['minimal','Минималистичный'],['bold','Контрастный']];
+  const add=(label,next)=>{
+   if(!next||!safeVisual(source,next,i)||!visibleTextComplete(base,next)||repairIssues(next,i).some(w=>/контраст|обрез|наложен|не помеща|скрыт/iu.test(w)))return;
+   const key=JSON.stringify(next.elements);
+   if(seen.has(key)||JSON.stringify(source.elements)===key)return;
+   seen.add(key);result.push({label,slide:next});
+  };
+  for(const [art,label] of styles){
+   const t=validTheme({...baseTheme,art}),candidate={...base,theme:t};
+   if(base.layout==='title')add(label+' · обложка',editorialCover(candidate,t,i));
+   else if(base.layout==='quote')add(label+' · цитата',editorialRole(candidate,t,i,false));
+   else{
+    const variants=editorialVariantOrder(candidate,art);
+    let count=0;
+    for(const v of variants){const before=result.length;add(label+' · композиция '+(count+1),window.editorialCandidate?.(candidate,t,v));if(result.length>before&&++count>=2)break}
+   }
+  }
+  if(base.layout==='body')for(const v of window.autoVisualOptions?.({...base,theme:baseTheme},baseTheme)||[])add('Инфографика · '+v.label,v.slide);
+  return result.slice(0,9);
+ }finally{measurementCache=previous}
+}
+window.slideCompositionOptions=compositionOptions;
+const compositionOpen=E('button','','Изменить композицию слайда');compositionOpen.id='compositionOpen';compositionOpen.type='button';
+$('body').parentElement.after(compositionOpen);
+const compositionDialog=E('dialog');compositionDialog.id='compositionDialog';compositionDialog.setAttribute('aria-labelledby','compositionTitle');compositionDialog.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
+compositionDialog.innerHTML='<h2 id="compositionTitle">Композиция текущего слайда</h2><p class="muted">Сравните разные макеты на одном содержании. Применяется только выбранный вариант. Ручные фигуры и их оформление могут быть заменены; текст, источники и заметки сохраняются. Слайды с фотографиями, защищёнными объектами и анимацией объектов не перестраиваются.</p><div id="compositionOriginal" style="max-width:520px;container-type:inline-size"></div><p id="compositionStatus" role="status"></p><div id="compositionChoices" class="designPreviews"></div><div class="actions"><button type="button" id="compositionCancel">Закрыть</button><button type="button" id="compositionApply" class="primary" disabled>Применить выбранный макет</button></div>';
+document.body.append(compositionDialog);
+let compositionState=null;
+compositionOpen.onclick=()=>{
+ const source=slide(),index=selected,options=compositionOptions(source,index,themeOf(source));
+ compositionState={snapshot:JSON.stringify(project),index,options,choice:-1,free:source.layout==='free'};
+ $('compositionOriginal').replaceChildren(E('strong','','Исходный слайд'),renderSlide(source,-1));
+ const root=$('compositionChoices');root.replaceChildren();$('compositionApply').disabled=true;
+ $('compositionStatus').textContent=options.length?'Доступно вариантов: '+options.length+'. Выберите один.':'Не найдено безопасных вариантов. Возможные причины: ручные объекты, несовпадение видимого текста с исходными полями, длинный текст или ограничения макета.';
+ for(const [j,o] of options.entries()){
+  const b=E('button','designPreviewCard');b.type='button';b.dataset.compositionIndex=String(j);b.setAttribute('aria-pressed','false');
+  b.append(E('strong','',o.label),renderSlide(o.slide,-1));b.onclick=()=>{
+   compositionState.choice=j;for(const btn of root.querySelectorAll('button[data-composition-index]')){const active=btn===b;btn.setAttribute('aria-pressed',String(active));btn.style.outline=active?'2px solid #7651cf':''}
+   $('compositionApply').disabled=false;
+  };root.append(b);
+ }
+ compositionDialog.showModal();
+};
+$('compositionCancel').onclick=()=>compositionDialog.close();
+$('compositionApply').onclick=()=>{
+ const st=compositionState;if(!st||st.choice<0||selected!==st.index||JSON.stringify(project)!==st.snapshot){notice('Проект изменился. Откройте подбор заново.');compositionDialog.close();return}
+ if(st.free&&!confirm('Заменить фигуры и оформление текущего свободного слайда? Текст сохраняется.'))return;
+ project.slides[st.index]=st.options[st.choice].slide;compositionDialog.close();changed();notice('Композиция изменена. Отмена — одним действием.');
+};
+compositionDialog.addEventListener('close',()=>{compositionState=null;$('compositionChoices').replaceChildren();$('compositionOriginal').replaceChildren()});
+
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
  if(/(?:^|\n)\s*#{1,6}\s|\*\*[^*]+\*\*/u.test(visibleText))out.push('Возможны остатки разметки Markdown');
