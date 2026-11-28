@@ -1,6 +1,13 @@
 'use strict';
 (()=>{
 // Only reformat existing claims; never infer causal links or manufacture data.
+function labelledRows(rows){
+ const items=rows.map(v=>v.match(/^([\p{L}][\p{L}\p{N} ()/–—-]{0,32}):\s+(\S.*)$/u));
+ if(items.some(v=>!v))return null;
+ const keys=items.map(v=>v[1].trim().toLocaleLowerCase('ru').replace(/ё/g,'е'));
+ if(new Set(keys).size!==keys.length)return null;
+ return items.map(v=>({label:v[1]+':',value:v[2]}));
+}
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
  const rows=lines(s.body);if(rows.length<2||rows.length>4||rows.some(r=>r.length>95||r==='---'))return null;
@@ -10,6 +17,8 @@ function classify(s){
  if(dates.every(Boolean)&&dates.every((d,i)=>i===0||Number(d[1])>=Number(dates[i-1][1])))return {type:'timeline',name:'Хронология',rows};
  const steps=rows.map(r=>r.match(/^(?:этап\s+|шаг\s+)?(\d+)[.):–—-]\s+\S/iu));
  if(steps.every(Boolean)&&steps.every((d,i)=>Number(d[1])===i+1))return {type:'process',name:'Последовательность',rows};
+ const items=labelledRows(rows);
+ if(items)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
  return {type:'cards',name:'Карточки тезисов',rows};
 }
 function build(s,info,t,classic=false){
@@ -23,7 +32,23 @@ function build(s,info,t,classic=false){
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(!classic&&info.type==='timeline'){
+ if(!classic&&info.type==='labelled'){
+  // Keep the original order and equal visual emphasis. No inferred sequence or hierarchy.
+  const stacked=info.items.some(v=>v.value.length>55||v.label.length>22);
+  const h=stacked?(52-(n-1)*1.5)/n:n<=2?48:25;
+  info.items.forEach((v,i)=>{
+   const x=stacked?6:6+(i%2)*45,y=33+(stacked?i:Math.floor(i/2))*(h+1.5),w=stacked?88:n===3&&i===2?88:43,g='auto-'+i;
+   put('roundRect',x,y,w,h,tint,'',24,false,g);
+   put('rect',x,y,1.3,h,accent,'',24,false,g);
+   if(stacked){
+    txt(v.label,x+3,y+1,25,h-2,18,true,g);
+    txt(v.value,x+30,y+1,w-33,h-2,21,false,g);
+   }else{
+    txt(v.label,x+3,y+2,w-6,9,20,true,g);
+    txt(v.value,x+3,y+12,w-6,h-14,24,false,g);
+   }
+  });
+ }else if(!classic&&info.type==='timeline'){
   // A chronology uses an unarrowed rail; it does not assert causality.
   const h=51/n;
   put('rect',10,33+h/2,.45,h*(n-1),accent);
