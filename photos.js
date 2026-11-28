@@ -28,7 +28,7 @@ let encodeLocalPhoto;
      if(!confirm('Добавить отдельный свободный слайд с фотографией? Текущий слайд будет сохранён.'))return;
      project.slides.splice(++selected,0,{...blank(),layout:'free',heading:'Иллюстрация',elements:[]});elementSlide=slide();
     }
-    const result=photoInsertion(slide(),img,file.name);Object.assign(slide(),result.next);elementIndex=result.index;
+    const result=photoInsertion(slide(),img,file.name);if(result.overlap&&!confirm('На слайде нет достаточно свободного места. Добавить фотографию поверх существующих объектов?'))return;Object.assign(slide(),result.next);elementIndex=result.index;
    }
    document.querySelector('.workspace').classList.remove('props-closed');changed();
   }catch(e){if(job.serial===uploadSerial)notice(e.message||'Не удалось загрузить фото')}
