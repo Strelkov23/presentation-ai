@@ -119,6 +119,27 @@ def numeric_coverage(slides, material):
             'limitations':'Совпадение числовых значений не подтверждает их контекст. Не каждое исходное число обязательно для краткого доклада.'}
 
 
+def missing_numeric_evidence(slides, material, fragments=None):
+    """Bounded verbatim context for uncovered values. Never infer units or meaning."""
+    coverage_info=numeric_coverage(slides,material)
+    missing=set(coverage_info['absent']+coverage_info['notes_only'])
+    if not missing:return []
+    fragments=chunks(material) if fragments is None else fragments
+    result=[]
+    for f in fragments:
+        # Keep whole source lines, not detached numbers or fabricated summaries.
+        for line in f['text'].splitlines():
+            line=line.strip()
+            if not line or len(line)>500:continue
+            values=number_tokens(line)&missing
+            if not values:continue
+            result.append({'fragment':f['id'],'text':line,'values':sorted(values),
+                           'document':f.get('document',''),'location':f.get('location','')})
+            missing-=values
+            if not missing or len(result)>=12:return result
+    return result
+
+
 def unsupported_numbers(slides, material):
     return number_tokens('\n'.join(claim_texts(slides, chunks(material)))) - material_numbers(material)
 
@@ -357,7 +378,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     before=audit(slides,material,count)
     completed=['План','Черновик']; stage_warning=None
     try:
-        review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before},'Рецензия')
+        review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
         revised=evidence(review.get('slides',[]),validate(review,count),fragments)
         after=audit(revised,material,count)
         # Do not silently adopt a worse result on measurable checks.
@@ -370,4 +391,4 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
     warnings=audit(slides,material,count)
     if generation_warning(metrics):warnings.append({'slide':0,'message':'Модель сообщила о незавершённом ответе или достижении лимита генерации. Проверьте полноту.'})
-    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'numeric_coverage':numeric_coverage(slides,material),'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}
+    return {'slides':slides,'report':{'stages':completed,'generation_metrics':metrics,'numeric_coverage':numeric_coverage(slides,material),'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments),'warnings':warnings,'stage_warning':stage_warning,'matched_quotes':sum(bool(s['source']) for s in slides),'coverage':coverage(slides,fragments),'plan_alignment':plan_alignment(slides,fragments,items),'source_details':source_details(slides,fragments),'limitations':'Совпадение цитат и чисел не доказывает истинность утверждений. Требуется проверка человеком.'}}

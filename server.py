@@ -73,7 +73,7 @@ def generate(data):
                 'Для обычных тезисов layout=body; comparison только с разделителем ---; process только со строками Название | Описание. '
                 +pipeline.topic_guidance(fragments)+' '+pipeline.genre_guidance(genre)+'\n'
                 +json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
-                    'draft':draft,'warnings':warnings},ensure_ascii=False))
+                    'draft':draft,'warnings':warnings,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False))
             repaired_raw=local_api('/api/generate',{'model':model,'prompt':repair_prompt,'stream':False,
                 'format':pipeline.generation_schema(count),'options':{'temperature':0.1,'num_predict':6000,'num_ctx':16384}})
             metrics.append(pipeline.generation_metrics(repaired_raw,'Корректировка'))
@@ -94,6 +94,7 @@ def generate(data):
         'stages':stages,
         'generation_metrics':metrics,
         'numeric_coverage':pipeline.numeric_coverage(slides,material),
+        'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments),
         'warnings':warnings,
         'stage_warning':stage_warning,
         'matched_quotes':sum(bool(s['source']) for s in slides),
