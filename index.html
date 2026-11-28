@@ -910,11 +910,11 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const sourceAdvanced=details('Управление загруженным материалом',[sourceTools,knowledge]);
   material.append(sourceAdvanced);
   material.querySelector('label[for="material"]').textContent='Исходный текст';
-  by('material').rows=4;
+  const materialInput=by('material');materialInput.rows=4;
   const sourceDetails=details('Добавить текст или загрузить PDF, Word, Excel',[material],'createSources');
   const sourceTitle=sourceDetails.querySelector('summary');
   const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Добавить текст или загрузить PDF, Word, Excel'};
-  by('material').addEventListener('input',sourceSummary);
+  materialInput.addEventListener('input',sourceSummary);
   input.addEventListener('change',()=>{if(input.files?.length&&!input.disabled)by(by('material').value.trim()?'docappend':'docreplace').click()});
 
   const top=document.createElement('div');top.className='create-toprow';top.append(count,quick);

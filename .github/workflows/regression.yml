@@ -29,6 +29,7 @@ jobs:
           python tests/run_all.py --pattern test_content_diagnostics.py --output preflight-content
           python tests/run_all.py --pattern test_structured_quality.py --output preflight-structure
           python tests/run_all.py --pattern test_benchmark.py --output preflight-benchmark
+          python tests/run_all.py --pattern test_browser_grammar.py --output preflight-browser-grammar
       - name: Install test dependencies
         id: dependencies
         run: |
