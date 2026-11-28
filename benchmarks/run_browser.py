@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parent
 def write_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding='utf-8')
 
+def evaluate_status(content, layout, errors, blocked):
+    """Separate the measurable gates; an overall pass requires both."""
+    content_ok=bool(content['count_ok'] and not any(content[k] for k in (
+        'empty_headings','missing_fragments','forbidden_fragments','forbidden_in_notes')))
+    layout_ok=layout['flagged']==0
+    return {'content_pass':content_ok,'layout_pass':layout_ok,
+            'status':'pass' if content_ok and layout_ok and not errors and not blocked else 'fail'}
+
+
 def render_run(browser, case, directory, *, port=8765, mode='offline', model='', theme='science'):
     """One isolated browser run; retain failures and evidence rather than silently retry."""
     directory.mkdir(parents=True, exist_ok=False)
@@ -66,6 +75,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
+        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','coverage','stage_warning')} if raw else None
         result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
@@ -84,9 +94,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         page.evaluate("()=>$('benchmark-preview').remove()")
         pptx = page.evaluate("async()=>await makePptx().write({outputType:'base64'})")
         (directory/'presentation.pptx').write_bytes(base64.b64decode(pptx, validate=True))
-        c = result['content_check']
-        result['status'] = 'pass' if c['count_ok'] and not any(c[k] for k in (
-            'empty_headings','missing_fragments','forbidden_fragments','forbidden_in_notes')) and not errors and not blocked else 'fail'
+        result.update(evaluate_status(result['content_check'],result['layout_check'],errors,blocked))
     except Exception as exc:
         result['error'] = f'{type(exc).__name__}: {exc}'
     finally:
@@ -105,7 +113,7 @@ def main():
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--theme', default='science')
     parser.add_argument('--case', action='append', dest='ids')
-    parser.add_argument('--cases', type=Path, default=ROOT/'cases.json')
+    parser.add_argument('--cases', type=Path, action='append', help='Repeat to combine case suites; default: core cases.json')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--chromium', help='Optional installed Chromium executable')
     args = parser.parse_args()
@@ -113,8 +121,10 @@ def main():
         parser.error('--model required for local model generation')
     if not 1<=args.repeat<=10 or not 1<=args.port<=65535:
         parser.error('Invalid repeat count or port')
-    raw_cases = args.cases.read_bytes()
-    cases = json.loads(raw_cases)
+    case_paths=args.cases or [ROOT/'cases.json']
+    sources=[(p,p.read_bytes()) for p in case_paths]
+    cases=[case for _,raw in sources for case in json.loads(raw)]
+    raw_cases=sources[0][1] if len(sources)==1 else json.dumps(cases,ensure_ascii=False,sort_keys=True).encode('utf-8')
     if not cases or len({c['id'] for c in cases})!=len(cases) or any(
         not re.fullmatch(r'[a-zA-Z0-9_-]+',c['id']) for c in cases):
         parser.error('Invalid or duplicate case IDs')
@@ -126,6 +136,8 @@ def main():
     metadata = dict(started=datetime.now(timezone.utc).isoformat(), system=platform.platform(),
                     python=platform.python_version(), cases_sha256=hashlib.sha256(raw_cases).hexdigest(),
                     mode=args.mode, model=args.model, theme=args.theme, repeat=args.repeat,
+                    case_sources=[{'file':p.name,'sha256':hashlib.sha256(raw).hexdigest()} for p,raw in sources],
+                    selected_case_ids=[c['id'] for c in cases],
                     limitations='Preliminary text checks and browser render only; no human or competitor assessment. Offline mode is extractive, not a neural model.')
     write_json(args.output/'metadata.json', metadata)
     results=[]
@@ -141,9 +153,15 @@ def main():
                     results.append(dict(r, repeat=repeat))
                     write_json(args.output/'summary.json',results)
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
-                    print(json.dumps({k:r.get(k) for k in ('case','extraction','generation_metrics','content_check','layout_check','error')},ensure_ascii=False),flush=True)
+                    print(json.dumps({k:r.get(k) for k in ('case','status','content_pass','layout_pass','extraction','generation_metrics','model_audit','content_check','layout_check','error')},ensure_ascii=False),flush=True)
         finally:
             browser.close()
+    totals={'runs':len(results),'overall_pass':sum(r['status']=='pass' for r in results),
+            'content_pass':sum(r.get('content_pass',False) for r in results),
+            'layout_pass':sum(r.get('layout_pass',False) for r in results),
+            'errors':sum(r['status']=='error' for r in results)}
+    write_json(args.output/'totals.json',totals)
+    print(json.dumps(totals,ensure_ascii=False),flush=True)
     if any(r['status']=='error' or r['browser_errors'] or r['blocked_browser_requests'] for r in results):
         return 2
     return int(any(r['status']!='pass' or r['layout_check']['flagged'] for r in results))
