@@ -79,7 +79,7 @@ function convertToFreeSlide(source,t){
  if(!valid||elements.length>40)return null;
  const normalized=validElements(elements);
  if(normalized.length!==elements.length||elements.some((e,i)=>e.kind==='text'&&e.text!==normalized[i].text||e.kind==='photo'&&(e.image!==normalized[i].image||e.alt!==normalized[i].alt)))return null;
- return {...source,layout:'free',elements:normalized};
+ return {...source,layout:'free',...(source.layout==='title'?{cover:true}:{}),elements:normalized};
 }
 window.freeTextChunks=freeTextChunks;
 window.convertToFreeSlide=convertToFreeSlide;
