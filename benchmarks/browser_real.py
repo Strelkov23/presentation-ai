@@ -72,7 +72,7 @@ with sync_playwright() as pw:
         file.write_bytes(base64.b64decode(encoded))
         assert len(Presentation(file).slides)==5
         assert not errors,errors
-        print('PASS: genuine WebLLM browser inference, five distinct slides and PowerPoint export')
+        print(f'PASS: genuine browser inference ({model}), five distinct slides and PowerPoint export')
     finally:
         try:
             p.screenshot(path=str(OUT/'final.png'))

@@ -39,6 +39,7 @@
     const d=e.data;
     if(d?.id!==id)return;
     if(d.kind==='cpu-delta'&&typeof d.text==='string')queue.push({choices:[{delta:{content:d.text}}]});
+    else if(d.kind==='cpu-heartbeat'&&Number.isFinite(d.tokens))queue.push({choices:[{delta:{}}],progress_tokens:d.tokens});
     else if(d.kind==='cpu-done'){queue.push({choices:[{delta:{},finish_reason:'stop'}]});ended=true}
     else if(d.kind==='cpu-error'){error=Error(String(d.message||'Ошибка процессорной модели.'));ended=true}
     notify();
@@ -159,7 +160,7 @@
   const response=await bounded(request,firstMs,'Не удалось начать ответ модели.',fail);
   if(!response?.[Symbol.asyncIterator])throw Error('Движок не вернул поток ответа.');
   const iterator=response[Symbol.asyncIterator]();
-  let text='',reason=null,last=0;
+  let text='',reason=null,last=0,tokenCount=0;
   while(true){
    const remaining=totalMs-(Date.now()-started);
    if(remaining<=0){fail();throw Error('Ответ превысил допустимое время. Попробуйте меньшую модель.')}
@@ -168,7 +169,8 @@
    const choice=part.value?.choices?.[0],delta=choice?.delta?.content;
    if(typeof delta==='string')text+=delta;
    if(choice?.finish_reason)reason=choice.finish_reason;
-   if(text&&Date.now()-last>=2000){last=Date.now();progress('Модель пишет текст: '+text.length.toLocaleString('ru-RU')+' символов…')}
+   if(Number.isFinite(part.value?.progress_tokens))tokenCount=Math.max(tokenCount,part.value.progress_tokens);
+   if((text||tokenCount)&&Date.now()-last>=2000){last=Date.now();progress(text?'Модель пишет текст: '+text.length.toLocaleString('ru-RU')+' символов…':'Модель формирует ответ: '+tokenCount+' фрагментов…')}
    if(text.length>100000){fail();throw Error('Ответ модели слишком длинный.')}
   }
   if(reason==='length')throw Error('Модель достигла предела ответа.');
