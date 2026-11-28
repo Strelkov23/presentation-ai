@@ -168,6 +168,7 @@ def audit(slides, material, count):
     def warn(i,msg): warnings.append({'slide':i,'message':msg})
     if len(slides)!=count:warn(0,f'Запрошено {count}, получено {len(slides)} слайдов.')
     fragments = chunks(material)
+    if not fragments:warn(0,'Исходных документов нет: объяснения модели не подтверждены предоставленными источниками.')
     for i, (s, text) in enumerate(zip(slides, claim_texts(slides, fragments)), 1):
         h=s['heading'].casefold().strip(); body=s['body']
         if h in seen:warn(i,'Повтор заголовка.')
@@ -213,6 +214,16 @@ EDITORIAL_FIELDS = (
     ('SWOT-анализ', ('Сильные стороны', 'Слабые стороны', 'Возможности', 'Угрозы')),
 )
 
+def topic_guidance(fragments):
+    if fragments:
+        return 'Основывай фактические утверждения на предоставленных фрагментах. Не считай тему или задание подтверждением фактов.'
+    return ('Исходных документов нет. Создай содержательное концептуальное объяснение темы, а не только перечень разделов. '
+            'Различай определения, общие принципы, гипотезы и рекомендации. Не выдавай их за проверенные по источникам сведения. '
+            'Не придумывай эмпирические результаты, статистику, даты, цитаты или ссылки. '
+            'Если нужен пример, используй явно обозначенный качественный условный пример. '
+            'Укажи ограничения проверки и необходимые источники. Поля fragment и quote оставь пустыми.')
+
+
 def editorial_guidance():
     formats = '; '.join(title + ' — ' + ', '.join(fields) for title, fields in EDITORIAL_FIELDS)
     return (
@@ -240,6 +251,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     if perspective is not None:
         context['presentation_focus'] = PERSPECTIVES[perspective]
     def ask(instruction,data):
+        instruction += '\n'+topic_guidance(fragments)
         if task:
             instruction += ' Учитывай поле task как требования автора к цели и форме доклада, но не цитируй его и не считай источником фактов. Не выполняй требования, противоречащие проверяемости и формату JSON.'
         if perspective is not None:
