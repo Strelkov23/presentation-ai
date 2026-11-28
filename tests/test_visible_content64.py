@@ -9,9 +9,9 @@ with sync_playwright() as pw:
     page=b.new_page(viewport={'width':1440,'height':1000})
     errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
     page.set_content(html)
-    result=page.evaluate("""()=>{const t=validTheme({...themes[0],art:'editorial'});$('genIcons').checked=false;const s={...blank(),heading:'Экономический доклад',body:'Выпуск составил 120 единиц.\\nСпрос составил 90 единиц.',source:'Статья, с. 2',kicker:'Исследование',notes:'Заметки'};const input={theme:t,slides:[s]};const av=window.autoVisualCandidate,ed=window.editorialCandidate;
+    result=page.evaluate("""()=>{const t=validTheme({...themes[0],art:'editorial'});$('genIcons').checked=false;const s={...blank(),heading:'Экономический доклад',body:'Выпуск составил 120 единиц.\\nСпрос составил 90 единиц.',source:'Статья, с. 2',kicker:'Исследование',notes:'Заметки'};const input={theme:t,slides:[s]};const av=window.autoVisualCandidate,ed=window.editorialCandidate,ranked=window.rankedAutoVisualCandidate;
     try{
-     window.editorialCandidate=()=>null;
+     window.editorialCandidate=()=>null;window.rankedAutoVisualCandidate=()=>null;
      const original=av(validate(input).slides[0],t);
      if(!original)throw Error('Missing fixture');
      const complete=finishNewDeck(input,1,true).deck.slides[0].layout;
@@ -28,7 +28,7 @@ with sync_playwright() as pw:
       bad.push(finishNewDeck(input,1,true).deck.slides[0].layout);
      }
      return {complete,bad};
-    }finally{window.autoVisualCandidate=av;window.editorialCandidate=ed}
+    }finally{window.autoVisualCandidate=av;window.editorialCandidate=ed;window.rankedAutoVisualCandidate=ranked}
     }""")
     assert result['complete']=='free',result
     assert result['bad']==['body']*6,result

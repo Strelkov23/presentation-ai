@@ -26,13 +26,14 @@ class ReviewResilience(unittest.TestCase):
         self.assertEqual(len(result['slides']),2)
         self.assertEqual(len(calls),3 if mode=='pipeline' else 2)
         self.assertTrue(result['report']['stage_warning'])
-        self.assertEqual(result['report']['generation_metrics'][-1]['stage'],'Рецензия' if mode=='pipeline' else 'Корректировка')
+        self.assertEqual(result['report']['generation_metrics'][-1]['stage'],'Дополнение')
         return result['report']
     def test_incomplete_review(self):
         for mode in ('pipeline','refine'):
             with self.subTest(mode=mode):
                 r=self.run_case(mode,{'response':json.dumps(self.revision),'done_reason':'length'})
                 self.assertIn('незавершён',r['stage_warning'])
+                self.assertIn('error',r['generation_metrics'][-1])
     def test_bad_review(self):
         for mode in ('pipeline','refine'):
             for review in ([], {'response':'invalid'}, OSError('unavailable')):

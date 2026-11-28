@@ -8,7 +8,7 @@ def inline(m):
         js=js.replace("location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)",'true')
     return '<script>'+js.replace('</script','<\\/script')+'</script>'
 html=re.sub(r'<script src="([^"]+)"></script>',inline,(ROOT/'index.html').read_text())
-html=html.replace('<script>',"""<script>window.fetch=async()=>({ok:true,json:async()=>({results:[{name:'a.txt',location:'',position:1,body:'Первый факт.',matched_terms:1,total_terms:1},{name:'b.txt',location:'',position:1,body:'Второй факт.',matched_terms:1,total_terms:1}]})});</script><script>""",1)
+html=html.replace('<script>',"""<script>window.fetch=async()=>({ok:true,json:async()=>({results:[{doc_id:'a.txt',name:'a.txt',location:'',position:1,body:'Первый факт.',matched_terms:1,total_terms:1},{doc_id:'b.txt',name:'b.txt',location:'',position:1,body:'Второй факт.',matched_terms:1,total_terms:1}]})});</script><script>""",1)
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
     p=b.new_page(viewport={'width':1440,'height':1000})
@@ -32,6 +32,6 @@ with sync_playwright() as pw:
     assert p.locator('#kbApply').is_disabled()
     p.fill('#material','x'*19999)
     assert p.locator('#kbApply').is_disabled()
-    assert 'пропуски: 2' in p.locator('#kbSelectionSummary').inner_text()
+    assert 'не помещаются: 2' in p.locator('#kbSelectionSummary').inner_text()
     b.close()
     print('PASS: document filters, persistent selection, duplicate and limit preflight')

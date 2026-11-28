@@ -13,7 +13,7 @@ class GenerationMetrics(unittest.TestCase):
             return {'response':json.dumps({'slides':[{'heading':'Доклад'},{'heading':'Тезис','body':'Описание'}]}),'done':True,'done_reason':'length','eval_count':250,'prompt_eval_count':100,'total_duration':1200000000}
         with patch.object(server,'local_api',side_effect=fake):
             r=server.generate({'topic':'Доклад','model':'local:7b','count':5})
-        self.assertEqual(r['report']['generation_metrics'],[{'stage':'Черновик','done_reason':'length','prompt_eval_count':100,'eval_count':250,'total_duration_seconds':1.2,'done':True}])
+        self.assertEqual(r['report']['generation_metrics'],[{'stage':'Черновик','requested_num_predict':6000,'requested_num_ctx':16384,'done_reason':'length','prompt_eval_count':100,'eval_count':250,'total_duration_seconds':1.2,'done':True}])
         self.assertTrue(any('лимита генерации' in w['message'] for w in r['report']['warnings']))
     def test_optional_metrics(self):
         self.assertEqual(pipeline.generation_metrics({'eval_count':True,'total_duration':-1},'План'),{'stage':'План'})
@@ -25,5 +25,5 @@ class GenerationMetrics(unittest.TestCase):
             return {'response':json.dumps(next(replies)),'done_reason':'stop','eval_count':20}
         with patch.object(server,'local_api',side_effect=fake):
             r=server.generate({'topic':'Доклад','model':'local:7b','count':5,'mode':'pipeline'})
-        self.assertEqual([x['stage'] for x in r['report']['generation_metrics']],['План','Черновик','Рецензия'])
+        self.assertEqual([x['stage'] for x in r['report']['generation_metrics']],['План','Черновик','Дополнение'])
 if __name__=='__main__':unittest.main()

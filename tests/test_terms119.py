@@ -13,8 +13,9 @@ class RequiredTerms(unittest.TestCase):
         self.assertEqual(r['absent'],['План'])
     def test_refine(self):
         calls=[]
-        first=[{'heading':'Доклад'},{'heading':'Данные','body':'Выпуск 64 человека'}]
-        second=[{'heading':'Доклад'},{'heading':'Данные','body':'Выпуск 64 человека\nКонечный спрос'}]
+        tail=[{'heading':'Методика','body':'Определение показателя'},{'heading':'Контекст','body':'Условия наблюдения'},{'heading':'Выводы','body':'Необходима проверка источника'}]
+        first=[{'heading':'Доклад'},{'heading':'Данные','body':'Выпуск 64 человека'},*tail]
+        second=[{'heading':'Доклад'},{'heading':'Данные','body':'Выпуск 64 человека\nКонечный спрос'},*tail]
         def fake(path,payload=None):
             if path=='/api/tags':return {'models':[{'name':'local:7b'}]}
             calls.append(payload)

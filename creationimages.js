@@ -110,7 +110,7 @@ function imageContentPreserved(source,next){
  const texts=elements.filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>String(o.text).trim().replace(/\s+/gu,' '));
  const expected=['heading','body','kicker','source'].map(k=>String(source[k]||'').trim().replace(/\s+/gu,' ')).filter(Boolean);
  const complete=expected.every(value=>{const index=texts.indexOf(value);if(index<0)return false;texts.splice(index,1);return true});
- return photos.length===1&&photos[0].image===source.image&&photos[0].alt===source.imageAlt&&
+ return photos.length===1&&photos[0].image===source.image&&(photos[0].alt||'')===(source.imageAlt||'')&&
  complete;
 }
 window.creationImageContentPreserved=imageContentPreserved;

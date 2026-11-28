@@ -517,7 +517,8 @@ def generation_options(count, *, outline=False, temperature=0.15, prompt_chars=0
     Character count is only a conservative sizing hint, not tokenizer output.
     The local runtime/model may impose a smaller context or exhaust memory.
     """
-    if count not in (5,10,15,20):
+    # Public HTTP options remain 5/10/15/20; internal callers can use smaller decks.
+    if type(count) is not int or not 1<=count<=20:
         raise ValueError('Недопустимое число слайдов')
     output=3000 if outline else max(6000,count*600)
     required=output+max(0,prompt_chars)//2+1024
@@ -650,7 +651,8 @@ def completion_instruction(missing):
             'Заголовок до 100, body до 350, notes до 800 символов. '
             'Для comparison используй строку --- между колонками, для process — строки Название | Описание. '
             'Цитата должна буквально встречаться в указанном фрагменте. '
-            'Если подтверждения нет, fragment и quote оставь пустыми.')
+            'Если подтверждения нет, fragment и quote оставь пустыми. '
+            'Раскрывай оставшиеся обязательные понятия дословно, учитывай цель и аудиторию. '+editorial_guidance())
 
 
 def draft_with_retry(ask, instruction, data, validate, count, fragments, metrics):
@@ -733,7 +735,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         except (ValueError, KeyError, TypeError, OSError):
             if not metrics or metrics[-1]['stage']!='Дополнение':metrics.append({'stage':'Дополнение','error':'Запрос не завершён'})
             else:metrics[-1].setdefault('error','Дополнение отклонено')
-            stage_warning='Не удалось безопасно дополнить презентацию. Сохранён исходный неполный черновик.'
+            stage_warning='Дополнение незавершённое или отклонено проверкой. Сохранён исходный неполный черновик.'
     elif not retried:
         try:
             review_context=outline_review_context(items,slides,count)

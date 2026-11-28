@@ -11,9 +11,10 @@ with sync_playwright() as pw:
     p.evaluate("""()=>{const deck=validate({theme:themes[0],slides:[{...blank(),layout:'title',heading:'Доклад'},{...blank(),heading:'Слайд 2',body:'Тезис',source:'Документ А',notes:'Проверить предпосылки'}]});window.proofExpected=presentationQualityReport(deck);window.proofPromise=previewGeneratedDeck(deck,'Проверка')}""")
     assert p.locator('#generatedProof').is_visible()
     assert p.locator('#generatedProofGrid [data-proof-index]').count()==2
-    p.locator('[data-proof-index="1"] summary').click()
-    assert 'Документ А' in p.locator('[data-proof-index="1"] details').inner_text()
-    assert 'Проверить предпосылки' in p.locator('[data-proof-index="1"] details').inner_text()
+    evidence=p.locator('[data-proof-index="1"] details').filter(has=p.locator('summary',has_text='Текст, источник, заметки'))
+    evidence.locator('summary').click()
+    assert 'Документ А' in evidence.inner_text()
+    assert 'Проверить предпосылки' in evidence.inner_text()
     p.check('#generatedProofFlagged')
     assert p.locator('#generatedProofGrid [data-proof-index]').count()==p.evaluate('proofExpected.flagged')
     with p.expect_download() as dl:

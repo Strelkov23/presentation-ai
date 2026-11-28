@@ -124,7 +124,7 @@ def generate(data):
         except (ValueError, KeyError, TypeError, OSError):
             if not metrics or metrics[-1]['stage']!='Дополнение':metrics.append({'stage':'Дополнение','error':'Запрос не завершён'})
             else:metrics[-1].setdefault('error','Дополнение отклонено')
-            stage_warning='Не удалось безопасно дополнить презентацию. Сохранён исходный неполный черновик.'
+            stage_warning='Дополнение незавершённое или отклонено проверкой. Сохранён исходный неполный черновик.'
     elif mode=='refine' and not retried and (draft_incomplete or any(pipeline.repair_priority(slides,material,count,terms))):
         try:
             repair_prompt=('Исправь черновик презентации на русском. Верни только JSON со slides того же формата. '

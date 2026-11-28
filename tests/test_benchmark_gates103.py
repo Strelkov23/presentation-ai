@@ -7,7 +7,7 @@ class BenchmarkGates(unittest.TestCase):
     def setUp(self):
         self.c=dict(count_ok=True,empty_headings=[],missing_fragments=[],forbidden_fragments=[],forbidden_in_notes=[])
     def test_strict_layout(self):
-        self.assertEqual(evaluate_status(self.c,{'flagged':1},[],[]),dict(content_pass=True,layout_pass=False,status='fail'))
+        self.assertEqual(evaluate_status(self.c,{'flagged':1},[],[]),dict(content_pass=True,layout_pass=False,export_pass=None,generation_pass=None,status='fail'))
         self.assertEqual(evaluate_status(self.c,{'flagged':0},[],[])['status'],'pass')
     def test_content_and_infrastructure(self):
         self.assertEqual(evaluate_status(self.c,{'flagged':0},['error'],[])['status'],'fail')

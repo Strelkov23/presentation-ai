@@ -43,7 +43,7 @@ with sync_playwright() as pw:
     }""")
     assert c.locator('#storageRetry').is_visible()
     assert c.evaluate("JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].heading")=='Новая работа'
-    c.evaluate("Storage.prototype.setItem=window.originalStorageWrite")
+    c.evaluate("()=>{Storage.prototype.setItem=window.originalStorageWrite}")
     c.click('#storageRetry')
     assert c.locator('#storageAlert').is_hidden()
     assert c.evaluate("JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].heading")=='Несохранённая правка'
