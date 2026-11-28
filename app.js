@@ -121,8 +121,8 @@ function exportBarChart(slide, ppt, content, theme, y) {
 function layoutFallbackReason(s){
  const rows=lines(s.body);
  if(s.layout==='body'&&rows.length>8)return 'Более 8 тезисов: показан полный исходный текст';
- if(['metrics','process'].includes(s.layout)&&(rows.length>4||rows.some(r=>r.split('|').length!==2||r.split('|').some(v=>!v.trim()))))return 'Карточки требуют до 4 строк «название | описание»: показан полный исходный текст';
- if(s.layout==='comparison'&&s.body.split(/\n\s*---\s*\n/).length!==2)return 'Сравнение требует ровно 2 колонки: показан полный исходный текст';
+ if(['metrics','process'].includes(s.layout)&&(!rows.length||rows.length>4||rows.some(r=>r.split('|').length!==2||r.split('|').some(v=>!v.trim()))))return 'Карточки требуют до 4 строк «название | описание»: показан полный исходный текст';
+ if(s.layout==='comparison'){const columns=s.body.split(/\n\s*---\s*\n/);if(columns.length!==2||columns.some(c=>!c.trim()))return 'Сравнение требует ровно 2 непустые колонки: показан полный исходный текст';}
  if(s.layout==='chart'&&(rows.length>7||rows.length===0||rows.some(r=>r.split('|').length!==2)||chartData(s.body).length!==rows.length))return 'Диаграмма требует до 7 корректных числовых строк: показан полный исходный текст';
  return '';
 }
