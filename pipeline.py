@@ -535,6 +535,28 @@ PERSPECTIVES = {
     'learning': 'Учебное объяснение: понятия, последовательное объяснение, примеры из материала, закрепление. Не выдумывай примеры как факты.',
 }
 
+def draft_with_retry(ask, instruction, data, validate, count, fragments, metrics):
+    """Use at most two draft requests; the retry replaces the review budget."""
+    from urllib.error import HTTPError
+    for attempt in range(2):
+        stage='Повтор черновика' if attempt else 'Черновик'
+        try:
+            draft=ask(instruction, data, stage)
+            slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
+            return draft,slides,bool(attempt)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            if not metrics or metrics[-1].get('stage')!=stage:
+                metrics.append({'stage':stage,'error':'Запрос не завершён'})
+            else:
+                metrics[-1].setdefault('error','Черновик не прошёл валидацию')
+            if attempt or isinstance(exc,HTTPError) and exc.code not in (502,503,504):
+                raise
+            instruction=('Предыдущий ответ не прошёл валидацию. Верни новый полный '
+                         'объект JSON с массивом slides требуемой длины; не добавляй '
+                         'пояснения вне JSON. '+instruction)
+    raise RuntimeError('Unreachable draft retry state')
+
+
 def run(model, topic, audience, material, count, call, validate, perspective=None, *, task='', genre='auto', terms=()):
     fragments=chunks(material)
     context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre,'required_terms':list(terms),'numeric_evidence':initial_numeric_evidence(material,fragments)}
@@ -568,30 +590,31 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
     items=normalize_outline(items,fragments)
     schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 800 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Каждый содержательный слайд должен отвечать на отдельный вопрос аудитории или раскрывать отдельное утверждение. Заголовок формулирует главную мысль; тезисы объясняют её конкретными деталями, а не пересказывают заголовок. В заметках добавляй пояснение или связь со следующим слайдом, не копируй body. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
-    draft=ask('Создай презентацию по плану и материалам. '+schema,{**context,'outline':items},'Черновик')
-    slides=evidence(draft.get('slides',[]),validate(draft,count),fragments)
+    draft,slides,retried=draft_with_retry(ask,'Создай презентацию по плану и материалам. '+schema,{**context,'outline':items},validate,count,fragments,metrics)
     before=audit(slides,material,count)+term_warnings(slides,terms)
-    completed=['План','Черновик']; stage_warning=None
-    try:
-        review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
-        revised=evidence(review.get('slides',[]),validate(review,count),fragments)
-        after=audit(revised,material,count)+term_warnings(revised,terms)
-        # Do not silently adopt a worse result on measurable checks.
-        old_plan=plan_alignment(slides,fragments,items)
-        new_plan=plan_alignment(revised,fragments,items)
-        if (not generation_warning(metrics[-1:])
-                and set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides'])
-                and set(term_coverage(slides,terms)['visible'])<=set(term_coverage(revised,terms)['visible'])
-                and revision_safe(slides,revised,material,fragments,count)
-                and repair_priority(revised,material,count,terms)<=repair_priority(slides,material,count,terms)
-                and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before)))):
-            slides=revised; completed.append('Рецензия и правка')
-        elif generation_warning(metrics[-1:]):stage_warning='Ответ рецензента незавершён. Сохранён исходный черновик.'
-        else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, план, охват источников, объём или замечания).'
-    except (ValueError, KeyError, TypeError, OSError):
-        if not metrics or metrics[-1]['stage']!='Рецензия':metrics.append({'stage':'Рецензия','error':'Запрос не завершён'})
-        else:metrics[-1].setdefault('error','Не удалось обработать рецензию')
-        stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
+    completed=['План','Повтор черновика' if retried else 'Черновик']
+    stage_warning='Черновик получен после повторного запроса. Рецензия не выполнялась в пределах бюджета трёх запросов.' if retried else None
+    if not retried:
+        try:
+            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. Исправь его, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
+            revised=evidence(review.get('slides',[]),validate(review,count),fragments)
+            after=audit(revised,material,count)+term_warnings(revised,terms)
+            # Do not silently adopt a worse result on measurable checks.
+            old_plan=plan_alignment(slides,fragments,items)
+            new_plan=plan_alignment(revised,fragments,items)
+            if (not generation_warning(metrics[-1:])
+                    and set(new_plan['unmatched_slides'])<=set(old_plan['unmatched_slides'])
+                    and set(term_coverage(slides,terms)['visible'])<=set(term_coverage(revised,terms)['visible'])
+                    and revision_safe(slides,revised,material,fragments,count)
+                    and repair_priority(revised,material,count,terms)<=repair_priority(slides,material,count,terms)
+                    and ((len(revised)==count and len(after)<=len(before)) or (len(revised)==len(slides) and len(after)<len(before)))):
+                slides=revised; completed.append('Рецензия и правка')
+            elif generation_warning(metrics[-1:]):stage_warning='Ответ рецензента незавершён. Сохранён исходный черновик.'
+            else:stage_warning='Рецензия выполнена, но правка отклонена по автоматическим критериям (числа, план, охват источников, объём или замечания).'
+        except (ValueError, KeyError, TypeError, OSError):
+            if not metrics or metrics[-1]['stage']!='Рецензия':metrics.append({'stage':'Рецензия','error':'Запрос не завершён'})
+            else:metrics[-1].setdefault('error','Не удалось обработать рецензию')
+            stage_warning='Этап рецензирования не завершён. Сохранён исходный черновик.'
     warnings=audit(slides,material,count)+term_warnings(slides,terms)
     if len(items)!=count:warnings.append({'slide':0,'message':f'План неполный: {len(items)} из {count} слайдов. Проверьте структуру.'})
     if generation_warning(metrics):warnings.append({'slide':0,'message':'Модель сообщила о незавершённом ответе или достижении лимита генерации. Проверьте полноту.'})
