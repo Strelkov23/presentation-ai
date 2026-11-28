@@ -220,7 +220,20 @@ const catalog=[
  ['cityportrait','Портрет города','Путешествия','#f5eee7','#49372d','#a36946','Georgia','город культура место'],
  ['workshop','Практикум','Обучение','#f3f0e2','#3b422d','#747e42','Arial','практикум упражнения задания'],
  ['dayplan','План дня','Быт','#f3edf7','#44334e','#8962a0','Arial','распорядок день план время'],
- ['closingvisual','Визуальный финал','Творчество','#242d3c','#f5f2e9','#d9bc83','Georgia','заключение финал вывод образ']
+ ['closingvisual','Визуальный финал','Творчество','#242d3c','#f5f2e9','#d9bc83','Georgia','заключение финал вывод образ'],
+ ['gallerytriptych','Галерея-триптих','Творчество','#f3eee7','#382c28','#9b6447','Georgia','галерея три изображения'],
+ ['singlefocus','Один главный образ','Творчество','#242e3b','#f4f1e8','#d9bc83','Georgia','образ акцент тезис'],
+ ['mapstory','Географический очерк','Путешествия','#eaf1ed','#30473a','#5c896d','Arial','география карта место'],
+ ['museumobject','Музейный экспонат','Истории','#efe5d7','#43382e','#97734a','Georgia','музей предмет история'],
+ ['safetybrief','Памятка безопасности','Инструкции','#fff3e4','#46352b','#a55b2b','Arial','безопасность правила памятка'],
+ ['glossary','Словарь терминов','Обучение','#eaf2f8','#283c56','#426c9a','Arial','словарь термин определение'],
+ ['skillpractice','Тренировка навыка','Обучение','#f3f5e9','#293d33','#537a4a','Arial','навык практика обучение'],
+ ['productstory','История продукта','Продукт','#e8f4f3','#173e44','#227f83','Arial','продукт история развитие'],
+ ['resourceguide','Навигатор ресурсов','Инструкции','#f1edf8','#3b2b55','#7652b0','Arial','ресурсы ссылки материалы'],
+ ['teamintro','Знакомство с командой','Планирование','#e8eef5','#22364c','#537ba1','Arial','команда участники роли'],
+ ['discussion','Дискуссия','Обучение','#f7eee3','#543a32','#a95a43','Georgia','дискуссия аргументы вопрос'],
+ ['photodiary','Фотодневник','Истории','#f2e9f1','#463249','#926b9a','Georgia','фото дневник впечатления'],
+ ['manifesto','Манифест идеи','Творчество','#202c3c','#f7f3e8','#dabd85','Arial','манифест идея принципы']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -597,6 +610,45 @@ if(id==='dayplan'){
 if(id==='closingvisual'){
  rect(62,0,38,100,t.ac);rect(67,14,28,72,t.bg);tx('Итоговый образ',70,33,22,31,26,true,t.fg,'center');
  tx('ИТОГ',6,8,51,9,17,true,accent);tx('Главная мысль',6,24,51,32,39,true);rect(6,62,18,1,t.ac);tx('Следующий шаг или вопрос',6,69,51,22,23);
+}
+if(id==='gallerytriptych'){
+ tx(name,6,5,88,14,37,true);for(let i=0;i<3;i++){const x=6+30*i;rect(x,26,28,44,i===1?t.ac:tint);tx('Образ '+(i+1),x+2,37,24,20,23,true,i===1?on:soft,'center');tx('Подпись',x+2,74,24,13,20,false)}tx('Общая идея',6,91,88,7,17);
+}
+if(id==='singlefocus'){
+ rect(0,0,100,100,t.bg);rect(6,7,57,86,tint);tx('Главный образ',11,35,47,26,35,true,soft,'center');rect(68,10,26,2,t.ac);tx(name,68,18,26,24,27,true);tx('Ключевой смысл',68,49,26,37,25,true,accent);
+}
+if(id==='mapstory'){
+ tx(name,6,5,88,14,37,true);rect(6,25,54,62,tint);rect(27,44,12,19,t.ac,'ellipse');tx('Карта района',10,72,46,11,22,true,soft,'center');tx('Расположение',65,27,29,12,22,true,accent);tx('Описание места',65,41,29,16,20);tx('Особенность',65,61,29,12,22,true,accent);tx('Контекст',65,75,29,12,20);tx('Источник карты',6,91,88,7,16);
+}
+if(id==='museumobject'){
+ rect(0,0,45,100,tint);rect(7,12,31,60,t.ac);tx('Экспонат',10,31,25,19,25,true,on,'center');tx('Подпись к фото',7,79,31,12,20,false,soft);tx(name,51,6,43,17,31,true);tx('Происхождение',51,28,43,12,23,true,accent);tx('История предмета',51,43,43,17,22);tx('Значение',51,65,43,12,23,true,accent);tx('Источник сведений',51,80,43,14,19);
+}
+if(id==='safetybrief'){
+ tx(name,6,5,88,14,35,true);rect(6,26,18,58,t.ac);tx('!',9,39,12,28,48,true,on,'center');for(let i=0;i<3;i++){const y=26+i*20;rect(29,y,65,17,tint);tx(['Основное правило','Что проверить','Куда обратиться'][i],32,y+2,59,13,23,true,soft)}tx('Укажите актуальный источник правил',6,91,88,7,16);
+}
+if(id==='glossary'){
+ tx(name,6,5,88,14,37,true);for(let i=0;i<3;i++){const y=25+i*21;rect(6,y,28,17,i%2?tint:t.ac);tx('Термин '+(i+1),9,y+2,22,13,22,true,i%2?soft:on);tx('Краткое определение',38,y,56,17,22)}tx('Источник определений',6,91,88,7,16);
+}
+if(id==='skillpractice'){
+ tx(name,6,5,88,14,37,true);rect(6,25,88,20,t.ac);tx('Цель тренировки',10,29,80,12,26,true,on);tx('Упражнение',6,53,40,12,25,true,accent);tx('Порядок действий',6,68,40,19,22);rect(50,53,44,34,tint);tx('Самопроверка',53,56,38,12,23,true,soft);tx('Признак успеха',53,70,38,13,20,false,soft);tx('Повторите при необходимости',6,91,88,7,16);
+}
+if(id==='productstory'){
+ tx(name,6,5,88,14,37,true);rect(6,27,88,1,t.ac);for(let i=0;i<3;i++){const x=6+30*i;rect(x,32,28,15,t.ac);tx(['Потребность','Идея','Решение'][i],x+2,34,24,11,20,true,on,'center');tx('Содержание этапа',x+2,53,24,30,22)}tx('Ценность продукта',6,91,88,7,17);
+}
+if(id==='resourceguide'){
+ tx(name,6,5,88,14,37,true);for(let i=0;i<4;i++){const x=6+(i%2)*45,y=25+Math.floor(i/2)*31;rect(x,y,43,28,tint);tx('Ресурс '+(i+1),x+3,y+3,37,10,23,true,soft);tx('Назначение и ссылка',x+3,y+14,37,12,19,false,soft)}tx('Проверьте доступность ссылок',6,91,88,7,16);
+}
+if(id==='teamintro'){
+ tx(name,6,5,88,14,37,true);for(let i=0;i<3;i++){const x=6+30*i;rect(x+5,25,18,29,tint,'ellipse');tx('Фото',x+7,34,14,12,20,true,soft,'center');tx('Имя участника',x,60,28,13,22,true,accent,'center');tx('Роль в команде',x,76,28,12,18,false,t.fg,'center')}tx('Общая задача',6,92,88,6,16);
+}
+if(id==='discussion'){
+ tx(name,6,5,88,14,37,true);rect(6,25,88,20,t.ac);tx('Вопрос для обсуждения',10,29,80,12,26,true,on);rect(6,52,43,33,tint);tx('Позиция А',9,55,37,12,24,true,soft);tx('Аргументы',9,69,37,13,22,false,soft);rect(52,52,42,33,tint);tx('Позиция Б',55,55,36,12,24,true,soft);tx('Аргументы',55,69,36,13,22,false,soft);tx('Общий вывод',6,91,88,7,17);
+}
+if(id==='photodiary'){
+ rect(0,0,100,100,t.bg);tx(name,6,5,88,14,37,true);rect(6,24,43,58,tint);tx('Кадр 1',10,43,35,18,26,true,soft,'center');rect(52,24,42,34,t.ac);tx('Кадр 2',56,33,34,16,23,true,on,'center');tx('Впечатление',52,64,42,18,26,true);tx('Дата и подпись',6,90,88,8,18);
+}
+if(id==='manifesto'){
+ rect(0,0,100,100,t.bg);rect(6,8,3,80,t.ac);tx('МАНИФЕСТ',14,8,80,10,18,true,accent);tx('Главная идея',14,23,80,30,42,true);rect(14,58,80,1,t.ac);tx('Принцип первый',14,64,37,20,24,true);tx('Принцип второй',56,64,38,20,24,true);tx('Призыв к действию',14,90,80,7,17,false,accent);
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());
