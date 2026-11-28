@@ -32,7 +32,7 @@ for(const [key,id] of Object.entries({opacity:'elementOpacity',italic:'elementIt
 $('elementOpacity').oninput=()=>{$('elementOpacityValue').textContent=$('elementOpacity').value+'%'};
 $('resetEffects').onclick=()=>{const a=freeItems(),o=a[elementIndex];if(!o)return;a[elementIndex]=validElements([{...o,opacity:100,italic:false,underline:false,align:'left',fontFace:'',lineSpacing:115,letterSpacing:0,verticalAlign:'mid',shadow:'none'}])[0];changed()};
 function recommend(s){const l=lines(s.body),p=pairs(s.body);if(s.layout==='free')return 'free';if(s.image)return 'image';if(l.length>=2&&l.length<=7&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2)return 'comparison';if(p.length>=2&&p.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90))return 'process';return s.layout==='title'||s.layout==='quote'?s.layout:'body'}
-$('autoLayout').onclick=()=>{const s=slide(),next=recommend(s);if(next===s.layout){notice('Текущий макет уже подходит по структуре данных');return}if(!confirm('Применить макет: '+[...$('layout').options].find(o=>o.value===next).text+'? Текст не будет изменён.'))return;s.layout=next;changed()};
+$('autoLayout').onclick=()=>{const s=slide(),next=recommend(s);if(next===s.layout){notice('Текущий макет уже подходит по структуре данных');return}if(!confirm('Применить макет: '+[...$('layout').options].find(o=>o.value===next).text+'? Текст не будет изменён.'))return;s.layout=next;delete s.cover;changed()};
 // Estimate text contrast only on known solid backgrounds; photos and partial overlaps are uncertain.
 function freeTextBackground(s,o,t){let bg=t.bg;for(const other of s.elements||[]){if(other===o)break;if(other.hidden||other.kind==='text'||effectOpacity(other)===0)continue;const overlap=other.x<o.x+o.w&&o.x<other.x+other.w&&other.y<o.y+o.h&&o.y<other.y+other.h;if(!overlap)continue;const covers=['rect','roundRect'].includes(other.kind)&&other.x<=o.x&&other.y<=o.y&&other.x+other.w>=o.x+o.w&&other.y+other.h>=o.y+o.h;if(covers){const opacity=effectOpacity(other);bg=opacity===100?other.color:bg?blendedColor(other.color,bg,opacity):null}else bg=null}return bg}
 function inspect(s){const t=themeOf(s),r=[];if(s.layout==='free'){if(!s.elements?.some(o=>!o.hidden))r.push('Пустой холст');for(const o of s.elements||[])if(!o.hidden&&o.kind==='text'&&o.text.trim()){const start=t.gradient==='horizontal'?o.x/100:o.y/100,end=t.gradient==='horizontal'?(o.x+o.w)/100:(o.y+o.h)/100;const bgs=gradientColors(t,start,end).map(bg=>freeTextBackground(s,o,{...t,bg})).filter(Boolean);if(bgs.some(bg=>contrast(bg,blendedColor(o.color,bg,effectOpacity(o)))<4.5))r.push('Низкий контраст текста свободного элемента (известный фон)')}return [...new Set(r)]}if(!s.heading.trim())r.push('Нет заголовка');if(s.heading.length>95)r.push('Длинный заголовок');if(themeContrast(t,t.fg)<4.5)r.push('Низкий контраст текста');if(s.layout==='body'&&(lines(s.body).length>8||s.body.length>440))r.push('Перегруженный текст');if(s.layout==='chart'){if(!chartData(s.body).length||chartData(s.body).length!==lines(s.body).length)r.push('Некорректные данные диаграммы');if(!s.source.trim())r.push('Не указан источник диаграммы')}if(s.layout==='image'&&!s.image)r.push('Нет изображения');if(s.layout==='image'&&s.image&&!s.imageAlt)r.push('Нет описания изображения');if(s.layout==='comparison'&&comparisonData(s.body).length!==2)r.push('Нужны две колонки');if(['process','metrics'].includes(s.layout)&&pairs(s.body).length>4)r.push('Больше четырёх карточек');return r}
@@ -79,7 +79,9 @@ function convertToFreeSlide(source,t){
  if(!valid||elements.length>40)return null;
  const normalized=validElements(elements);
  if(normalized.length!==elements.length||elements.some((e,i)=>e.kind==='text'&&e.text!==normalized[i].text||e.kind==='photo'&&(e.image!==normalized[i].image||e.alt!==normalized[i].alt)))return null;
- return {...source,layout:'free',...(source.layout==='title'?{cover:true}:{}),elements:normalized};
+ const next={...source,layout:'free',elements:normalized};
+ if(source.layout==='title')next.cover=true;else delete next.cover;
+ return next;
 }
 window.freeTextChunks=freeTextChunks;
 window.convertToFreeSlide=convertToFreeSlide;
@@ -100,7 +102,7 @@ $('layout').onchange=()=>{
  if(s.layout==='free'&&s.elements?.length){
   if(project.slides.length>=100){restore();notice('Лимит 100 слайдов: свободный оригинал защищён. Освободите место для копии.');return}
   if(!confirm('Создать рядом слайд в выбранном макете на основе исходных полей? Свободный оригинал и все его объекты останутся без изменений.')){restore();return}
-  const clone={...s,layout:next,elements:[]};
+  const clone={...s,layout:next,elements:[]};delete clone.cover;
   // Recover a unique photograph only for the image layout; never guess among several.
   if(next==='image'&&!clone.image){const photos=s.elements.filter(o=>o.kind==='photo'&&!o.hidden&&(o.opacity??100)>0);if(photos.length===1){clone.image=photos[0].image;clone.imageAlt=photos[0].alt}}
   project.slides.splice(selected+1,0,clone);selected++;changed();return;
