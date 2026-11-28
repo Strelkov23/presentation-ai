@@ -9,11 +9,15 @@ from pptx import Presentation
 OUT=Path('browser-real')
 OUT.mkdir(exist_ok=True)
 URL='http://127.0.0.1:8765/'
+MODEL=os.environ.get('BROWSER_TEST_MODEL','1.5b')
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel='chromium',headless=True,args=[
-        '--enable-unsafe-webgpu','--enable-unsafe-swiftshader',
-        '--use-angle=swiftshader','--use-webgpu-adapter=swiftshader',
-        '--disable-dev-shm-usage','--no-sandbox'])
+    args=['--disable-dev-shm-usage','--no-sandbox']
+    if MODEL=='cpu':
+        args+=['--disable-gpu']
+    else:
+        args+=['--enable-unsafe-webgpu','--enable-unsafe-swiftshader',
+               '--use-angle=swiftshader','--use-webgpu-adapter=swiftshader']
+    browser=pw.chromium.launch(channel='chromium',headless=True,args=args)
     p=browser.new_page(viewport={'width':1440,'height':1000})
     errors=[]
     console=[]
@@ -28,7 +32,8 @@ with sync_playwright() as pw:
           return a?{available:true,features:[...a.features],info:a.info?.description||''}:{available:false};
         }""")
         (OUT/'adapter.json').write_text(json.dumps(adapter,ensure_ascii=False),encoding='utf-8')
-        model=os.environ.get('BROWSER_TEST_MODEL','1.5b')
+        model=MODEL
+        print('Backend under test:',model,'Adapter:',adapter,flush=True)
         if model!='cpu':
             assert adapter['available'],'No WebGPU adapter on this runner'
         p.evaluate('simplifyPublicStudio()')

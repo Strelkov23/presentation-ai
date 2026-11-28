@@ -7,7 +7,7 @@ async function initialize(){
  if(loading)return;
  loading=true;
  try{
-  const lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.4');
+  const lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.4/dist/transformers.web.js');
   lib.env.allowLocalModels=false;
   // GitHub Pages does not provide cross-origin isolation for WASM threads.
   lib.env.backends.onnx.wasm.numThreads=1;

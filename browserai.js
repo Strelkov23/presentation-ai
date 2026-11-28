@@ -3,7 +3,7 @@
  const RUNTIME='https://esm.run/@mlc-ai/web-llm@0.2.86';
  const MODELS={'0.5b':'Qwen2.5-0.5B-Instruct','1.5b':'Qwen2.5-1.5B-Instruct','3b':'Qwen2.5-3B-Instruct','7b':'Qwen2.5-7B-Instruct'};
  let engine=null,loaded='',loading=null,worker=null,abortCurrent=null;
- const dead=new WeakSet(),streamingEngines=new WeakSet();
+ const dead=new WeakSet(),streamingEngines=new WeakSet(),cpuEngines=new WeakSet();
  function bounded(promise,ms,label,onAbort=()=>{}){
   return new Promise((resolve,reject)=>{
    let done=false;
@@ -79,7 +79,7 @@
      w.addEventListener('error',()=>reject(Error('Не удалось запустить процессорный движок.')),{once:true});
      w.postMessage({kind:'cpu-init'});
     }),720000,'Облегчённая модель не загрузилась за 12 минут.',discardWorker);
-    engine=createCpuEngine(w);streamingEngines.add(engine);loaded='cpu';
+    engine=createCpuEngine(w);streamingEngines.add(engine);cpuEngines.add(engine);loaded='cpu';
     progress('Облегчённая модель готова.');return engine;
    }catch(e){discardWorker();throw e}
   })();
@@ -355,7 +355,7 @@
   }catch(error){
    // Default mode can fall back automatically, but never discard a recovered
    // partial deck, override an explicit larger model, or retry a cancellation.
-   if(!active()||request.model!=='1.5b'||loaded==='cpu'||error.partialDeck||error.message==='Создание отменено.'||(e&&!dead.has(e)))throw error;
+   if(!active()||request.model!=='1.5b'||!navigator.gpu||loaded==='cpu'||(e&&cpuEngines.has(e))||error.partialDeck||error.message==='Создание отменено.'||(e&&!dead.has(e)))throw error;
    progress('Ускорение видеокартой не сработало. Переключаемся на облегчённую модель на процессоре…');
    const cpu=await prepareCpu(progress);
    if(!active())throw Error('Создание отменено.');
