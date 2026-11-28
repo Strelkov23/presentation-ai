@@ -18,6 +18,9 @@ class AI(unittest.TestCase):
         with patch.object(server,'local_api',side_effect=fake):
             http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler);thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start();base='http://127.0.0.1:'+str(http.server_port);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
             def call(path,payload=None,headers=None):
+                # Wait until the previous request's finally block releases the lock.
+                # Reading an HTTP response is not a synchronization barrier for that thread.
+                with server.LOCK:pass
                 req=urllib.request.Request(base+path,data=None if payload is None else json.dumps(payload).encode(),headers=headers or {'Content-Type':'application/json'});return opener.open(req,timeout=5)
             try:
                 self.assertEqual(json.load(call('/api/models'))['models'],['local:7b']);self.assertIn(b'Presentation AI',call('/').read());self.assertEqual(len(json.load(call('/api/generate',{'model':'local:7b','topic':'Тема','count':5}))['slides']),2)

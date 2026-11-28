@@ -23,7 +23,7 @@ window.creationImageArtDirection=imageArtDirection;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
 // Select separated positions first; keep all remaining candidates as fallbacks.
 function spacedOrder(entries,limit,mode){
@@ -94,6 +94,16 @@ function alternatives(s,theme,i){
  return options;
 }
 window.creationImageAlternatives=alternatives;
+function recommendImageLayout(s,options,i){
+ const fit=imageFit(s.image,0,0,1,1),ratio=fit.w/fit.h;
+ const side=i%2?'справа':'слева',other=i%2?'слева':'справа';
+ const sideLabels=['По пропорциям · фото '+side,'По пропорциям · фото '+other];
+ // Wide images get horizontal space when there is little accompanying text.
+ const labels=ratio>=1.35&&s.body.length<=100?['По пропорциям · фото над текстом',...sideLabels]:sideLabels;
+ for(const label of labels){const index=options.findIndex(o=>o.label===label);if(index>=0)return index}
+ return 0;
+}
+window.recommendCreationImageLayout=recommendImageLayout;
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
@@ -103,7 +113,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
  const deck=validate(original),mode=by('creationImages').value,limit=Number(by('creationImageCount').value)||4,distribution=by('creationImageDistribution').value,frozen=signature(),session={stop:false,cancel:false,resolve:null},rows=[],errors=[];active=session;window.creationImagesBusy=true;
  const current=()=>!session.cancel&&!by('gen').hidden&&signature()===frozen;
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
- const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
+ const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
  let chars=0,assets=[],ready=false,attempts=0;
  try{
@@ -111,7 +121,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(!current())return null;
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
   const used=new Set();
-  const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value;
+  const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value,composition=by('creationImageComposition').value;
   const generated=new Set(generatedIndices);
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
@@ -147,7 +157,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
    let choices=[];const row={i,next,check},credit=E('p','muted',caption);
    function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
-   function setImage(s,creditText){choices=alternatives(s,deck.theme,i);layout.replaceChildren();choices.forEach((v,j)=>layout.append(new Option(v.label,String(j))));credit.textContent=creditText;show()}
+   function setImage(s,creditText){choices=alternatives(s,deck.theme,i);layout.replaceChildren();const preferred=recommendImageLayout(s,choices,i);choices.forEach((v,j)=>layout.append(new Option(v.label+(j===preferred&&preferred?' · рекомендуется':''),String(j))));layout.value=String(composition==='adaptive'?preferred:0);credit.textContent=creditText;show()}
    card.append(label);
    if(imageChoices.length){
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
