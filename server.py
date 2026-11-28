@@ -152,7 +152,7 @@ def revise_text(data):
     original=text(data.get('original'),1500,'исходный текст',True)
     instruction=text(data.get('instruction'),1000,'задание',True)
     limit=data.get('limit')
-    if type(limit) is not int or limit not in (180,500,1500):raise ValueError('Некорректный лимит текста')
+    if type(limit) is not int or not 1<=limit<=1500:raise ValueError('Некорректный лимит текста')
     if len(original)>limit:raise ValueError('Исходный текст превышает лимит')
     if model not in models():raise ValueError('Модель не установлена локально или не разрешена')
     prompt=('Отредактируй только переданный текст слайда по instruction. '
