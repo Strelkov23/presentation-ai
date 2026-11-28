@@ -18,7 +18,13 @@ function syncFree(){const panel=$('freePanel');panel.hidden=slide().layout!=='fr
 function addElement(kind,preset={}){if(slide().layout!=='free'){notice('Сначала успешно преобразуйте слайд в свободный холст.');return}const items=freeItems();if(items.length>=40){notice('Максимум 40 элементов на слайде');return}const t=themeOf(slide());items.push(validElements([{kind,text:kind==='text'?'Новый текст':'',x:10,y:15,w:40,h:15,font:24,color:kind==='text'?t.fg:t.ac,bold:false,...preset}])[0]);elementIndex=items.length-1;changed()}
 for(const [id,kind] of [['addText','text'],['addRect','rect'],['addEllipse','ellipse']])$(id).onclick=()=>addElement(kind);
 $('elementSelect').onchange=()=>{elementIndex=Number($('elementSelect').value);syncFree()};$('elementDelete').onclick=()=>{freeItems().splice(elementIndex,1);changed()};$('elementFront').onclick=()=>{const items=freeItems();items.push(...items.splice(elementIndex,1));elementIndex=items.length-1;changed()};
-for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor',bold:'elementBold'}))$(id).onchange=()=>{const items=freeItems();if(!items[elementIndex])return;items[elementIndex]=validElements([{...items[elementIndex],[key]:key==='bold'?$(id).checked:$(id).value}])[0];changed()};
+for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor',bold:'elementBold'}))$(id).onchange=()=>{const items=freeItems(),item=items[elementIndex];if(!item)return;
+ if(key==='text'&&window.revisionTarget&&window.revisedSlide){
+  const target=window.revisionTarget(slide(),null,elementIndex),value=$(id).value,next=target&&window.revisedSlide(slide(),target,value);
+  if(next){Object.assign(slide(),next);changed();return}
+  if(!target||target.mapping?.kind!=='independent'||value.trim()){syncFree();notice('Текст не изменён: поле защищено или нарушены ограничения исходного содержания.');return}
+ }
+ items[elementIndex]=validElements([{...item,[key]:key==='bold'?$(id).checked:$(id).value}])[0];changed()};
 $('stage').addEventListener('pointerdown',e=>{const node=e.target.closest('[data-element]');if(!node||slide().layout!=='free'||e.button!==0)return;e.preventDefault();elementIndex=Number(node.dataset.element);syncFree();const target=slide(),item=freeItems()[elementIndex],r=node.parentElement.getBoundingClientRect(),startX=e.clientX,startY=e.clientY,x=item.x,y=item.y;node.setPointerCapture(e.pointerId);const move=ev=>{item.x=Math.round(clamp(x+(ev.clientX-startX)/r.width*100,0,100-item.w,x)*10)/10;item.y=Math.round(clamp(y+(ev.clientY-startY)/r.height*100,0,100-item.h,y)*10)/10;node.style.left=item.x+'%';node.style.top=item.y+'%';$('elementX').value=item.x;$('elementY').value=item.y};const end=()=>{node.removeEventListener('pointermove',move);node.removeEventListener('pointerup',end);node.removeEventListener('pointercancel',end);if(slide()===target&&(item.x!==x||item.y!==y))changed()};node.addEventListener('pointermove',move);node.addEventListener('pointerup',end);node.addEventListener('pointercancel',end)});
 function exportFree(p,ppt,s,t,warn=()=>{}){for(const o of s.elements||[]){if(o.hidden)continue;const geo={x:o.x*13.333333/100,y:o.y*7.5/100,w:o.w*13.333333/100,h:o.h*7.5/100},transparency=100-effectOpacity(o);if(o.kind==='text'){if(transparency<100&&o.text.trim()){const fitted=exportTextFit(o.text,geo.w,geo.h,o.font,o.fontFace||t.font,o.bold,o),estimate=fitted.size;if(!fitted.fits)warn('Свободный текстовый объект может не поместиться даже при 8 pt.');const role=o.y>=87?'footer':o.y<15&&o.font>=20?'heading':o.y<15?'label':'body';warn(exportFontWarning(o.text,estimate,o.font,role));}p.addText(o.text,{...geo,fontFace:o.fontFace||t.font,fontSize:o.font,color:col(o.color),transparency,bold:o.bold,italic:!!o.italic,underline:o.underline?{style:'sng'}:false,align:o.align||'left',margin:0,fit:'shrink',valign:o.verticalAlign||'mid',lineSpacingMultiple:(o.lineSpacing??115)/100,charSpacing:o.letterSpacing??0});}else if(o.kind==='photo')p.addImage({data:o.image,...imageFit(o.image,geo.x,geo.y,geo.w,geo.h),transparency,altText:o.alt||'Иллюстрация'});else p.addShape(ppt.ShapeType[o.kind]||ppt.ShapeType.rect,{...geo,fill:{color:col(o.color),transparency},line:{color:col(o.color),transparency:100},...(shadowSpec[o.shadow]?{shadow:{...shadowSpec[o.shadow]}}:{})})}}
 function syncEffects(o){$('elementOpacity').value=effectOpacity(o);$('elementOpacityValue').textContent=effectOpacity(o)+'%';$('elementItalic').checked=!!o.italic;$('elementUnderline').checked=!!o.underline;$('elementAlign').value=o.align||'left';$('elementFontFace').value=o.fontFace||'';$('elementLineSpacing').value=o.lineSpacing??115;$('elementLetterSpacing').value=o.letterSpacing??0;$('elementVerticalAlign').value=o.verticalAlign||'mid';$('elementShadow').value=o.shadow||'none';$('textEffects').hidden=o.kind!=='text';$('shapeEffects').hidden=o.kind==='text'||o.kind==='photo';$('photoEffects').hidden=o.kind!=='photo';$('photoAlt').value=o.alt||'';$('elementColor').disabled=o.kind==='photo';}
@@ -33,6 +39,7 @@ function inspect(s){const t=themeOf(s),r=[];if(s.layout==='free'){if(!s.elements
 $('audit').onclick=()=>{const panel=$('auditResults');panel.replaceChildren();let total=0;for(const [i,s] of project.slides.entries()){const problems=inspect(s);if(!problems.length)continue;total+=problems.length;const row=E('div','auditrow');row.append(E('strong','',`Слайд ${i+1}: ${s.heading}`));for(const p of problems)row.append(E('div','muted',p));const btn=E('button','','Перейти к слайду');btn.onclick=()=>{selected=i;refresh();$('auditDialog').hidden=true};row.append(btn);panel.append(row)}panel.prepend(E('p','',total?`Замечаний: ${total}`:'Структурных замечаний не найдено. Факты не проверялись.'));$('auditDialog').hidden=false};$('auditClose').onclick=()=>$('auditDialog').hidden=true;
 // Convert without silently truncating the 1500-character body to a 500-character object.
 function freeTextChunks(value,limit=500){
+ limit=Math.max(2,Math.min(500,Math.floor(Number(limit)||500)));
  const parts=[];let rest=String(value||'');
  while(rest.length>limit){
   let end=limit;const cut=rest.lastIndexOf('\n',limit-1);
@@ -60,11 +67,11 @@ function convertToFreeSlide(source,t){
  text(source.kicker,6,3,88,7,14,10,false,ac);
  text(source.heading,6,11,88,21,34,20,true);
  elements.push({kind:'rect',x:6,y:33,w:14,h:0.6,color:ac});
- if(picture)elements.push({kind:'photo',image:source.image,alt:source.imageAlt,x:right?51:6,y:38,w:43,h:48});
+ if(picture)elements.push({kind:'photo',image:source.image,alt:source.imageAlt||'',x:right?51:6,y:38,w:43,h:48});
  const parts=freeTextChunks(source.body),total=parts.reduce((n,v)=>n+Math.max(1,v.length),0);
  let y=37;
  for(const part of parts){
-  const h=parts.length===1?49:49*Math.max(1,part.length)/total;
+  const h=parts.length===1?49:5+(49-5*parts.length)*Math.max(1,part.length)/total;
   if(h<5){valid=false;break}
   text(part,x,y,w,h,24,16);y+=h;
  }
