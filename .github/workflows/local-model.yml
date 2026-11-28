@@ -47,7 +47,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    # Playwright 1.57 supports Ubuntu 24.04, not the floating 26.04 runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
       MODEL: ${{ inputs.model || 'qwen2.5:1.5b' }}

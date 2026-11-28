@@ -22,7 +22,8 @@ with sync_playwright() as pw:
     report=json.loads(dl.value.path().read_text(encoding='utf-8'))
     assert report==p.evaluate('proofExpected')
     p.click('#generatedProofCancel')
-    assert p.evaluate('async()=>await proofPromise') is False
+    assert p.evaluate('async()=>await proofPromise') is None
+    assert p.locator('#generatedProof').count()==0
     assert p.evaluate('JSON.stringify(project)')==before
     b.close()
     print('PASS: generation proof warnings, filter, source details, report export, non-destructive cancel')
