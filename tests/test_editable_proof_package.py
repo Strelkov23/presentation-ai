@@ -33,5 +33,24 @@ with sync_playwright() as pw:
     assert result['slides'][1]['body']=='Новый текст'
     assert result['slides'][1]['source']=='Учебный материал' and result['slides'][1]['notes']=='Доклад'
     assert page.evaluate('JSON.stringify(project)===proofBefore')
+    # After 26 effective edits, undo restores only the last 25. Reset still
+    # has to reach the original state without changing the existing project.
+    page.evaluate("()=>{window.proofPending=previewGeneratedDeck(proofDeck,'Проверка длинной истории')}")
+    for i in range(26):
+        card=page.locator('#generatedProofGrid [data-proof-index="1"]')
+        card.get_by_text('Уточнить текст',exact=True).click()
+        card.get_by_label('Текстовое поле слайда 2').select_option('1')
+        card.get_by_label('Новый текст слайда 2').fill(f'Правка {i}')
+        card.get_by_role('button',name='Сохранить текст в черновике').click()
+    for _ in range(25):
+        page.click('#generatedProofUndo')
+    assert page.locator('#generatedProofUndo').is_disabled()
+    assert page.locator('#generatedProofReset').is_enabled()
+    page.click('#generatedProofReset')
+    assert page.locator('#generatedProofReset').is_disabled()
+    page.click('#generatedProofApply')
+    restored=page.evaluate('async()=>await proofPending')
+    assert restored['slides'][1]['body']=='Исходный текст'
+    assert page.evaluate('JSON.stringify(project)===proofBefore')
     browser.close()
     print('PASS: editable proof isolation, reorder, undo, text edit, removal and confirmed draft')
