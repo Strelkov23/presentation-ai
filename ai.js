@@ -30,11 +30,24 @@ ui('genmode').onchange=mode;
 function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genGenre','aimodel','genmode','creationImages','creationImageCount','creationImageDistribution'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
+const profiles={
+ auto:[['research','Научный доклад'],['decision','Аналитическая записка'],['learning','Учебное объяснение']],
+ overview:[['thematic','Тематический обзор'],['audience','Вопросы аудитории'],['concept','Центральная идея']],
+ learning:[['learning','Объяснение понятий'],['practical','Практическое применение'],['audience','Вопросы учащихся']],
+ story:[['narrative','Связное повествование'],['chronology','Развитие событий'],['thematic','Темы и образы']],
+ creative:[['concept','Концепция и образы'],['narrative','История идеи'],['audience','Восприятие аудиторией']],
+ tutorial:[['practical','Пошаговое применение'],['learning','Объяснение принципов'],['audience','Типичные вопросы']],
+ product:[['audience','Потребности аудитории'],['concept','Концепция продукта'],['practical','Применение продукта']],
+ report:[['thematic','Результаты по направлениям'],['chronology','Ход работы'],['decision','Решения и риски']],
+ research:[['research','Методология и результаты'],['thematic','Тематический анализ'],['learning','Объяснение результатов']]
+};
+function selectedProfiles(genre){return profiles[genre]||profiles.auto}
+window.generationProfiles=selectedProfiles;
 async function compareContent(params,theme,autoFinish){
  const id=++runId,frozen=snapshot(),list=ui('variantList'),seen=new Set(),actions=[];let completed=0,failed=0;
  const current=()=>id===runId&&!ui('gen').hidden&&snapshot()===frozen;
  stop=false;list.replaceChildren();ui('variantStop').disabled=false;
- try{for(const [perspective,label] of [['research','Научный доклад'],['decision','Аналитическая записка'],['learning','Учебное объяснение']]){
+ try{for(const [perspective,label] of selectedProfiles(params.genre)){
   if(stop||!current())break;
   message(`Создание ${completed+failed+1} из 3: ${label}…`);
   try{
