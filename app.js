@@ -11,6 +11,12 @@ for(const t of [...themes]){
 // Additional palettes, each with a light/dark and classic/frame/stripe composition.
 const paletteExtras=[['Морская','#117f98'],['Янтарная','#a15b13'],['Сливовая','#814da0'],['Изумрудная','#16805d'],['Коралловая','#b74e49'],['Стальная','#526e91'],['Индиго','#4859b2'],['Оливковая','#657c38']];
 for(const t of themes.filter(t=>t.id===t.family))for(const [i,[name,ac]] of paletteExtras.entries())for(const dark of [false,true]){const style=['classic','frame','stripe'][i%3];themes.push({...t,id:`${t.id}-p${i}${dark?'d':'l'}`,name:`${t.name} / ${name} · ${dark?'тёмная':'светлая'}`,bg:dark?mix('#111827',ac,.13):mix('#ffffff',ac,.07),fg:dark?'#f8fafc':'#172033',ac:dark?mix(ac,'#ffffff',.47):mix(ac,'#172033',.30),style})}
+// Coordinated role-specific design systems, separate from generated palette variants.
+for(const [id,name,bg,fg,ac,font] of [
+ ['system-journal','Журнал / авторская композиция','#f5eee4','#2e2b27','#925039','Georgia'],
+ ['system-studio','Студия / контрастная типографика','#141c2c','#f6f7fb','#b5e3b2','Arial'],
+ ['system-academic','Монография / научная композиция','#f7f8fa','#1b2b45','#285c89','Georgia']
+]){themes.push({id,name,bg,fg,ac,font,family:id,style:'classic'});families.push({id,name})}
 const layouts=['title','body','metrics','chart','process','quote','image','comparison','free'],fonts=['Arial','Georgia','Verdana','Trebuchet MS','Calibri','Aptos','Cambria','Tahoma','Times New Roman','Courier New','Segoe UI','Century Gothic'];
 const blank=()=>({layout:'body',kicker:'',heading:'Новый слайд',body:'',source:'',notes:''});
 const initial=()=>({version:4,theme:{...themes[1]},slides:[

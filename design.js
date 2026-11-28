@@ -88,6 +88,71 @@ if(s.layout==='body'&&!s.image&&s.body&&!lines(s.body).some(r=>r.includes('|')||
 }
 const after=[...new Set(parts.flatMap((p,j)=>repairIssues(p,i+j)))];if(!actions.length||after.length>=before.length||!after.every(x=>before.includes(x)))return null;return {i,before,after,actions,parts}}
 // A purpose-built cover with the original title, subtitle and source retained.
+// Three coordinated design systems, with editable, content-preserving compositions.
+function systemComposition(s,t,i){
+ const family=t.family||t.id;
+ if(!['system-journal','system-studio','system-academic'].includes(family)||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
+ const cover=s.layout==='title',rows=lines(s.body);
+ if(!cover&&(s.layout!=='body'||!rows.length||rows.length>3||s.body.length>325||rows.some(v=>v.includes('|')||v.includes('→'))))return null;
+ const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),soft=mix(t.bg,t.ac,.22),on=accessible(ac,t.bg),tintFg=accessible(tint,fg);
+ const shape=(kind,x,y,w,h,color)=>a.push({kind,x,y,w,h,color});
+ const rect=(x,y,w,h,color)=>shape('rect',x,y,w,h,color);
+ let valid=true;
+ const tx=(v,x,y,w,h,pref,bold,color,min=16,align='left')=>{
+  if(!v.trim())return;
+  const font=exportTextSize(v,w*13.333333/100,h*7.5/100,pref,t.font,bold);
+  if(font<min)valid=false;
+  a.push({kind:'text',text:v,x,y,w,h,font,bold,color,align});
+ };
+ if(family==='system-journal'){
+  if(cover){
+   rect(5,7,90,.5,ac);rect(5,92,90,.5,ac);rect(70,13,25,73,tint);
+   shape('ellipse',74,19,17,30,soft);shape('ellipse',78,26,9,16,ac);rect(77,59,11,.6,ac);
+   tx(s.kicker,7,10,59,8,15,true,fg,11);
+   tx(s.heading,7,22,59,43,50,true,fg,27);
+   tx(s.body,7,69,59,18,24,false,fg,17);
+   tx(s.source,7,93,85,5,11,false,fg,9);
+  }else{
+   rect(6,5,88,.6,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
+   tx(s.heading,6,15,88,17,36,true,fg,22);
+   if(rows.length===1){rect(6,36,1.3,49,ac);rect(74,38,20,45,tint);shape('ellipse',78,48,12,22,soft);tx(rows[0],10,40,59,41,33,true,fg,20)}
+   else if(i%2===0){const w=(88-(rows.length-1)*4)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+4);rect(x,39,w,.6,ac);tx(v,x+1,43,w-2,39,26,false,fg,17)})}
+   else{const h=49/rows.length;rows.forEach((v,j)=>{const y=36+j*h;rect(6,y,2,h-2,ac);tx(v,11,y+1,81,h-2,28,false,fg,17)})}
+   rect(6,88,88,.4,ac);tx(s.source,6,92,88,5,11,false,fg,9);
+  }
+ }else if(family==='system-studio'){
+  if(cover){
+   rect(63,0,37,100,tint);shape('ellipse',69,14,25,45,soft);shape('ellipse',77,27,9,17,ac);rect(67,74,27,1,ac);
+   tx(s.kicker,7,9,52,9,16,true,fg,11);
+   tx(s.heading,7,22,52,46,49,true,fg,26);
+   tx(s.body,7,73,52,15,24,false,fg,17);tx(s.source,7,93,86,5,11,false,fg,9);
+  }else{
+   rect(5,6,3,7,ac);tx(s.kicker,11,6,83,7,13,false,fg,10);
+   tx(s.heading,6,15,88,17,37,true,fg,22);
+   if(rows.length===1){rect(6,37,88,45,ac);tx(rows[0],11,41,78,37,34,true,on,20)}
+   else if(i%2===0){const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,j===0?ac:tint);tx(v,9,y+1,82,h-4,27,j===0,j===0?on:tintFg,17)})}
+   else{const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,37,w,47,j===0?ac:tint);tx(v,x+2,41,w-4,39,25,j===0,j===0?on:tintFg,17)})}
+   tx(s.source,6,92,88,5,11,false,fg,9);
+  }
+ }else{
+  if(cover){
+   rect(7,8,86,.7,ac);rect(7,12,86,.25,ac);rect(7,88,86,.4,ac);
+   tx(s.kicker,8,16,84,8,15,true,fg,11,'center');
+   tx(s.heading,10,27,80,40,47,true,fg,26,'center');
+   tx(s.body,12,70,76,15,24,false,fg,17,'center');tx(s.source,7,92,86,5,11,false,fg,9,'center');
+  }else{
+   rect(6,5,88,.5,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
+   tx(s.heading,6,15,88,17,35,true,fg,22);
+   if(rows.length===1){rect(6,35,88,47,tint);rect(6,35,1,47,ac);tx(rows[0],11,39,78,39,32,false,tintFg,20)}
+   else{const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,.35,ac);tx(v,8,y+1,84,h-3,26,false,fg,17)})}
+   rect(6,88,88,.4,ac);tx(s.source,6,92,88,5,11,false,fg,9);
+  }
+ }
+ if(!valid)return null;
+ const next={...s,layout:'free',...(cover?{cover:true}:{}),elements:validElements(a)};
+ return safeVisual(s,next,i);
+}
+window.systemComposition=systemComposition;
 function editorialCover(s,t,i){
  if(s.layout!=='title'||s.image||s.elements?.length||!s.heading.trim())return null;
  const a=[],fg=accessible(t.bg,t.fg),accent=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12);
@@ -251,7 +316,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
    let appliedEditorial=false,appliedInfographic='';
-   const composition=safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
+   const composition=(part.layout==='title'?systemComposition(part,part.theme,result.length):null)||safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;
     const auto=structuredOnly=>{
@@ -265,6 +330,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
     if(!visual){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
      function* candidates(){
+      const system=systemComposition(part,part.theme,i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
       if($('genIcons')?.checked&&window.autoIconCandidate){
        const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);
        if(candidate&&safeVisual(part,candidate.slide,i)&&!repairIssues(candidate.slide,i).length)yield {slide:candidate.slide,kind:'icon',id:candidate.id};

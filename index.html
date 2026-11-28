@@ -871,7 +871,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   document.body.classList.add('public-studio');
   const dialog=by('gen').querySelector('.dialog'),fields=dialog.querySelector('.fields'),ai=by('aifields');
   const field=id=>{const el=by(id),label=dialog.querySelector('label[for="'+id+'"]'),box=document.createElement('div');if(label)box.append(label);box.append(el);return box};
-  const details=(title,nodes,id)=>{const d=document.createElement('details'),s=document.createElement('summary'),box=document.createElement('div');if(id)d.id=id;d.className='create-options';s.textContent=title;box.append(...nodes);d.append(s,box);return d};
+  const details=(title,nodes,id)=>{const d=document.createElement('details'),s=document.createElement('summary'),box=document.createElement('div');if(id)d.id=id;d.className='create-options';s.textContent=title;box.append(...nodes);d.append(s,box);const sync=()=>{box.hidden=!d.open};sync();d.addEventListener('toggle',sync);return d};
   const topic=by('topic').parentElement,material=by('material').parentElement,count=by('count').parentElement;
   const mode=field('genmode'),theme=field('genTheme'),modeHelp=by('aiModeHelp'),task=field('genTask'),models=by('browserModelFields'),localModels=by('localModelFields'),progress=by('aimsg');
   const action=by('makeai'),prepare=by('loadmodels'),cancel=by('cancelgen'),make=by('make'),footer=document.createElement('div');footer.className='create-footer';
@@ -886,7 +886,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   // The compact style selector drives the real palette field. Advanced palettes remain accessible.
   const quick=document.createElement('div'),quickLabel=document.createElement('label'),style=document.createElement('select');
   quickLabel.htmlFor=style.id='quickStyle';quickLabel.textContent='Стиль';
-  const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный']];
+  const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный'],['system-journal','Журнал · авторская композиция'],['system-studio','Студия · контраст и типографика'],['system-academic','Монография · научный стиль']];
   for(const [id,title] of styles)style.add(new Option(title,id));
   const other=new Option('Особый дизайн','custom');other.disabled=true;style.add(other);
   quick.append(quickLabel,style);
