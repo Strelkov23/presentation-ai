@@ -147,8 +147,11 @@ function materialSentenceParts(txt,allowNarrative=false){
  if(/^[\p{L}][\p{L}\p{N}\s()/–-]{0,40}[:：]\s*\S/u.test(txt)&&!(allowNarrative&&/^(?:учебные данные|исходные данные|условные данные|результаты|(?:три|четыре|пять|\d+) этапа?)\s*[:：]/iu.test(txt)))return [txt];
  const out=[];let start=0;
  for(const hit of txt.matchAll(/[.!?]\s+(?=[\p{Lu}«“])/gu)){
-  const end=hit.index+1,prefix=txt.slice(start,end);
-  if(hit[0][0]==='.'&&(/(?:^|[^\p{L}\p{N}])(?:г|гг|руб|тыс|млн|млрд|трлн|стр|рис|табл|им|см|др|ред|т|п|и|е|д|с|ст|проф|акад|доц|канд|докт|fig|etc|vs|e\.g|i\.e|no|pp|p)\.$/iu.test(prefix)||/(?:^|[^\p{L}])\p{Lu}\.$/u.test(prefix)))continue;
+  const end=hit.index+1,prefix=txt.slice(start,end),tail=txt.slice(hit.index+hit[0].length);
+  // A currency abbreviation can also terminate a sentence when the following
+  // clause explicitly starts a new independent measurement.
+  const metricBoundary=allowNarrative&&/\d[\d\s.,]*(?:тыс\.|млн\.?|млрд\.?|трлн\.?)?\s*руб\.$/iu.test(prefix)&&/^(?:Срок|Бюджет|Объём|Объем|Выпуск|Выручка|Прибыль|Затраты|Инвестиции|Стоимость|Потребление|Спрос|Цена|Расходы|Доходы)(?=\s|[:：])/u.test(tail)&&/\d/u.test(tail.split(/[.!?]/u)[0]);
+  if(!metricBoundary&&hit[0][0]==='.'&&(/(?:^|[^\p{L}\p{N}])(?:г|гг|руб|тыс|млн|млрд|трлн|стр|рис|табл|им|см|др|ред|т|п|и|е|д|с|ст|проф|акад|доц|канд|докт|fig|etc|vs|e\.g|i\.e|no|pp|p)\.$/iu.test(prefix)||/(?:^|[^\p{L}])\p{Lu}\.$/u.test(prefix)))continue;
   const part=prefix.trim();if(part)out.push(part);start=hit.index+hit[0].length;
  }
  const rest=txt.slice(start).trim();if(rest)out.push(rest);

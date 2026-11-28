@@ -1,5 +1,7 @@
 """Run test files in isolated processes, reporting failures without stopping early."""
 import argparse
+import ast
+import re
 import json
 import subprocess
 import sys
@@ -7,6 +9,18 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+def test_command(path):
+    """Use unittest discovery for TestCase modules, including those without a main guard."""
+    tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    def is_case(base):
+        return (isinstance(base, ast.Name) and base.id == 'TestCase') or (
+            isinstance(base, ast.Attribute) and base.attr == 'TestCase')
+    if any(is_case(base) for cls in classes for base in cls.bases):
+        return [sys.executable, '-m', 'unittest', 'discover', '-v', '-s', str(path.parent), '-p', path.name], 'unittest'
+    return [sys.executable, str(path)], 'script'
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,17 +38,25 @@ def main():
     results = []
     for path in files:
         start = time.monotonic()
+        kind = 'unknown'
         try:
-            completed = subprocess.run([sys.executable, str(path)], cwd=ROOT, stdout=subprocess.PIPE,
+            command, kind = test_command(path)
+            completed = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, timeout=args.timeout)
             log = completed.stdout
             status = 'pass' if completed.returncode == 0 else 'fail'
             code = completed.returncode
+            if kind == 'unittest' and not re.search(rb'Ran [1-9][0-9]* tests? in ', log):
+                status, code = 'fail', 1
+                log += b'\nERROR: no executed unittest cases detected.\n'
+        except (SyntaxError, UnicodeError) as exc:
+            log = str(exc).encode('utf-8')
+            status, code = 'fail', 1
         except subprocess.TimeoutExpired as exc:
             log = exc.stdout or b''
             status, code = 'timeout', None
         (output/(path.stem+'.log')).write_bytes(log)
-        row = dict(file=path.name, status=status, returncode=code,
+        row = dict(file=path.name, kind=kind, status=status, returncode=code,
                    seconds=round(time.monotonic()-start, 2))
         results.append(row)
         print(f"{status.upper():7} {path.name} ({row['seconds']} s)", flush=True)

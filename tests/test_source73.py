@@ -20,6 +20,8 @@ with sync_playwright() as pw:
     assert p.evaluate('v=>materialSentenceParts(v,true)',complex_claim)==[complex_claim]
     r=p.evaluate('v=>extractiveDeck("Доклад",v,5,{distribute:true})',strategy)
     assert r['actual']==5 and r['shortfall']==0,r
-    assert [s['body'] for s in r['deck'][1:]]==rows or r['used']==4,r
+    assert [s['body'] for s in r['deck'][1:]]==rows and r['used']==4,r
+    inline='Стоимость 2 млн руб. Российской Федерации.'
+    assert p.evaluate('v=>materialSentenceParts(v,true)',inline)==[inline]
     b.close()
     print('PASS: independent numeric entries and narrative paragraphs; protected structured fields')
