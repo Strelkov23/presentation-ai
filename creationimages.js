@@ -48,13 +48,23 @@ function spacedOrder(entries,limit,mode){
  return chosen;
 }
 window.creationImageOrder=spacedOrder;
-function fits(s,theme,i){const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);host.append(art);document.body.append(host);try{const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot');return !!c&&c.scrollHeight<=c.clientHeight+3&&c.scrollWidth<=c.clientWidth+3&&h.getBoundingClientRect().bottom<f.getBoundingClientRect().top;}finally{host.remove();}}
+function fits(s,theme,i){
+ const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);
+ host.append(art);document.body.append(host);
+ try{
+  const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot'),g=art.querySelector('.imagegrid');
+  if(!c||!h||!f||!g)return false;
+  const footer=f.getBoundingClientRect(),header=h.getBoundingClientRect(),grid=g.getBoundingClientRect();
+  const textFits=e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3;
+  return [c,h,f,...art.querySelectorAll('.kicker,.foot span')].every(textFits)&&header.bottom<=grid.top+2&&grid.bottom<=footer.top+2;
+ }finally{host.remove();}
+}
 // All alternatives reuse the same embedded bitmap; no extra inference or download.
 function editorialImage(s,t,style){
  const elements=[],fg=t.fg,ac=contrast(t.bg,t.ac)>=4.5?t.ac:fg,tint=mix(t.bg,t.ac,.12);
  let ok=true;
  const rect=(x,y,w,h,color)=>elements.push({kind:'rect',x,y,w,h,color});
- const tx=(text,x,y,w,h,font,bold,min=16)=>{if(!text)return;const size=exportTextSize(text,w*13.333333/100,h*7.5/100,font,t.font,bold);if(size<min)ok=false;elements.push({kind:'text',text,x,y,w,h,font:size,bold,color:fg})};
+ const tx=(text,x,y,w,h,font,bold,min=16)=>{if(!text)return;const fitted=exportTextFit(text,w*13.333333/100,h*7.5/100,font,t.font,bold),size=fitted.size;if(!fitted.fits||size<min)ok=false;elements.push({kind:'text',text,x,y,w,h,font:size,bold,color:fg})};
  const photo=(x,y,w,h)=>elements.push({kind:'photo',x,y,w,h,image:s.image,alt:s.imageAlt});
  // Fit the photograph in physical slide units, then convert to editor percentages.
  // Frame the actual image, not the unused area around it; never crop or resample.
@@ -97,9 +107,11 @@ function imageContentPreserved(source,next){
  if(next.layout==='image')return next.image===source.image;
  if(next.layout!=='free'||next.image)return false;
  const elements=next.elements||[],photos=elements.filter(o=>o.kind==='photo'&&!o.hidden&&(o.opacity??100)>0);
- const texts=new Set(elements.filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>String(o.text).trim().replace(/\s+/gu,' ')));
+ const texts=elements.filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>String(o.text).trim().replace(/\s+/gu,' '));
+ const expected=['heading','body','kicker','source'].map(k=>String(source[k]||'').trim().replace(/\s+/gu,' ')).filter(Boolean);
+ const complete=expected.every(value=>{const index=texts.indexOf(value);if(index<0)return false;texts.splice(index,1);return true});
  return photos.length===1&&photos[0].image===source.image&&photos[0].alt===source.imageAlt&&
- ['heading','body','kicker','source'].every(k=>!String(source[k]||'').trim()||texts.has(String(source[k]).trim().replace(/\s+/gu,' ')));
+ complete;
 }
 window.creationImageContentPreserved=imageContentPreserved;
 
