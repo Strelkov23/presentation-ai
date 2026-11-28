@@ -8,6 +8,11 @@ on:
       - 'pipeline.py'
       - 'benchmarks/run_browser.py'
       - 'benchmarks/universal_cases.json'
+      - 'benchmarks/cases.json'
+      - 'benchmarks/check.py'
+      - 'benchmarks/export_check.py'
+      - 'requirements-benchmark.txt'
+      - 'requirements.txt'
   workflow_dispatch:
     inputs:
       model:
@@ -59,7 +64,9 @@ jobs:
           python-version: '3.11'
       - name: Install local test dependencies
         run: |
-          python -m pip install -r requirements.txt playwright
+          python -m pip install -r requirements-benchmark.txt
+          python -m pip check
+          python benchmarks/run_browser.py --help
           python -m playwright install --with-deps chromium
       - name: Install Ollama and download model weights
         run: |
@@ -99,7 +106,7 @@ jobs:
             universal) suites=(--cases benchmarks/universal_cases.json) ;;
             *) exit 2 ;;
           esac
-          python benchmarks/run_browser.py --mode "$MODE" --model "$MODEL" --repeat "$REPEAT" "${suites[@]}" --output benchmark-real || code=$?
+          python benchmarks/run_browser.py --mode "$MODE" --model "$MODEL" --repeat "$REPEAT" "${suites[@]}" --theme auto --art auto --rhythm varied --output benchmark-real || code=$?
           echo "Benchmark exit code: $code"
           exit "$code"
       - name: Preserve real model outputs
