@@ -124,7 +124,31 @@ function renderEvidencePanel(){
 reportClose.onclick=()=>reportDialog.close();
 reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),proof_edited:!!lastReport.proofEdited,current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
-async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
+async function request(path, options={}){
+ if(!local)throw Error('Откройте Presentation AI через локальный сервер: Start-Presentation.cmd на Windows или python start.py.');
+ let r;
+ try{r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});}
+ catch(e){if(e.name==='TimeoutError'||e.name==='AbortError')throw Error('Превышено время ожидания. Проверьте работу локального сервера и модели.');throw Error('Нет связи с локальным сервером. Проверьте, запущены ли Presentation AI и Ollama.');}
+ let d;try{d=await r.json()}catch{throw Error('Локальный сервер вернул некорректный ответ. Проверьте адрес и перезапустите сервер.')}
+ if(!r.ok)throw Error(typeof d?.error==='string'?d.error:'Ошибка локального сервера (HTTP '+r.status+')');
+ return d;
+}
+function modelNames(d){
+ if(!Array.isArray(d?.models)||d.models.some(n=>typeof n!=='string'))throw Error('Сервер вернул некорректный список моделей.');
+ return [...new Set(d.models.map(n=>n.trim()).filter(Boolean))];
+}
+function showModels(names){
+ const select=ui('aimodel'),previous=select.value;
+ select.replaceChildren();
+ if(names.length>1&&!names.includes(previous)){
+  const prompt=document.createElement('option');prompt.value='';prompt.textContent='Выберите локальную модель';prompt.disabled=true;select.append(prompt);
+ }
+ for(const name of names){const opt=document.createElement('option');opt.value=name;opt.textContent=name;select.append(opt)}
+ if(names.includes(previous))select.value=previous;
+ else select.value=names.length===1?names[0]:'';
+}
+let modelLookup=0;
+
 ui('genmode').onchange=mode;
 function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
@@ -190,8 +214,19 @@ async function compareContent(params,theme,autoFinish){
  }finally{ui('variantStop').disabled=true}
 }
 
-ui('loadmodels').onclick=async()=>{try{message('Проверка локальных моделей…');const d=await request('/api/models');ui('aimodel').replaceChildren();for(const n of d.models){const opt=document.createElement('option');opt.value=n;opt.textContent=n;ui('aimodel').append(opt)}message(d.models.length?'Найдены локальные модели.':'Нет установленных локальных моделей.')}catch(e){message(e.message)}};
-ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const m=await request('/api/models');if(m.models.length!==1)throw Error(m.models.length?'Найдено несколько моделей. Нажмите «Найти модели» и выберите одну.':'Нет установленных локальных моделей.');model=m.models[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};
+ui('loadmodels').onclick=async()=>{
+ if(busy)return;
+ const lookup=++modelLookup,dialogRun=runId;
+ ui('loadmodels').disabled=true;ui('makeai').disabled=true;
+ try{
+  message('Проверка локальных моделей…');
+  const names=modelNames(await request('/api/models'));
+  if(lookup!==modelLookup||dialogRun!==runId||ui('gen').hidden)return;
+  showModels(names);message(names.length>1?'Выберите нужную локальную модель.':names.length?'Найдена локальная модель.':'Нет установленных локальных моделей. Установите модель в Ollama.');
+ }catch(e){if(lookup===modelLookup&&dialogRun===runId&&!ui('gen').hidden)message(e.message)}
+ finally{if(lookup===modelLookup&&!busy){ui('loadmodels').disabled=false;ui('makeai').disabled=false}}
+};
+ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const names=modelNames(await request('/api/models'));if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');if(names.length!==1){showModels(names);message(names.length?'Выберите модель из списка и снова нажмите «Создать с ИИ».':'Нет установленных локальных моделей. Установите модель в Ollama.');return}model=names[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};
 
 // Targeted text revision: preserve all non-text properties and never overwrite a source label.
 function revisionMetadata(s,index){
