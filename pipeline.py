@@ -208,6 +208,30 @@ def repair_priority(slides, material, count):
     return (abs(len(slides)-count),len(numeric['absent'])+len(numeric['notes_only']),len(actionable))
 
 
+def clean_model_markup(value):
+    """Remove only unambiguous heading and paired bold markup, not separators."""
+    value=re.sub(r'(?m)^([ \t]*)#{1,6}[ \t]+',r'\1',value)
+    return re.sub(r'(?<![\w*])\*\*([^*\n]+)\*\*(?![\w*])',r'\1',value)
+
+
+def improve_model_headings(slides):
+    """Use a verbatim existing thesis for a generic heading; never invent facts."""
+    generic=re.compile(r'(?:слайд|ключевые фрагменты|основные тезисы|информация|часть)(?:\s*[·:–—-]?\s*\d+)?',re.I)
+    occupied={s['heading'].casefold().strip() for s in slides}
+    for i,s in enumerate(slides):
+        if not i or s['layout']!='body' or not generic.fullmatch(s['heading'].strip()):continue
+        for row in s['body'].splitlines():
+            candidate=row.strip()
+            if (12<=len(candidate)<=85 and not generic.fullmatch(candidate)
+                    and candidate.casefold() not in occupied and '|' not in candidate
+                    and re.search(r'[А-Яа-яЁёA-Za-z]',candidate)
+                    and not re.match(r'^[-*#]|\d+[.)]\s',candidate)):
+                s['heading']=candidate
+                occupied.add(candidate.casefold())
+                break
+    return slides
+
+
 def audit(slides, material, count):
     warnings=[]; seen=set(); bodies=set(); nums=material_numbers(material)
     def warn(i,msg): warnings.append({'slide':i,'message':msg})

@@ -37,8 +37,9 @@ def validate_slides(data, count):
     for i, s in enumerate(data['slides']):
         if not isinstance(s,dict): raise ValueError('Некорректный слайд')
         layout=s.get('layout','body'); layout=layout if isinstance(layout,str) and layout in ALLOWED_LAYOUTS else 'body'
-        result.append({'layout':'title' if i==0 else ('body' if layout=='title' else layout), 'heading':text(s.get('heading'),180,'heading',True),'body':text(s.get('body',''),1500,'body'),'notes':text(s.get('notes',''),10000,'notes'),'source':'','kicker':'Черновик ИИ · требует проверки'})
-    return result
+        result.append({'layout':'title' if i==0 else ('body' if layout=='title' else layout), 'heading':pipeline.clean_model_markup(text(s.get('heading'),180,'heading',True)),'body':pipeline.clean_model_markup(text(s.get('body',''),1500,'body')),'notes':text(s.get('notes',''),10000,'notes'),'source':'','kicker':'Черновик ИИ · требует проверки'})
+    if any(not s['heading'].strip() for s in result):raise ValueError('Пустой заголовок после удаления разметки')
+    return pipeline.improve_model_headings(result)
 
 def generate(data):
     if not isinstance(data,dict): raise ValueError('Ожидается объект JSON')

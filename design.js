@@ -174,7 +174,9 @@ function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null,r
  const familyPenalty=v=>lastFamily&&editorialFamily(n,v)===lastFamily?1:0;
  const weights=rhythm==='calm'?[0,0,0]:rhythm==='varied'?[5,4,4]:[2,2,2];
  const orderCost=v=>preference.indexOf(v)+weights[0]*familyPenalty(v)+weights[1]*Math.min(2,usage.get(key+':'+v)||0)+weights[2]*Number(last===key+':'+v);
- return preference.slice().sort((a,b)=>orderCost(a)-orderCost(b)||preference.indexOf(a)-preference.indexOf(b));
+ // Balanced and varied modes exhaust eligible unused geometries before repeating.
+ const used=v=>Number((usage.get(key+':'+v)||0)>0);
+ return preference.slice().sort((a,b)=>(rhythm==='calm'?0:used(a)-used(b))||orderCost(a)-orderCost(b)||preference.indexOf(a)-preference.indexOf(b));
 }
 window.editorialVariantOrder=editorialVariantOrder;
 function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
