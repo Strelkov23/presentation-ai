@@ -188,7 +188,15 @@ const catalog=[
  ['hypothesistest','Проверка гипотезы','Наука','#f3effa','#3e315d','#7354b8','Arial','условия наблюдения гипотеза проверка'],
  ['researchgap','Пробел в исследованиях','Наука','#eef4f3','#203b40','#326e72','Georgia','литература новизна вопрос'],
  ['sensitivity','Анализ чувствительности','Аналитика','#f4f2f8','#312947','#6b4d99','Arial','параметры неопределенность эффект'],
- ['decisiontree','Развилка решений','Аналитика','#f8ede3','#573524','#b95d38','Arial','варианты условия последствия']
+ ['decisiontree','Развилка решений','Аналитика','#f8ede3','#573524','#b95d38','Arial','варианты условия последствия'],
+ ['eventposter','Афиша мероприятия','События','#25223f','#ffffff','#f3be6d','Georgia','мероприятие афиша событие программа'],
+ ['character','Знакомство с героем','Истории','#f9eee2','#43322e','#a54e37','Georgia','герой персонаж литература рассказ'],
+ ['storyarc','Развитие истории','Истории','#eef2fa','#263851','#4867a3','Arial','сюжет начало поворот финал'],
+ ['travelroute','Маршрут путешествия','Путешествия','#e8f4ee','#22453a','#287e67','Arial','маршрут места поездка туризм'],
+ ['productintro','Знакомство с продуктом','Продукт','#172b3d','#f6f7fa','#79cfbd','Arial','продукт товар услуга предложение'],
+ ['featuregrid','Возможности продукта','Продукт','#f2f1fa','#302847','#7151b4','Arial','функции возможности преимущества'],
+ ['exhibition','Концепция выставки','Творчество','#f7f2e8','#34392f','#64734d','Georgia','выставка искусство концепция образы'],
+ ['practicalsteps','Практическое руководство','Инструкции','#edf4f8','#183747','#26708d','Arial','руководство инструкция шаги проверка']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -404,6 +412,42 @@ if(id==='decisiontree'){
  rect(34,50,9,.8,t.ac);rect(42,33,.8,35,t.ac);rect(42,33,7,.8,t.ac);rect(42,67,7,.8,t.ac);
  for(let i=0;i<2;i++){const y=24+i*34;rect(49,y,45,28,tint);tx('Вариант '+(i+1),52,y+2,39,9,21,true,soft);tx('Условие и результат',52,y+13,39,11,18,false,soft)}
  tx('Решение принимается по указанным критериям',6,87,88,9,17);
+}
+if(id==='eventposter'){
+ rect(0,0,100,65,t.ac);tx('ПРИГЛАШЕНИЕ',7,7,86,9,18,true,on);tx('Название мероприятия',7,21,86,34,48,true,on);
+ tx('Дата · время',7,70,42,12,24,true);tx('Место проведения',52,70,41,12,24,true);tx('Краткая программа и условия участия',7,87,86,9,18);
+}
+if(id==='character'){
+ rect(0,0,36,100,t.ac);rect(6,15,24,46,tint);tx('Портрет или образ',8,25,20,24,21,true,soft,'center');tx('Имя героя',5,68,26,21,29,true,on,'center');
+ tx(name,42,8,52,15,36,true);tx('Характер',42,30,52,10,24,true,accent);tx('Ключевые черты',42,43,52,16,23);tx('Роль в истории',42,65,52,10,24,true,accent);tx('Цель или поступок',42,78,52,15,22);
+}
+if(id==='storyarc'){
+ tx(name,6,6,88,14,37,true);
+ for(let i=0;i<3;i++){const x=6+30*i,y=42-i*7;rect(x,y,28,40,i===1?t.ac:tint);tx(['Начало','Поворот','Финал'][i],x+2,y+4,24,11,24,true,i===1?on:soft);tx('Событие',x+2,y+20,24,15,22,false,i===1?on:soft)}
+ tx('Главная мысль истории',6,88,88,9,18,true,accent);
+}
+if(id==='travelroute'){
+ tx(name,6,6,88,14,36,true);rect(11,28,1,55,t.ac);
+ for(let i=0;i<3;i++){const y=27+i*20;rect(8,y+4,7,7,t.ac,'ellipse');tx('0'+(i+1),17,y,10,15,25,true,accent);tx('Место '+(i+1),30,y,30,15,23,true);tx('Что посмотреть',63,y,31,15,20)}
+ tx('Уточните время и транспорт',6,89,88,8,17);
+}
+if(id==='productintro'){
+ rect(55,0,45,100,t.ac);rect(61,14,33,65,tint);tx('Изображение продукта',65,31,25,28,25,true,soft,'center');
+ tx('НОВЫЙ ПРОДУКТ',6,8,45,9,18,true,accent);tx('Название продукта',6,22,45,32,40,true);tx('Кому и чем полезен',6,60,45,21,25);tx('Следующий шаг',6,89,45,8,17,true,accent);
+}
+if(id==='featuregrid'){
+ tx(name,6,6,88,14,37,true);
+ for(let i=0;i<4;i++){const x=6+45*(i%2),y=27+32*Math.floor(i/2);rect(x,y,43,29,i===0?t.ac:tint);tx('0'+(i+1),x+3,y+3,9,10,19,true,i===0?on:soft);tx('Функция '+(i+1),x+14,y+3,26,10,22,true,i===0?on:soft);tx('Что получает пользователь',x+3,y+15,37,11,18,false,i===0?on:soft)}
+}
+if(id==='exhibition'){
+ tx(name,6,5,88,14,37,true);rect(6,26,54,60,t.ac);rect(13,33,40,46,tint);tx('Визуальный образ',16,47,34,18,29,true,soft,'center');
+ tx('Концепция',65,28,29,12,24,true,accent);tx('Главная идея',65,42,29,14,22);tx('Впечатление',65,61,29,11,22,true,accent);tx('Опыт зрителя',65,74,29,13,20);
+ tx('Авторская идея · материалы · пространство',6,91,88,6,15);
+}
+if(id==='practicalsteps'){
+ tx(name,6,6,88,14,37,true);
+ for(let i=0;i<3;i++){const y=26+i*19;rect(6,y,13,16,t.ac);tx('0'+(i+1),8,y+2,9,12,24,true,on,'center');tx('Шаг '+(i+1),23,y,25,16,23,true);tx('Действие и результат',51,y,43,16,20)}
+ rect(6,85,88,11,tint);tx('Проверка результата',9,86,82,9,18,true,soft);
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());

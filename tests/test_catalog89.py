@@ -10,7 +10,7 @@ with sync_playwright() as pw:
     p=b.new_page(viewport={'width':1440,'height':1000})
     p.set_content(html)
     p.click('#studioTemplateOpen')
-    assert p.locator('#studioTemplateGrid button').count()==55
+    assert p.locator('#studioTemplateGrid button').count()==63
     n=p.evaluate('project.slides.length')
     geometries=[]
     for id in ids:
