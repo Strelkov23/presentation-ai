@@ -502,7 +502,7 @@ function proofDraftOperation(deck,action){
 window.proofDraftOperation=proofDraftOperation;
 function previewGeneratedDeck(deck,report,{editable=true}={}){
  return new Promise(resolve=>{
- const before=JSON.stringify(project),initial=JSON.stringify(deck),d=E('dialog');let draft=validate(JSON.parse(initial)),quality=null,page=0,done=false,history=[];
+ const before=JSON.stringify(project),d=E('dialog');let draft=validate(deck),quality=null,page=0,done=false,history=[];const initial=JSON.stringify(draft);
  d.id='generatedProof';d.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';d.setAttribute('aria-labelledby','generatedProofTitle');
  const heading=E('h2','','Предпросмотр новой презентации');heading.id='generatedProofTitle';
  const info=E('p','muted',report),grid=E('div'),tools=E('div','actions'),prev=E('button','','Назад'),next=E('button','','Далее'),status=E('span'),cancel=E('button','','Отмена'),apply=E('button','primary','Заменить проект'),undo=E('button','','Отменить правку черновика'),reset=E('button','','Восстановить черновик');
@@ -521,7 +521,7 @@ function previewGeneratedDeck(deck,report,{editable=true}={}){
   try{quality=window.presentationQualityReport?.(draft)||null}catch(e){quality=null;feedback.textContent='Не удалось проверить макет: '+e.message}
   filter.disabled=reportBtn.disabled=!quality;if(!quality)filter.checked=false;
   qualityStatus.textContent=quality?'Проверка макета: '+quality.flagged+' из '+quality.total+' слайдов с замечаниями. Факты требуют отдельной проверки.':'Проверка макета недоступна.';
-  undo.disabled=!history.length;reset.disabled=!history.length;
+  undo.disabled=!history.length;reset.disabled=JSON.stringify(draft)===initial;
  }
  function operate(action){
   if(!editable)return;
