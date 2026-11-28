@@ -421,10 +421,14 @@ function designRhythm(deck){
   const geometry=s.layout==='free'?['free',...(s.elements||[]).filter(o=>!o.hidden&&(o.opacity??100)>0).map(o=>[o.kind,...['x','y','w','h'].map(k=>Math.round(o[k]/2)*2)])]:[s.layout,t.style||'classic',s.layout==='image'?(s.imageSide||'left'):''];
   signatures.push(JSON.stringify(geometry));
  }
- const counts=new Map(),adjacent=[];
+ const counts=new Map(),adjacent=[],textCounts=new Map(),textAdjacent=[];
  signatures.forEach((v,i)=>{counts.set(v,(counts.get(v)||0)+1);if(i&&v===signatures[i-1])adjacent.push([i,i+1])});
+ const silhouettes=deck.slides.map(textSilhouette);
+ silhouettes.forEach((v,i)=>{textCounts.set(v,(textCounts.get(v)||0)+1);if(i&&v===silhouettes[i-1])textAdjacent.push([i,i+1])});
  return {unique_geometries:counts.size,palettes:palettes.size,adjacent_repeats:adjacent,
   largest_geometry_group:Math.max(0,...counts.values()),
+  unique_text_silhouettes:textCounts.size,adjacent_text_repeats:textAdjacent,
+  largest_text_silhouette_group:Math.max(0,...textCounts.values()),
   limitations:'Геометрическая повторяемость не оценивает художественное качество; одинаковые макеты могут быть намеренными.'};
 }
 // Read-only deck-wide textual diagnostics, separate from layout warnings.
