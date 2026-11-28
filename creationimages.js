@@ -104,12 +104,13 @@ function imageContentPreserved(source,next){
 window.creationImageContentPreserved=imageContentPreserved;
 
 function alternatives(s,theme,i){
- const t=s.theme||theme,options=[{label:'Исходная композиция',slide:s}];
+ const t=s.theme||theme,options=[];
  const add=(label,next)=>{if(!imageContentPreserved(s,next))return;
   if(next.layout==='image'&&!fits(next,theme,i))return;
   if(next.layout==='free'&&window.presentationQualityReport({theme:t,slides:[next]}).flagged)return;
-  options.push({label,slide:next});
+  if(!options.some(o=>JSON.stringify(o.slide)===JSON.stringify(next)))options.push({label,slide:next});
  };
+ add('Исходная композиция',s);
  add(s.imageSide==='right'?'Изображение слева':'Изображение справа',{...s,imageSide:s.imageSide==='right'?'left':'right'});
  add('Редакционная · крупная иллюстрация',editorialImage(s,t,'feature'));
  add('Редакционная · рамка и текст',editorialImage(s,t,'framed-side'));
@@ -121,6 +122,7 @@ function alternatives(s,theme,i){
 }
 window.creationImageAlternatives=alternatives;
 function recommendImageLayout(s,options,i){
+ if(!options.length)return -1;
  const fit=imageFit(s.image,0,0,1,1),ratio=fit.w/fit.h;
  const side=i%2?'справа':'слева',other=i%2?'слева':'справа';
  const sideLabels=['По пропорциям · фото '+side,'По пропорциям · фото '+other];
@@ -152,21 +154,21 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
-   let next=null,caption='',imageChoices=[];
+   let next=null,caption='',imageChoices=[],nextOptions=[];
    if(assets.length){const ranked=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
     const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)return null;
      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
-     if(!fits(candidate,deck.theme,i))return null;
-     return {id:a.id,label:a.name,slide:candidate,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
+     const options=alternatives(candidate,deck.theme,i);if(!options.length)return null;
+     return {id:a.id,label:a.name,slide:candidate,options,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
     };
     const primary=makeCandidate(ranked.choice);
-    if(primary){next=primary.slide;used.add(primary.id);caption=primary.caption}
+    if(primary){next=primary.slide;nextOptions=primary.options;used.add(primary.id);caption=primary.caption}
     else{
      const pool=ranked.choice?ranked.alternatives:ranked.candidates;
      imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(Boolean);
      if(imageChoices.length){
       for(const v of imageChoices)used.add(v.id);
-      next=imageChoices[0].slide;caption=imageChoices[0].caption;
+      next=imageChoices[0].slide;nextOptions=imageChoices[0].options;caption=imageChoices[0].caption;
      }
     }
    }
@@ -175,24 +177,24 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const out=await api('/api/image/generate',{prompt:direction.prompt,shape:direction.shape,steps:20,seed:null});
     if(!current())return null;
     if(!validImage(out.image)||!Number.isInteger(out.width)||!Number.isInteger(out.height)||out.width<1||out.height<1||!Number.isInteger(out.seed)||out.seed<0||out.seed>=2**32)throw Error('Некорректное изображение');
-    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET||!fits(candidate,deck.theme,i))throw Error('Изображение или текст не помещаются');next=candidate;caption=candidate.imageAlt+' · '+direction.label;
+    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET)throw Error('Превышен лимит данных изображений');const options=alternatives(candidate,deck.theme,i);if(!options.length)throw Error('Ни одна композиция не прошла проверку размещения');next=candidate;nextOptions=options;caption=candidate.imageAlt+' · '+direction.label;
    }catch(e){errors.push(`Слайд ${i+1}: ${e.message||'ошибка генерации'}`);}}
-   if(!next)continue;
+   if(!next||!nextOptions.length)continue;
    chars+=imageChoices.length?Math.max(...imageChoices.map(v=>v.slide.image.length)):next.image.length;
    const card=E('section','designPreviewCard'),label=E('label'),check=E('input'),layout=E('select'),preview=E('div');
    check.type='checkbox';check.checked=!imageChoices.length;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));
    layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
    let choices=[];const row={i,next,check},credit=E('p','muted',caption);
    function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
-   function setImage(s,creditText){choices=alternatives(s,deck.theme,i);layout.replaceChildren();const preferred=recommendImageLayout(s,choices,i);choices.forEach((v,j)=>layout.append(new Option(v.label+(j===preferred&&preferred?' · рекомендуется':''),String(j))));layout.value=String(composition==='adaptive'?preferred:0);credit.textContent=creditText;show()}
+   function setImage(s,creditText,options){choices=options;layout.replaceChildren();const preferred=recommendImageLayout(s,choices,i);choices.forEach((v,j)=>layout.append(new Option(v.label+(j===preferred?' · рекомендуется':''),String(j))));layout.value=String(composition==='adaptive'?preferred:0);credit.textContent=creditText+(choices.some(v=>v.label==='Исходная композиция')?'':' · Стандартный макет не прошёл проверку; показаны подходящие альтернативы.');show()}
    card.append(label);
    if(imageChoices.length){
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
     imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
-    select.onchange=()=>{const v=imageChoices[Number(select.value)];setImage(v.slide,v.caption);check.checked=true};
+    select.onchange=()=>{const v=imageChoices[Number(select.value)];setImage(v.slide,v.caption,v.options);check.checked=true};
     card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны или лучший вариант не помещается. Выберите изображение и отметьте слайд.'),select);
    }
-   layout.onchange=show;setImage(next,caption);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
+   layout.onchange=show;setImage(next,caption,nextOptions);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
   if(!current())return null;
   // Generation order may differ from presentation order. Review always follows the deck.
