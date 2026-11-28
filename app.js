@@ -314,7 +314,38 @@ let themeCatalogKey='';
 function themePanel(){const p=$('themes'),current=activeTheme(),query=$('themeSearch').value.toLowerCase().trim(),family=$('family').value; const key=JSON.stringify([themes,query,family]);if(key!==themeCatalogKey||!p.children.length){themeCatalogKey=key;p.replaceChildren();const results=themes.filter(t=>(!family||t.family===family)&&(!query||t.name.toLowerCase().includes(query)));$('themeCount').textContent=`${results.length} из ${themes.length} дизайнов`;for(const t of results){const b=E('button','theme'+(t.id===current.id?' active':''));b.title=t.name;b.dataset.themeId=t.id;const m=E('div','sample design-'+t.style);m.style.background=themeBackground(t);m.style.color=t.fg;m.style.fontFamily=t.font;m.style.setProperty('--design-accent',t.ac);const l=E('i');l.style.background=t.ac;m.append(l,E('span','','Заголовок'));b.append(m,E('span','',t.name));b.onclick=()=>applyTheme(t);p.append(b)}}for(const b of p.children)b.classList.toggle('active',b.dataset.themeId===current.id);for(const k of ['bg','fg','ac','font','style'])$(k).value=current[k]||'classic';$('gradientMode').value=current.gradient||'solid';$('gradientEnd').value=current.gradientEnd||mix(current.bg,current.ac,.18);$('gradientEnd').disabled=!hasGradient(current);$('gradientPreview').style.background=themeBackground(current);$('gradientStatus').textContent=hasGradient(current)?(themeContrast(current,current.fg)<4.5?'Внимание: низкий контраст текста на градиенте':themeContrast(current,current.ac)<3?'Внимание: слабый контраст акцента':'Контраст основного текста по 9 пробам достаточен'):'Однотонный фон';$('scope').value=scope;$('clearTheme').disabled=!slide().theme;$('scopeHint').textContent=slide().theme?'У слайда индивидуальный дизайн':'Слайд наследует дизайн презентации';}
 for(const f of families){const o=E('option','',f.name);o.value=f.id;$('family').append(o)}
 $('themeSearch').oninput=themePanel;$('family').onchange=themePanel;$('scope').onchange=()=>{scope=$('scope').value;themePanel()};$('clearTheme').onclick=()=>{slide().theme=null;changed()};
-$('imageFile').onchange=async()=>{const f=$('imageFile').files[0],target=slide();try{if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>15e6)throw Error('Выберите PNG, JPEG или WebP до 15 МБ');const img=await createImageBitmap(f);try{const scale=Math.min(1,1400/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/jpeg',.84);if(data.length>1000000)data=canvas.toDataURL('image/jpeg',.6);if(!validImage(data))throw Error('Изображение слишком сложное для локального хранения');if(project.slides.includes(target)){target.image=data;target.layout='image';changed()}}finally{img.close()}}catch(e){notice(e.message)}finally{$('imageFile').value=''}};
+// Plan a photo insertion without hiding a free-form composition or changing
+// its original textual fields. The caller commits only to the same slide.
+function photoInsertion(s,img,name){
+ if(!validImage(img.data)||!Number.isFinite(img.width)||!Number.isFinite(img.height)||img.width<=0||img.height<=0)throw Error('Некорректное изображение');
+ if(s.layout!=='free'){
+  const next={...s,image:img.data,imageAlt:clean(name,200),layout:'image'};delete next.cover;
+  return {next,index:null};
+ }
+ if((s.elements||[]).length>=40)throw Error('Максимум 40 элементов на слайде');
+ const ratio=img.width/img.height*9/16,w=Math.max(5,Math.min(60,55*ratio)),h=Math.max(5,Math.min(55,60/ratio));
+ const photo=validElements([{kind:'photo',image:img.data,alt:name,x:(100-w)/2,y:(100-h)/2,w,h}])[0];
+ if(!photo)throw Error('Не удалось подготовить фотографию');
+ const elements=[...(s.elements||[]),photo];
+ return {next:{...s,elements},index:elements.length-1};
+}
+let imageUploadSerial=0;
+$('imageFile').onchange=async()=>{
+ const input=$('imageFile'),file=input.files[0],target=slide(),before=JSON.stringify(target),serial=++imageUploadSerial;
+ input.value='';
+ if(!file)return;
+ try{
+  if(typeof encodeLocalPhoto!=='function')throw Error('Модуль локальной обработки фотографий недоступен');
+  const img=await encodeLocalPhoto(file);
+  if(serial!==imageUploadSerial)return;
+  if(slide()!==target||!project.slides.includes(target)||JSON.stringify(target)!==before)throw Error('Слайд изменился во время загрузки. Повторите операцию.');
+  const result=photoInsertion(target,img,file.name);
+  Object.assign(target,result.next);
+  if(!Object.hasOwn(result.next,'cover'))delete target.cover;
+  if(result.index!==null){elementSlide=target;elementIndex=result.index}
+  changed();
+ }catch(e){if(serial===imageUploadSerial)notice(e.message||'Не удалось загрузить фото')}
+};
 $('clearImage').onclick=()=>{slide().image='';changed()};$('imageAlt').oninput=()=>{slide().imageAlt=$('imageAlt').value;updateStage();persist()};
 
 // A metadata field is directly editable on a free canvas only when it maps
