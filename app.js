@@ -403,11 +403,30 @@ const col=h=>h.slice(1).toUpperCase();
 function imageFit(data,x,y,w,h){const raw=atob(data.split(',')[1]),byte=i=>raw.charCodeAt(i),u16=i=>byte(i)*256+byte(i+1),u32=i=>u16(i)*65536+u16(i+2);let iw=0,ih=0;if(data.startsWith('data:image/png')){iw=u32(16);ih=u32(20)}else{let i=2;while(i+8<raw.length){if(byte(i)!==255){i++;continue}while(byte(i)===255)i++;const marker=byte(i++);if(marker===0xda||marker===0xd9)break;if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){ih=u16(i+3);iw=u16(i+5);break}const len=u16(i);if(!len||len<2)break;i+=len}}if(!(iw>0&&ih>0))return {x,y,w,h};const k=Math.min(w/iw,h/ih),nw=iw*k,nh=ih*k;return{x:x+(w-nw)/2,y:y+(h-nh)/2,w:nw,h:nh}}
 
 // Explicit font sizes make export safer in viewers that ignore OOXML autofit.
-function exportTextSize(value,w,h,preferred,font,bold=false){
- const ctx=document.createElement('canvas').getContext('2d');const v=String(value);
- for(let pt=Math.min(64,Math.floor(preferred));pt>=8;pt--){ctx.font=(bold?'bold ':'')+(pt*96/72)+'px '+JSON.stringify(font);const width=w*96*.88;let rows=0;for(const paragraph of v.split('\n')){let line='';rows++;for(const word of paragraph.split(/\s+/)){const trial=line?line+' '+word:word;if(ctx.measureText(trial).width<=width){line=trial;continue}if(line)rows++;line=word;const chars=Math.ceil(ctx.measureText(word).width/Math.max(1,width));if(chars>1)rows+=chars-1}}if(rows*pt*1.3<=h*72*.90)return pt}
- return 8;
+function exportTextFit(value,w,h,preferred,font,bold=false,effects={}){
+ const ctx=document.createElement('canvas').getContext('2d'),v=String(value);
+ const lineFactor=Math.max(1.3,Number(effects.lineSpacing??115)/100*1.12);
+ const tracking=Math.max(0,Number(effects.letterSpacing)||0)*96/72;
+ for(let pt=Math.min(64,Math.max(8,Math.floor(preferred)));pt>=8;pt--){
+  ctx.font=(effects.italic?'italic ':'')+(bold?'bold ':'')+(pt*96/72)+'px '+JSON.stringify(font);
+  const width=Math.max(1,w*96*.88),measure=text=>ctx.measureText(text).width+Math.max(0,[...text].length-1)*tracking;
+  let rows=0;
+  for(const paragraph of v.split('\n')){
+   let line='';rows++;
+   for(const word of paragraph.split(/\s+/)){
+    const trial=line?line+' '+word:word;
+    if(measure(trial)<=width){line=trial;continue}
+    if(line)rows++;
+    line='';
+    for(const ch of word){if(line&&measure(line+ch)>width){rows++;line=''}line+=ch}
+   }
+  }
+  if(rows*pt*lineFactor<=h*72*.90)return {size:pt,fits:true};
+ }
+ return {size:8,fits:false};
 }
+function exportTextSize(value,w,h,preferred,font,bold=false,effects={}){return exportTextFit(value,w,h,preferred,font,bold,effects).size}
+
 // Fallback for ordinary text in the automatic finishing pipeline: editable editorial cards.
 window.editorialCandidate=(s,t,variant=0)=>{
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
@@ -463,7 +482,8 @@ function exportFontWarning(text,actual,preferred,role='body'){
 }
 // Optional diagnostics follow the actual native export decisions.
 function makePptx(diagnostics=[]){const ppt=new PptxGenJS();ppt.layout='LAYOUT_WIDE';ppt.author='Presentation AI';ppt.subject='Автономная студия презентаций';ppt.title=project.slides[0].heading;const backgrounds=new Map();for(const [i,s] of project.slides.entries()){const t=themeOf(s);const base={fontFace:t.font,color:col(t.fg),margin:0,breakLine:false};const accent=col(t.ac);const p=ppt.addSlide();const warn=message=>{if(message&&!diagnostics.some(r=>r.slide===i+1&&r.message===message))diagnostics.push({slide:i+1,message})};if(hasGradient(t)){const key=[t.bg,t.gradientEnd,t.gradient].join('|');if(!backgrounds.has(key))backgrounds.set(key,gradientPng(t));p.background={data:backgrounds.get(key)}}else p.background={color:col(t.bg)};const text=(v,x,y,w,h,opt={})=>{
- const preferred=Math.round((opt.fontSize||18)*validSize(s.size)/100),actual=exportTextSize(v,w,h,preferred,t.font,!!opt.bold);
+ const preferred=Math.round((opt.fontSize||18)*validSize(s.size)/100),fitted=exportTextFit(v,w,h,preferred,t.font,!!opt.bold,opt),actual=fitted.size;
+ if(String(v).trim()&&!fitted.fits)warn('Текст может не поместиться даже при 8 pt. Разделите или сократите блок.');
  const role=y>=7?'footer':(v===s.heading?'heading':v===s.kicker?'label':'body');
  warn(exportFontWarning(v,actual,preferred,role));
  p.addText(String(v),{...base,x,y,w,h,fit:'shrink',valign:'mid',...opt,fontSize:actual});
