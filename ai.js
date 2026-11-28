@@ -207,7 +207,7 @@ function revisionMetadata(s,index){
 function revisionTarget(s,key,index=-1){
  if(s.layout!=='free')return ['heading','body'].includes(key)?{kind:'field',key,original:s[key],limit:key==='heading'?180:1500}:null;
  const o=s.elements?.[index];
- if(!o||o.kind!=='text'||o.hidden||o.locked||(o.group&&s.elements.some(v=>v.group===o.group&&(v.hidden||v.locked)))||o.text===s.source&&s.source)return null;
+ if(!o||o.kind!=='text'||o.hidden||(o.opacity??100)<=0||o.locked||(o.group&&s.elements.some(v=>v.group===o.group&&(v.hidden||v.locked)))||o.text===s.source&&s.source)return null;
  const mapping=revisionMetadata(s,index);
  if(mapping.kind==='ambiguous')return null;
  let limit=500;
@@ -219,7 +219,7 @@ function revisionTarget(s,key,index=-1){
 function revisedSlide(s,target,value){
  if(!target||typeof value!=='string'||!value.trim()||value.length>target.limit)return null;
  const current=revisionTarget(s,target.key,target.index);
- if(!current||current.original!==target.original||value.length>current.limit)return null;
+ if(!current||current.kind!==target.kind||current.original!==target.original||value.length>current.limit)return null;
  const next=JSON.parse(JSON.stringify(s));
  if(target.kind==='field')next[target.key]=value;
  else{
@@ -243,7 +243,10 @@ const reviseDialog=E('dialog');reviseDialog.id='reviseTextDialog';reviseDialog.s
 reviseDialog.innerHTML='<h2 id="reviseTextTitle">Точечная правка слайда</h2><p class="muted">Измените текст вручную или попросите локальную модель. Композиция, изображения и заметки сохраняются. Цитаты и смысл необходимо проверить самостоятельно.</p><label for="reviseField">Что редактировать</label><select id="reviseField"></select><label for="reviseOriginal">Исходный текст</label><textarea id="reviseOriginal" readonly rows="4"></textarea><label for="reviseInstruction">Задание ИИ</label><textarea id="reviseInstruction" maxlength="1000" rows="2" placeholder="Например: сделай формулировку яснее и короче"></textarea><div class="actions"><button type="button" id="reviseModels">Найти модели</button><select id="reviseModel" aria-label="Локальная модель"></select><button type="button" id="reviseRun">Предложить правку ИИ</button></div><label for="reviseNew">Новый текст (можно редактировать)</label><textarea id="reviseNew" rows="4"></textarea><div class="actions"><button type="button" id="revisePreview">Сравнить до / после</button><button type="button" id="reviseApply" class="primary" disabled>Применить правку</button><button type="button" id="reviseClose">Закрыть</button></div><p id="reviseStatus" role="status" aria-live="polite"></p><div id="revisePreviews" class="designPreviews"></div>';
 document.body.append(reviseDialog);
 let revisionState=null,revisionPreview=null,revisionSerial=0,revisionBusy=false;
-const revStatus=v=>ui('reviseStatus').textContent=v;
+function revisionRequestMatches(before,after){return ['serial','snapshot','index','field','model','instruction','value'].every(k=>before[k]===after[k])}
+function revisionInputs(){return {serial:revisionSerial,snapshot:JSON.stringify(project),index:selected,field:ui('reviseField').value,model:ui('reviseModel').value||ui('aimodel').value,instruction:ui('reviseInstruction').value.trim(),value:ui('reviseNew').value}}
+function refreshRevisionRun(){ui('reviseRun').disabled=!local||revisionBusy||!revisionState?.target||!ui('reviseNew').value.trim()||ui('reviseNew').value.length>revisionState.target.limit}
+const revStatus=v=>ui('reviseStatus').textContent=v,revStatusText=()=>ui('reviseStatus').textContent;
 const invalidateRevision=()=>{revisionPreview=null;ui('reviseApply').disabled=true;ui('revisePreviews').replaceChildren()};
 function resetRevisionTarget(){
  invalidateRevision();if(!revisionState)return;
@@ -252,11 +255,11 @@ function resetRevisionTarget(){
  ui('reviseOriginal').value=ui('reviseNew').value=target?.original||'';
  ui('reviseNew').maxLength=target?.limit||1;
  ui('revisePreview').disabled=!target;
- ui('reviseRun').disabled=!local||!target||!target.original.trim()||revisionBusy;
+ refreshRevisionRun();
  revStatus(target?((local?'Редактирование одного поля.':'Ручная правка доступна; для ИИ нужен server.py.')+(target.mapping?.kind==='independent'?' Независимый объект: исходные поля не изменяются.':target.mapping?.kind==='label'?' Сохраните двоеточие в конце метки.':'')):'Выберите доступный текстовый объект. Неоднозначные совпадения защищены.');
 }
 reviseOpen.onclick=()=>{
- const s=slide(),options=ui('reviseField');options.replaceChildren();revisionState={snapshot:JSON.stringify(project),index:selected,slide:JSON.parse(JSON.stringify(s)),target:null};revisionSerial++;revisionBusy=false;
+ const s=slide(),options=ui('reviseField');options.replaceChildren();revisionState={snapshot:JSON.stringify(project),index:selected,slide:JSON.parse(JSON.stringify(s)),target:null};revisionSerial++;
  if(s.layout==='free'){
   for(const [i,o] of (s.elements||[]).entries())if(revisionTarget(s,null,i))options.add(new Option((i+1)+'. '+(o.text.slice(0,65)||'Текст'),'object:'+i));
   if([...options.options].some(o=>o.value==='object:'+elementIndex))options.value='object:'+elementIndex;
@@ -264,24 +267,28 @@ reviseOpen.onclick=()=>{
  ui('reviseInstruction').value='';ui('reviseModels').disabled=!local;ui('reviseModel').disabled=!local;
  resetRevisionTarget();reviseDialog.showModal();
 };
-ui('reviseField').onchange=()=>{revisionSerial++;revisionBusy=false;resetRevisionTarget()};
-ui('reviseNew').oninput=invalidateRevision;
+ui('reviseField').onchange=()=>{revisionSerial++;resetRevisionTarget()};
+ui('reviseNew').oninput=()=>{invalidateRevision();refreshRevisionRun()};
 ui('reviseModels').onclick=async()=>{
  const serial=revisionSerial;try{ui('reviseModels').disabled=true;const d=await request('/api/models');if(serial!==revisionSerial||!reviseDialog.open)return;ui('reviseModel').replaceChildren(...d.models.map(n=>new Option(n,n)));revStatus(d.models.length?'Выберите модель.':'Локальных моделей нет.')}catch(e){if(serial===revisionSerial)revStatus(e.message)}finally{ui('reviseModels').disabled=!local}
 };
 ui('reviseRun').onclick=async()=>{
  if(!local||revisionBusy||!revisionState?.target)return;
- const model=ui('reviseModel').value||ui('aimodel').value,instruction=ui('reviseInstruction').value.trim(),target=revisionState.target;
- if(!instruction||!model){revStatus('Введите задание и выберите локальную модель.');return}
- const serial=++revisionSerial,originalValue=ui('reviseNew').value;
- revisionBusy=true;ui('reviseRun').disabled=true;invalidateRevision();revStatus('Локальная модель готовит правку…');
+ const target=revisionState.target;
+ if(!revisedSlide(revisionState.slide,target,ui('reviseNew').value)){revStatus('Введите допустимый текст перед правкой ИИ.');return}
+ if(JSON.stringify(project)!==revisionState.snapshot||selected!==revisionState.index){revStatus('Проект изменился. Откройте правку заново.');return}
+ const input=revisionInputs();
+ if(!input.instruction||!input.model){revStatus('Введите задание и выберите локальную модель.');return}
+ revisionSerial++;input.serial=revisionSerial;
+ revisionBusy=true;refreshRevisionRun();invalidateRevision();revStatus('Локальная модель готовит правку текущего текста…');
  try{
-  const d=await request('/api/revise-text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,instruction,original:target.original,limit:target.limit})});
-  if(serial!==revisionSerial||!reviseDialog.open)return;
-  if(ui('reviseNew').value!==originalValue){revStatus('Текст изменился вручную. Ответ модели не применён.');return}
+  const d=await request('/api/revise-text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:input.model,instruction:input.instruction,original:input.value,limit:target.limit})});
+  if(!reviseDialog.open||input.serial!==revisionSerial)return;
+  if(!revisionRequestMatches(input,revisionInputs())){revStatus('Текст, проект или параметры изменились. Ответ модели не применён.');return}
   if(!revisedSlide(revisionState.slide,target,d.text))throw Error('Неподходящий текст модели');
-  ui('reviseNew').value=d.text;revStatus(d.limitations||'Проверьте предложенный текст.');ui('revisePreview').click();
- }catch(e){if(serial===revisionSerial)revStatus(e.message)}finally{if(serial===revisionSerial){revisionBusy=false;ui('reviseRun').disabled=false}}
+  ui('reviseNew').value=d.text;ui('revisePreview').click();
+  revStatus(revStatusText()+' '+(d.limitations||'Проверьте предложенный текст.'));
+ }catch(e){if(input.serial===revisionSerial&&reviseDialog.open)revStatus(e.message)}finally{revisionBusy=false;refreshRevisionRun()}
 };
 ui('revisePreview').onclick=()=>{
  invalidateRevision();if(!revisionState||JSON.stringify(project)!==revisionState.snapshot||selected!==revisionState.index){revStatus('Проект или выбранный слайд изменились. Откройте правку заново.');return}
@@ -299,7 +306,7 @@ ui('reviseApply').onclick=()=>{
  project.slides[selected]=revisionPreview.next;reviseDialog.close();changed();notice('Текст слайда изменён. Отмена — одним действием.');
 };
 ui('reviseClose').onclick=()=>reviseDialog.close();
-reviseDialog.addEventListener('close',()=>{revisionSerial++;revisionState=null;revisionBusy=false;invalidateRevision()});
+reviseDialog.addEventListener('close',()=>{revisionSerial++;revisionState=null;invalidateRevision();refreshRevisionRun()});
 
 mode();
 })();
