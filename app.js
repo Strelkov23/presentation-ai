@@ -517,25 +517,34 @@ const col=h=>h.slice(1).toUpperCase();
 function imageFit(data,x,y,w,h){const raw=atob(data.split(',')[1]),byte=i=>raw.charCodeAt(i),u16=i=>byte(i)*256+byte(i+1),u32=i=>u16(i)*65536+u16(i+2);let iw=0,ih=0;if(data.startsWith('data:image/png')){iw=u32(16);ih=u32(20)}else{let i=2;while(i+8<raw.length){if(byte(i)!==255){i++;continue}while(byte(i)===255)i++;const marker=byte(i++);if(marker===0xda||marker===0xd9)break;if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){ih=u16(i+3);iw=u16(i+5);break}const len=u16(i);if(!len||len<2)break;i+=len}}if(!(iw>0&&ih>0))return {x,y,w,h};const k=Math.min(w/iw,h/ih),nw=iw*k,nh=ih*k;return{x:x+(w-nw)/2,y:y+(h-nh)/2,w:nw,h:nh}}
 
 // Explicit font sizes make export safer in viewers that ignore OOXML autofit.
+let exportMeasureContext=null;
 function exportTextFit(value,w,h,preferred,font,bold=false,effects={}){
- const ctx=document.createElement('canvas').getContext('2d'),v=String(value);
+ const ctx=exportMeasureContext||(exportMeasureContext=document.createElement('canvas').getContext('2d')),v=String(value).replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
+ if(!ctx||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return {size:8,fits:false};
  const lineFactor=Math.max(1.3,Number(effects.lineSpacing??115)/100*1.12);
- const tracking=Math.max(0,Number(effects.letterSpacing)||0)*96/72;
+ const tracking=Math.max(0,Number(effects.letterSpacing)||0)*96/72,width=w*96*.88;
  for(let pt=Math.min(64,Math.max(8,Math.floor(preferred)));pt>=8;pt--){
+  const maxRows=Math.floor(h*72*.90/(pt*lineFactor));
+  if(maxRows<1)continue;
   ctx.font=(effects.italic?'italic ':'')+(bold?'bold ':'')+(pt*96/72)+'px '+JSON.stringify(font);
-  const width=Math.max(1,w*96*.88),measure=text=>ctx.measureText(text).width+Math.max(0,[...text].length-1)*tracking;
-  let rows=0;
-  for(const paragraph of v.split('\n')){
-   let line='';rows++;
-   for(const word of paragraph.split(/\s+/)){
-    const trial=line?line+' '+word:word;
+  const measure=text=>ctx.measureText(text).width+(tracking?Math.max(0,[...text].length-1)*tracking:0);
+  let rows=0,failed=false;
+  paragraphs: for(const paragraph of v.split('\n')){
+   let line='';if(++rows>maxRows){failed=true;break}
+   for(const token of paragraph.match(/\s+|\S+/gu)||[]){
+    const trial=line+token;
     if(measure(trial)<=width){line=trial;continue}
-    if(line)rows++;
-    line='';
-    for(const ch of word){if(line&&measure(line+ch)>width){rows++;line=''}line+=ch}
+    if(line){if(++rows>maxRows){failed=true;break paragraphs}line=''}
+    if(measure(token)<=width){line=token;continue}
+    // An unbreakable word may wrap, but an individual glyph must still fit.
+    for(const ch of token){
+     if(measure(ch)>width){failed=true;break paragraphs}
+     if(line&&measure(line+ch)>width){if(++rows>maxRows){failed=true;break paragraphs}line=''}
+     line+=ch;
+    }
    }
   }
-  if(rows*pt*lineFactor<=h*72*.90)return {size:pt,fits:true};
+  if(!failed)return {size:pt,fits:true};
  }
  return {size:8,fits:false};
 }
