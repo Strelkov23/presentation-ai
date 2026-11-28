@@ -19,9 +19,9 @@ with sync_playwright() as pw:
     assert r[2]['text']=='Скопированный тезис' and r[2]['bold'] and r[2]['font']==24
     assert p.evaluate('JSON.stringify(project.slides[0])===window.original')
     p.click('#undo')
-    assert p.evaluate('slide().elements.length')==1
+    assert p.evaluate('selected===1&&slide().elements.length===1')
     p.click('#redo')
-    assert p.evaluate('slide().elements.length')==3
+    assert p.evaluate('selected===1&&slide().elements.length===3')
     p.locator('#pasteObjectSelection').evaluate('b=>b.click()')
     assert p.evaluate('slide().elements[3].group!==slide().elements[1].group')
     ppt=Presentation(io.BytesIO(base64.b64decode(p.evaluate('async()=>await makePptx().write({outputType:"base64"})'))))

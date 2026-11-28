@@ -117,7 +117,11 @@ $('imageFile').onchange=async()=>{const f=$('imageFile').files[0],target=slide()
 $('clearImage').onclick=()=>{slide().image='';changed()};$('imageAlt').oninput=()=>{slide().imageAlt=$('imageAlt').value;updateStage();persist()};
 
 function hint(){const l=slide().layout;$('bodylabel').textContent=l==='chart'?'Данные диаграммы':l==='process'||l==='metrics'?'Карточки':'Текст';$('hint').textContent=l==='comparison'?'Заголовок и текст первой колонки, строка --- , затем заголовок и текст второй колонки.':l==='chart'?'Строка: категория | число. До 7 строк.':l==='process'||l==='metrics'?'Строка: заголовок | пояснение. До 4 карточек.':l==='body'?'Каждая строка — отдельный тезис. До 8 строк.':'Введите текст.';}
-function refresh(){$('size').value=validSize(slide().size);$('imageSide').value=slide().imageSide||'left';$('imageAlt').value=slide().imageAlt||'';$('clearImage').disabled=!slide().image;for(const k of ['layout','kicker','heading','body','source','notes'])$(k).value=slide()[k];hint();themePanel();updateStage()}
+function refresh(){
+ // Navigation without a document edit must update the undo anchor. A refresh
+ // following a mutation must keep the previous anchor until persist records it.
+ if(selected!==lastSelected&&JSON.stringify(project)===lastState)lastSelected=selected;
+ $('size').value=validSize(slide().size);$('imageSide').value=slide().imageSide||'left';$('imageAlt').value=slide().imageAlt||'';$('clearImage').disabled=!slide().image;for(const k of ['layout','kicker','heading','body','source','notes'])$(k).value=slide()[k];hint();themePanel();updateStage()}
 for(const k of ['kicker','heading','body','source','notes'])$(k).addEventListener('input',()=>{slide()[k]=$(k).value;updateStage();persist()});$('layout').onchange=()=>{slide().layout=$('layout').value;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
 $('size').onchange=()=>{slide().size=validSize($('size').value);changed()};$('imageSide').onchange=()=>{slide().imageSide=$('imageSide').value;changed()};
 function changed(){refresh();persist()}
