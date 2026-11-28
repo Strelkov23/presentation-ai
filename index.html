@@ -900,7 +900,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const modelControls=details('Модель и подключение',[models,localModels,modeHelp,prepare]);
   ai.replaceChildren(task,aiContent,modelControls);
   const leftovers=[...fields.children].filter(n=>![topic,material,count,ai,themePreview].includes(n));
-  const visualOptions=details('Точное оформление, иллюстрации и проверка',leftovers);
+  const visualOptions=details('Точное оформление, иллюстрации и проверка',[theme,...leftovers]);
   const more=details('Дополнительные настройки',[mode,ai,visualOptions],'createAdvanced');
 
   // Import selected files automatically; explicit replace/append commands remain available.
