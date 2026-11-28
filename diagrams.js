@@ -26,11 +26,11 @@ function chainOrder(rows){
 // A single rooted tree can share a parent panel across its descendants' rows.
 function branchLayout(rows) {
  const key = text => text.trim().replace(/\s+/gu, ' ');
- const children = new Map(), incoming = new Map();
+ const children = new Map(), incoming = new Map(), parents = new Map();
  for (const row of rows) {
   const parent = key(row.from), child = key(row.to);
   if (incoming.has(child)) return null;
-  incoming.set(child, row.label);
+  incoming.set(child, row.label);parents.set(child,parent);
   if (!children.has(parent)) children.set(parent, []);
   children.get(parent).push(child);
  }
@@ -44,11 +44,33 @@ function branchLayout(rows) {
   const next = children.get(name);
   if (next) next.forEach(child => visit(child, depth + 1));
   else leaves++;
-  nodes.push({name, depth, first, span: leaves - first, label: incoming.get(name)});
+  nodes.push({name, depth, first, span: leaves - first, label: incoming.get(name), parent:parents.get(name)});
   levels = Math.max(levels, depth + 1);
  }
  visit(roots[0], 0);
  return nodes.length === rows.length + 1 ? {nodes, leaves, levels} : null;
+}
+// Connect each parent to its actual children through a shared vertical bus.
+// Lines are native editable rectangles and arrows, not decorative text glyphs.
+function branchGeometry(tree){
+ const column=90/tree.levels,row=58/tree.leaves;
+ const nodes=tree.nodes.map(n=>({...n,x:5+n.depth*column,y:27+n.first*row,w:column-5,h:row*n.span-2}));
+ const edges=[];
+ for(const parent of nodes){
+  const children=nodes.filter(n=>n.parent===parent.name);
+  if(!children.length)continue;
+  const start=parent.x+parent.w,bus=start+2,py=parent.y+parent.h/2;
+  const centers=children.map(n=>n.y+n.h/2);
+  const lo=Math.min(py,...centers),hi=Math.max(py,...centers);
+  const pieces=[{kind:'rect',x:start,y:py-.22,w:2,h:.44}];
+  if(hi-lo>.44)pieces.push({kind:'rect',x:bus-.22,y:lo,w:.44,h:hi-lo});
+  for(const child of children){
+   const cy=child.y+child.h/2;
+   pieces.push({kind:'rightArrow',x:bus-.22,y:cy-1,w:child.x-bus+.22,h:2});
+  }
+  edges.push({parent:parent.name,children:children.map(n=>n.name),pieces});
+ }
+ return {nodes,edges};
 }
 function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=contrast(t.bg,t.fg)>=4.5?t.fg:contrast(t.bg,'#000000')>=4.5?'#000000':'#ffffff',ac=contrast(t.bg,t.ac)>=3?t.ac:fg;let tint=mix(t.bg,t.ac,.14);if(contrast(tint,fg)<4.5)tint=t.bg;
  const put=(kind,x,y,w,h,color,text='',font=22,bold=false,group='',align='left')=>a.push({kind,x,y,w,h,color,text,font,bold,group,align});
@@ -66,10 +88,10 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
   nodes.forEach((v,i)=>{const y=27+i*step,g='chain-node-'+i;put('roundRect',6,y,50,nodeH,panel,'',22,false,g);txt(v,8,y+.2,46,nodeH-.4,24,16,true,nodeInk,g);if(i<chain.length){const cy=y+nodeH;txt('↓',27,cy,8,gap,24,10,true);txt(chain[i].label,60,cy+gap/2-(step-1)/2,34,step-1,19,14)}});
   if(!valid)return build(rows,source,t,automatic,false);
  } else if (tree) {
-  const column = 90 / tree.levels, row = 58 / tree.leaves;
-  for (const node of tree.nodes) {
-   const x = 5 + node.depth * column, y = 27 + node.first * row;
-   const width = column - 5, height = row * node.span - 2;
+  const geometry=branchGeometry(tree);
+  for(const edge of geometry.edges)for(const p of edge.pieces)put(p.kind,p.x,p.y,p.w,p.h,ac);
+  for (const node of geometry.nodes) {
+   const {x,y,w:width,h:height}=node;
    const group = 'branch-node-' + a.length;
    const top = node.label ? height * .39 : 0;
    put('roundRect', x, y, width, height, tint, '', 22, false, group);
@@ -80,7 +102,6 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
     return true;
    };
    if (node.label) {
-    put('text', x-5, y+height/2-3.5, 5, 7, fg, '→', 15, true, '', 'center');
     if (!textBox(node.label, y+.5, top, 17, 12, false)) return build(rows,source,t,automatic,false);
    }
    if (!textBox(node.name, y+top+.5, height-top-1, 24, 15, true)) return build(rows,source,t,automatic,false);
@@ -92,7 +113,9 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
  }
  if(source.source)put('text',6,88,88,9,fg,source.source,13);
  const next={...(automatic?source:blank()),layout:'free',heading:title,theme:{...t},body:automatic?source.body:rows.map(r=>`${r.from} → ${r.label} → ${r.to}`).join('\n'),source:source.source,notes:automatic?source.notes:'Проверьте смысл и направление каждой связи.\n'+rows.map((r,i)=>`${i+1}. ${r.from} → ${r.label} → ${r.to}\nЦитата: ${r.quote}`).join('\n\n'),elements:validElements(a)};
- return (chain||tree)&&!fits(next)?build(rows,source,t,automatic,false):next;
+ const safe=next.elements.length===a.length&&fits(next)&&(!window.isSafeVisualTransformation||window.isSafeVisualTransformation(next,next,0));
+ if(!safe){if(chain||tree)return build(rows,source,t,automatic,false);throw Error('Схема не помещается без потери текста. Сократите подписи.');}
+ return next;
 }
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 window.explicitDiagramCandidate=(s,t)=>{if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim()||!s.body.includes('→'))return null;try{const next=build(explicitRelations(s.body),s,t,true);return fits(next)?next:null}catch{return null}};
