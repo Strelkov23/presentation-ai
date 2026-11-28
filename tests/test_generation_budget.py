@@ -22,6 +22,28 @@ class GenerationBudgetTest(unittest.TestCase):
         self.assertEqual(pipeline.generation_options(5,temperature=.1)['temperature'],.1)
         with self.assertRaises(ValueError):pipeline.generation_options(100)
 
+    def test_report_distinguishes_retained_result(self):
+        first=pipeline.generation_metrics({'done_reason':'length','eval_count':6000,'total_duration':1200000000},'Черновик',{'num_ctx':16384,'num_predict':6000})
+        second=pipeline.generation_metrics({'done_reason':'stop','done':True},'Корректировка',{'num_ctx':24576,'num_predict':9000})
+        self.assertEqual(first['requested_num_ctx'],16384)
+        self.assertEqual(first['requested_num_predict'],6000)
+        self.assertEqual(first['eval_count'],6000)
+        self.assertEqual(first['total_duration_seconds'],1.2)
+        self.assertNotIn('eval_count',second)
+        self.assertNotIn('requested_num_ctx',pipeline.generation_metrics({},'X'))
+        self.assertEqual(pipeline.generation_metrics({'eval_count':False},'X'),{'stage':'X'})
+        accepted=pipeline.generation_result_status([first,second],'Корректировка',5,5)
+        self.assertEqual(accepted['response_status'],'reported_complete')
+        self.assertEqual(accepted['other_incomplete_stages'],['Черновик'])
+        retained=pipeline.generation_result_status([first,second],'Черновик',4,5)
+        self.assertEqual(retained['response_status'],'incomplete')
+        self.assertFalse(retained['count_complete'])
+        self.assertEqual(pipeline.generation_result_status([],'X',5,5)['response_status'],'unknown')
+        self.assertEqual(pipeline.generation_result_status([{'stage':'X','done':False,'done_reason':'stop'}],'X',5,5)['response_status'],'incomplete')
+        self.assertEqual(pipeline.generation_result_status([{'stage':'X','done':True,'done_reason':'other'}],'X',5,5)['response_status'],'unknown')
+        self.assertTrue(pipeline.generation_warning([first,second]))
+        self.assertFalse(pipeline.generation_warning([second]))
+
     def test_incomplete_clean_draft_is_repaired(self):
         plan={'slides':[{'heading':'Городская среда'},
                         {'heading':'Транспорт','body':'Маршруты и доступность'},
@@ -43,5 +65,10 @@ class GenerationBudgetTest(unittest.TestCase):
                 self.assertEqual(len(out['slides']),5)
                 if expected==2:self.assertIn('Корректировка принята',out['report']['stages'])
                 self.assertEqual(calls[0]['options']['num_predict'],6000)
+                status=out['report']['generation_result']
+                self.assertEqual(status['actual_slides'],5)
+                self.assertTrue(status['count_complete'])
+                self.assertEqual(status['selected_stage'],'Корректировка' if expected==2 else 'Черновик')
+                self.assertEqual(status['response_status'],'incomplete' if mode=='draft' and reason=='length' else 'reported_complete')
 
 if __name__=='__main__':unittest.main()
