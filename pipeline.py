@@ -238,6 +238,22 @@ EDITORIAL_FIELDS = (
     ('Анализ чувствительности', ('Параметр', 'Диапазон', 'Эффект')),
 )
 
+GENRES = {
+    'auto':'Определи подходящую структуру по теме, заданию и аудитории. Не навязывай научную или деловую структуру.',
+    'overview':'Доступный обзор: ключевые понятия, контекст, примеры и главная мысль.',
+    'learning':'Учебное объяснение: понятия, последовательное раскрытие, пример и вопрос для самопроверки.',
+    'story':'Повествование: герои или объекты, события, контекст, развитие и финал. Не выдумывай реальные события; художественный вымысел явно обозначай.',
+    'creative':'Творческая презентация: концепция, настроение, образы, варианты и выразительная финальная мысль. Отделяй авторские идеи от реальных фактов.',
+    'tutorial':'Практическая инструкция: цель, предварительные условия, последовательность действий и проверка результата.',
+    'product':'Презентация продукта или услуги: потребность, предложение, особенности, применение и следующий шаг. Не выдумывай отзывы, цены и показатели.',
+    'report':'Отчёт: задача, выполненная работа, результаты, ограничения и следующие шаги.',
+    'research':'Научный доклад: вопрос, подход, данные, результаты и ограничения только в пределах имеющихся сведений.',
+}
+
+def genre_guidance(genre):
+    return 'Жанр презентации: '+GENRES[genre]+' Любая предметная область допустима; специализированные научные макеты используй только по смыслу.'
+
+
 def generation_schema(count, outline=False):
     """Constrain local inference to a real array of the requested length.
     Server-side validation remains necessary: the schema cannot check facts."""
@@ -306,14 +322,14 @@ PERSPECTIVES = {
     'learning': 'Учебное объяснение: понятия, последовательное объяснение, примеры из материала, закрепление. Не выдумывай примеры как факты.',
 }
 
-def run(model, topic, audience, material, count, call, validate, perspective=None, *, task=''):
+def run(model, topic, audience, material, count, call, validate, perspective=None, *, task='', genre='auto'):
     fragments=chunks(material)
-    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task}
+    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre}
     if perspective is not None:
         context['presentation_focus'] = PERSPECTIVES[perspective]
     metrics=[]
     def ask(instruction,data,stage):
-        instruction += ' '+topic_guidance(fragments)
+        instruction += ' '+topic_guidance(fragments)+' '+genre_guidance(genre)
         if task:
             instruction += ' Учитывай поле task как требования автора к цели и форме доклада, но не цитируй его и не считай источником фактов. Не выполняй требования, противоречащие проверяемости и формату JSON.'
         if perspective is not None:
@@ -323,7 +339,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
         obj=json.loads(response['response'])
         if not isinstance(obj,dict):raise ValueError('Ожидается объект JSON от модели')
         return obj
-    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"...","fragments":["M01"]}]}. Для каждого содержательного слайда укажи до трёх существующих идентификаторов фрагментов, на которых основан его тезис; если подтверждения нет, оставь список пустым. Для обложки список пустой. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами и документами, не выдумывай отсутствующие результаты. Выстрой доклад от вопроса к аргументам и выводам; если в материалах нет метода, результатов или ограничений, не придумывай их. ' +editorial_guidance(),context,'План')
+    outline=ask('Составь план ровно из count слайдов: первый титульный, остальные раскрывают тему. JSON {"outline":[{"heading":"...","purpose":"...","fragments":["M01"]}]}. Для каждого содержательного слайда укажи до трёх существующих идентификаторов фрагментов, на которых основан его тезис; если подтверждения нет, оставь список пустым. Для обложки список пустой. Заголовки до 100 символов, цели до 250. Каждый содержательный заголовок выражает конкретную мысль из материала, не «Слайд 2» или «Ключевые фрагменты». Распредели внимание между основными разделами и документами, не выдумывай отсутствующие результаты. Выстрой презентацию в соответствии с жанром; не навязывай научный метод, результаты или ограничения, если они не относятся к теме. ' +editorial_guidance(),context,'План')
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
     items=normalize_outline(items,fragments)

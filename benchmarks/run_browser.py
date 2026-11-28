@@ -36,7 +36,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
     task=case.get('task','')
     # Requirements are not source evidence. Pass them separately to the local model.
     request = dict(topic=case['topic'], material=case['material'], count=case['count'],
-                   audience='Научная и аналитическая аудитория', task=task, mode=mode, model=model)
+                   audience=case.get('audience','Научная и аналитическая аудитория'), task=task, genre=case.get('genre','auto'), mode=mode, model=model)
     write_json(directory/'task.json', {'task':task})
     write_json(directory/'request.json', request)
     result = dict(case=case['id'], mode=mode, model=model, theme=theme, status='error')
