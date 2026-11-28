@@ -23,10 +23,10 @@ const currentTermsPanel=E('section','stack');currentTermsPanel.id='lastAiCurrent
 reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,currentTermsPanel,evidencePanel,reportActions);document.body.append(reportDialog);
 function rememberReport(report,topic,summary){
  if(!report){lastReport=null;reportOpen.disabled=true;return}
- lastReport={topic,report:JSON.parse(JSON.stringify(report)),summary,projectState:JSON.stringify(project),created:new Date().toISOString()};
+ lastReport={topic,report:JSON.parse(JSON.stringify(report)),summary,projectState:JSON.stringify(project),proofEdited:window.lastGeneratedProofEdited===true,created:new Date().toISOString()};
  reportOpen.disabled=false;
 }
-reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderCurrentTerms();renderEvidencePanel();reportDialog.showModal()};
+reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(lastReport.proofEdited?'Черновик был отредактирован перед применением. ':'')+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderCurrentTerms();renderEvidencePanel();reportDialog.showModal()};
 // Compare the originally requested terms against the currently open deck.
 function currentTermCoverage(deck,terms){
  const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
@@ -68,7 +68,7 @@ function renderEvidencePanel(){
  if(!rows.length)return;
  const original=r.projectState;
  evidencePanel.append(E('h3','','Восстановить исходные выдержки'),E('p','muted','Добавьте выбранные выдержки отдельными слайдами в конец доклада. Текст переносится дословно, без интерпретации. Числа могут быть несущественными; проверьте контекст. Количество слайдов увеличится.'));
- if(JSON.stringify(project)!==original){evidencePanel.append(E('p','warn','Проект изменён после генерации. Автоматическое добавление по старому отчёту отключено.'));return}
+ if(r.proofEdited||JSON.stringify(project)!==original){evidencePanel.append(E('p','warn','Проект или черновик изменён после генерации. Автоматическое добавление по старому отчёту отключено.'));return}
  const chosen=new Set(),checks=[],status=E('p','muted'),apply=E('button','primary','Предпросмотр дополнительных слайдов');apply.id='lastAiEvidencePreview';apply.type='button';status.id='lastAiEvidenceStatus';
  function update(){status.textContent='Выбрано: '+chosen.size+' · итоговое количество слайдов: '+(project.slides.length+chosen.size);apply.disabled=!chosen.size||project.slides.length+chosen.size>100}
  rows.forEach((v,i)=>{const label=E('label'),check=E('input'),body=E('span');check.type='checkbox';check.dataset.evidenceRow=String(i);check.style.width='auto';label.style.cssText='display:flex;align-items:flex-start;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere';body.textContent=[v.fragment,v.document,v.location].filter(Boolean).join(' · ')+'\n'+v.text;label.append(check,body);check.onchange=()=>{if(check.checked)chosen.add(i);else chosen.delete(i);update()};checks.push(check);evidencePanel.append(label)});
@@ -82,12 +82,12 @@ function renderEvidencePanel(){
   // Refuse any normalization that loses text or changes the existing deck.
   if(extra.some((s,i)=>s.body!==picked[i].text)||JSON.stringify(next.slides.slice(0,project.slides.length))!==JSON.stringify(project.slides)){status.textContent='Не удалось сохранить исходный текст без изменений.';return}
   reportDialog.close();
-  const ok=await previewGeneratedDeck(next,'Добавляются '+extra.length+' дословных выдержек. Исходные слайды сохраняются. Проверьте необходимость добавления.');
+  const ok=await previewGeneratedDeck(next,'Добавляются '+extra.length+' дословных выдержек. Исходные слайды сохраняются. Проверьте необходимость добавления.',{editable:false});
   if(ok&&JSON.stringify(project)===original){selected=project.slides.length;project=next;changed();notice('Добавлено выдержек: '+extra.length+'. Можно отменить.');}
  };
 }
 reportClose.onclick=()=>reportDialog.close();
-reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
+reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),proof_edited:!!lastReport.proofEdited,current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
 function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
 async function request(path, options={}){if(!local)throw Error('Требуется локальный сервер Presentation AI');const r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
 ui('genmode').onchange=mode;
@@ -147,7 +147,7 @@ async function compareContent(params,theme,autoFinish){
    const details=E('details'),content=E('div');details.append(E('summary','','Текст, источники и отчёт'),content);content.style.whiteSpace='pre-wrap';
    function show(){const i=Number(select.value),s=prepared.deck.slides[i];preview.replaceChildren(renderSlide({...s,theme:s.theme||prepared.deck.theme},i));content.textContent=[s.heading,s.body,s.source,s.notes,'Отчёт по черновику:',summary,prepared.report].filter(Boolean).join('\n\n')}
    select.onchange=show;show();const button=E('button','primary','Выбрать этот вариант');button.disabled=true;actions.push(button);
-   button.onclick=async()=>{if(window.creationImagesBusy)return;if(!current()){message('Настройки или проект изменились. Создайте варианты заново.');return}if(ui('creationImages').value==='none'&&!ui('genProof').checked){if(!confirm('Заменить текущий проект вариантом «'+label+'»?'))return;project=validate(prepared.deck);selected=0;ui('gen').hidden=true;changed();notice('Выбран вариант: '+label+'. Проверьте факты и источники.');}else if(!await commitPrepared(prepared,'Выбран вариант: '+label+'. Проверьте факты и источники.'))return;rememberReport(r,params.topic,summary);runId++;list.replaceChildren()};
+   button.onclick=async()=>{if(window.creationImagesBusy)return;if(!current()){message('Настройки или проект изменились. Создайте варианты заново.');return}if(ui('creationImages').value==='none'&&!ui('genProof').checked){if(!confirm('Заменить текущий проект вариантом «'+label+'»?'))return;window.lastGeneratedProofEdited=false;project=validate(prepared.deck);selected=0;ui('gen').hidden=true;changed();notice('Выбран вариант: '+label+'. Проверьте факты и источники.');}else if(!await commitPrepared(prepared,'Выбран вариант: '+label+'. Проверьте факты и источники.'))return;rememberReport(r,params.topic,summary);runId++;list.replaceChildren()};
    card.append(E('h3','',label),E('p','muted',`Слайдов: ${prepared.deck.slides.length}. ${duplicate?'Содержание совпадает с предыдущим вариантом.':'Проверьте, отличается ли аргументация.'}`),E('p','muted',overlap+' Оценка по словам и фразам, не по смыслу.'),E('p','muted',quality+warnings+(r?'Проверка не подтверждает истинность фактов.':'Отчёт ИИ отсутствует.')),select,preview,details,button);list.append(card);completed++;
   }catch(e){if(!current())break;failed++;list.append(E('p','warn',label+': '+e.message));}
  }
