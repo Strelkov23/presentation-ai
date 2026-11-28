@@ -189,6 +189,19 @@ function exportBarChart(slide, ppt, content, theme, y) {
 }
 
 // An incompatible structured layout must not silently omit rows or columns.
+// Use one structural classifier for manual recommendations and smart finishing.
+// Automatic charts require attribution; manual charts retain the user's data.
+function recommendedStructuredLayout(s,{requireSource=true}={}){
+ const rows=lines(s.body),parts=pairs(s.body);
+ const uniqueLabels=new Set(parts.map(([label])=>label.toLocaleLowerCase('ru'))).size===parts.length;
+ if(rows.length>=2&&rows.length<=7&&(!requireSource||String(s.source||'').trim())&&uniqueLabels&&
+    parts.every(([label])=>label&&label.length<=60)&&!layoutFallbackReason({...s,layout:'chart'}))return 'chart';
+ if(s.body.length<=520&&!layoutFallbackReason({...s,layout:'comparison'})&&
+    comparisonData(s.body).every(([title,body])=>title.length<=35&&body.trim()))return 'comparison';
+ if(rows.length>=2&&rows.length<=4&&parts.every(([label,value])=>label.length<=25&&value.length<=90)&&
+    !layoutFallbackReason({...s,layout:'process'}))return 'process';
+ return null;
+}
 function layoutFallbackReason(s){
  const rows=lines(s.body);
  if(s.layout==='body'&&rows.length>8)return 'Более 8 тезисов: показан полный исходный текст';
