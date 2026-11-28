@@ -266,11 +266,15 @@ function contentReview(deck){
  for(const [i,s] of deck.slides.entries()){
   if(i===0||s.layout==='title')continue;
   const heading=norm(s.heading);
-  const fields=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>norm(o.text)):[norm(s.body)];
+  const rawFields=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>o.text):[s.body];
+  const fields=rawFields.map(norm);
   // On free slides the text objects, not the old body metadata, are the source.
   const excluded=new Set([heading,norm(s.kicker),norm(s.source),'']);
   const body=(s.layout==='free'?fields.filter(v=>!excluded.has(v)).join(' '):fields.join(' '));
-  if(body.length>=30&&body.split(' ').length>=5)add(groups,body,i);
+  // Preserve signs, decimals and percent marks when comparing otherwise identical text.
+  const rawBody=(s.layout==='free'?rawFields.filter(v=>!excluded.has(norm(v))):rawFields).join(' ');
+  const numbers=(rawBody.match(/[+−-]?\d+(?:[.,]\d+)*(?:\s*[%‰])?/gu)||[]).map(v=>v.replace(/−/g,'-').replace(/\s+/g,''));
+  if(body.length>=30&&body.split(' ').length>=5)add(groups,JSON.stringify([body,numbers]),i);
   if(heading.length>=8&&(s.layout!=='free'||fields.includes(heading)))add(headings,heading,i);
  }
  const duplicates=map=>[...map.values()].filter(v=>v.length>1);
