@@ -65,16 +65,17 @@ def generate(data):
     stage_warning=None
     def initial_attempt(retry=False):
         stage='Повтор черновика' if retry else 'Черновик'
+        options=pipeline.generation_options(count,temperature=0.1 if retry else 0.2,prompt_chars=len(prompt))
         try:
             raw=local_api('/api/generate',{'model':model,'prompt':prompt,'stream':False,
-                'format':pipeline.generation_schema(count),'options':pipeline.generation_options(count,temperature=0.1 if retry else 0.2,prompt_chars=len(prompt))})
+                'format':pipeline.generation_schema(count),'options':options})
         except OSError:
             metrics.append({'stage':stage,'error':'Локальная модель не ответила'})
             raise
         if not isinstance(raw,dict):
             metrics.append({'stage':stage,'error':'Некорректный ответ модели'})
             raise ValueError('Модель вернула некорректный черновик')
-        metrics.append(pipeline.generation_metrics(raw,stage))
+        metrics.append(pipeline.generation_metrics(raw,stage,options))
         try:
             draft=json.loads(raw['response'])
             slides=pipeline.evidence(draft['slides'],validate_slides(draft,count),fragments)
@@ -93,7 +94,8 @@ def generate(data):
         stages.append('Первый черновик отклонён')
         draft,slides=initial_attempt(True)
         stage_warning='Черновик получен после повторного запроса. Дополнительная корректировка не выполнялась.'
-    stages.extend(['Повтор черновика' if retried else 'Черновик','Автоматическая проверка'])
+    selected_stage='Повтор черновика' if retried else 'Черновик'
+    stages.extend([selected_stage,'Автоматическая проверка'])
     warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
     # Keep the total request budget at two calls, including a retry.
     draft_incomplete=pipeline.generation_warning(metrics[-1:])
@@ -107,12 +109,13 @@ def generate(data):
                 +pipeline.topic_guidance(fragments,genre)+' '+pipeline.genre_guidance(genre)+'\n'
                 +json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
                     'draft':draft,'warnings':warnings,'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False))
+            options=pipeline.generation_options(count,temperature=0.1,prompt_chars=len(repair_prompt))
             repaired_raw=local_api('/api/generate',{'model':model,'prompt':repair_prompt,'stream':False,
-                'format':pipeline.generation_schema(count),'options':pipeline.generation_options(count,temperature=0.1,prompt_chars=len(repair_prompt))})
+                'format':pipeline.generation_schema(count),'options':options})
             if not isinstance(repaired_raw,dict):
                 metrics.append({'stage':'Корректировка','error':'Некорректный ответ модели'})
                 raise ValueError('Некорректный ответ корректировки')
-            metrics.append(pipeline.generation_metrics(repaired_raw,'Корректировка'))
+            metrics.append(pipeline.generation_metrics(repaired_raw,'Корректировка',options))
             repaired=json.loads(repaired_raw['response'])
             candidate=pipeline.evidence(repaired['slides'],validate_slides(repaired,count),fragments)
             if (pipeline.revision_safe(slides,candidate,material,fragments,count)
@@ -121,6 +124,7 @@ def generate(data):
                          or draft_incomplete and len(candidate)==count and pipeline.repair_priority(candidate,material,count,terms)==pipeline.repair_priority(slides,material,count,terms))
                     and not pipeline.generation_warning(metrics[-1:])):
                 slides=candidate
+                selected_stage='Корректировка'
                 stages.append('Корректировка принята')
                 warnings=pipeline.audit(slides,material,count)+pipeline.term_warnings(slides,terms)
             elif pipeline.generation_warning(metrics[-1:]):
@@ -135,6 +139,7 @@ def generate(data):
     return {'slides':slides,'report':{
         'stages':stages,
         'generation_metrics':metrics,
+        'generation_result':pipeline.generation_result_status(metrics,selected_stage,len(slides),count),
         'term_coverage':pipeline.term_coverage(slides,terms),
         'content_defects':pipeline.content_defects(slides),
         'numeric_coverage':pipeline.numeric_coverage(slides,material),
