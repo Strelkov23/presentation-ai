@@ -24,7 +24,7 @@ function autoMatch(slide,asset){
 }
 function autoRank(slide,assets){const candidates=assets.map(a=>({a,match:autoMatch(slide,a)})).filter(x=>x.match).sort((a,b)=>b.match.n-a.match.n||b.match.headingMatches-a.match.headingMatches||a.a.name.localeCompare(b.a.name,'ru'));
  if(!candidates.length)return {choice:null,reason:'Нет достаточного совпадения с заголовком и содержанием.'};
- if(candidates.length>1&&candidates[0].match.n-candidates[1].match.n<3)return {choice:null,reason:'Несколько равноценных изображений; требуется ручной выбор.'};
+ if(candidates.length>1&&candidates[0].match.n-candidates[1].match.n<3)return {choice:null,candidates:candidates.filter(x=>candidates[0].match.n-x.match.n<3).slice(0,3),reason:'Несколько равноценных изображений; требуется ручной выбор.'};
  return {choice:candidates[0],reason:'Совпадения в метаданных: '+candidates[0].match.words.join(', ')+'.'};
 }
 window.creationLibraryRank=autoRank;

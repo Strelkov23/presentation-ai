@@ -93,9 +93,23 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
-   let next=null,caption='';
-   if(assets.length){const {choice,reason}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
-    if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}}
+   let next=null,caption='',imageChoices=[];
+   if(assets.length){const {choice,reason,candidates}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
+    if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}
+    else if(Array.isArray(candidates)){
+     for(const item of candidates.slice(0,3)){
+      const a=item.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)continue;
+      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
+      if(fits(candidate,deck.theme,i))imageChoices.push({id:a.id,label:a.name,slide:candidate,caption:(a.credit||'Локальная библиотека · источник не указан')+' · '+reason});
+     }
+     if(imageChoices.length){
+      // Reserve all candidates for this row, including the largest possible final image.
+      // This prevents duplicate asset assignment and budget overruns after user choice.
+      for(const v of imageChoices)used.add(v.id);
+      next=imageChoices[0].slide;caption=imageChoices[0].caption;
+     }
+    }
+   }
    if(!next&&ready&&attempts<limit){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${limit})…`);try{
     const direction=imageArtDirection(s,deck.theme,style,genre,shape);
     const out=await api('/api/image/generate',{prompt:direction.prompt,shape:direction.shape,steps:20,seed:null});
@@ -104,13 +118,21 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET||!fits(candidate,deck.theme,i))throw Error('Изображение или текст не помещаются');next=candidate;caption=candidate.imageAlt+' · '+direction.label;
    }catch(e){errors.push(`Слайд ${i+1}: ${e.message||'ошибка генерации'}`);}}
    if(!next)continue;
-   chars+=next.image.length;
+   chars+=imageChoices.length?Math.max(...imageChoices.map(v=>v.slide.image.length)):next.image.length;
    const card=E('section','designPreviewCard'),label=E('label'),check=E('input'),layout=E('select'),preview=E('div');
-   check.type='checkbox';check.checked=true;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));
+   check.type='checkbox';check.checked=!imageChoices.length;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));
    layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
-   const choices=alternatives(next,deck.theme,i),row={i,next,check};choices.forEach((v,j)=>layout.append(new Option(v.label,String(j))));
+   let choices=[];const row={i,next,check},credit=E('p','muted',caption);
    function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
-   layout.onchange=show;show();card.append(label,layout,preview,E('p','muted',caption));card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
+   function setImage(s,creditText){choices=alternatives(s,deck.theme,i);layout.replaceChildren();choices.forEach((v,j)=>layout.append(new Option(v.label,String(j))));credit.textContent=creditText;show()}
+   card.append(label);
+   if(imageChoices.length){
+    const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
+    imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
+    select.onchange=()=>{const v=imageChoices[Number(select.value)];setImage(v.slide,v.caption);check.checked=true};
+    card.append(E('p','muted','Неоднозначное совпадение: выберите изображение и отметьте слайд.'),select);
+   }
+   layout.onchange=show;setImage(next,caption);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
   if(!current())return null;
   // Generation order may differ from presentation order. Review always follows the deck.
