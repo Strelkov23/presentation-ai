@@ -24,16 +24,40 @@ function classify(s){
 function build(s,info,t,style='adaptive'){
  const classic=style==='classic';
  const a=[],put=(kind,x,y,w,h,color,text='',font=24,bold=false,group='')=>a.push({kind,x,y,w,h,color,text,font,bold,group});
- const titleColor=contrast(t.bg,t.fg)>=4.5?t.fg:contrast(t.bg,'#000000')>=4.5?'#000000':'#ffffff';
+ const titleColor=themeContrast(t,t.fg)>=4.5?t.fg:themeContrast(t,'#000000')>=4.5?'#000000':'#ffffff';
  let tint=mix(t.bg,t.ac,.12);if(contrast(tint,titleColor)<4.5)tint=t.bg;
  const accent=contrast(t.bg,t.ac)>=3?t.ac:titleColor;
- const txt=(v,x,y,w,h,font,bold=false,group='',color=titleColor)=>put('text',x,y,w,h,color,v,font,bold,group);
- if(s.kicker)txt(s.kicker,6,3,88,7,15,false,'',titleColor);
- txt(s.heading,6,10,88,15,s.heading.length>54?25:32,true);
+ let valid=true;
+ const txt=(v,x,y,w,h,font,bold=false,group='',color=titleColor,min=16)=>{const fitted=exportTextSize(v,w*13.333333/100,h*7.5/100,font,t.font,bold);if(fitted<min)valid=false;put('text',x,y,w,h,color,v,fitted,bold,group)};
+ if(s.kicker)txt(s.kicker,6,3,88,7,15,false,'',titleColor,10);
+ txt(s.heading,6,10,88,15,s.heading.length>54?25:32,true,'',titleColor,20);
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(!classic&&info.type==='labelled'){
+ if(style==='horizontal'&&info.type==='timeline'){
+  // A horizontal rail is chronological, not causal. Preserve the full date and event.
+  const gap=3,w=(88-(n-1)*gap)/n;
+  put('rect',6+w/2,36,(n-1)*(w+gap),.6,accent);
+  info.rows.forEach((v,i)=>{const x=6+i*(w+gap),g='auto-'+i;
+   put('ellipse',x+w/2-1.6,34,3.2,5,accent,'',24,false,g);
+   put('roundRect',x,43,w,40,tint,'',24,false,g);
+   txt(v,x+2,46,w-4,34,23,false,g);
+  });
+ }else if(style==='rows'&&info.type==='cards'){
+  const h=(52-(n-1)*1.5)/n;
+  info.rows.forEach((v,i)=>{const y=33+i*(h+1.5),g='auto-'+i;
+   put('rect',6,y,2,h,accent,'',24,false,g);
+   put('roundRect',10,y,84,h,tint,'',24,false,g);
+   txt(v,13,y+1,78,h-2,24,false,g);
+  });
+ }else if(style==='vertical'&&info.type==='process'){
+  const h=(52-(n-1)*3)/n;
+  info.rows.forEach((v,i)=>{const y=33+i*(h+3),g='auto-'+i;
+   put('roundRect',12,y,76,h,tint,'',24,false,g);
+   txt(v,15,y+.5,70,h-1,22,true,g);
+   if(i<n-1)put('rect',49.7,y+h,.6,3,accent);
+  });
+ }else if(!classic&&info.type==='labelled'){
   // Keep the original order and equal visual emphasis. No inferred sequence or hierarchy.
   const stacked=style==='rows'||info.items.some(v=>v.value.length>55||v.label.length>22);
   const h=stacked?(52-(n-1)*1.5)/n:n<=2?48:25;
@@ -79,17 +103,19 @@ function build(s,info,t,style='adaptive'){
   const cols=2, countRows=Math.ceil(n/cols),h=countRows===1?46:24;
   info.rows.forEach((v,i)=>{const x=6+(i%cols)*45,y=33+Math.floor(i/cols)*(h+2),g='auto-'+i;put('roundRect',x,y,43,h,tint,'',24,false,g);put('rect',x,y,5,h,accent,'',24,false,g);txt(v,x+7,y+1,34,h-2,v.length>65?19:23,false,g);});
  }
- if(s.source)txt(s.source,6,86,88,11,s.source.length>100?13:15);
- return {...s,layout:'free',theme:{...t},elements:validElements(a)};
+ if(s.source)txt(s.source,6,87,88,10,s.source.length>100?13:15,false,'',titleColor,10);
+ return valid?{...s,layout:'free',theme:{...t},elements:validElements(a)}:null;
 }
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Every alternative is derived from the same unmodified source.
 function visualOptions(s,t,info,firstOnly=false){
- const styles=[['adaptive','Адаптивная композиция'],...(info.type==='labelled'?[['rows','Горизонтальные смысловые блоки']]:[]),['classic','Классическая композиция']];
+ const extra={labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows','Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
+ const styles=[['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
  const seen=new Set(),out=[];
  for(const [style,label] of styles){
-  const next=build(s,info,t,style),key=JSON.stringify(next.elements);
-  if(seen.has(key)||!fits(next))continue;
+  const next=build(s,info,t,style);if(!next)continue;
+  const key=JSON.stringify(next.elements);
+  if(seen.has(key)||!fits(next)||!window.isSafeVisualTransformation(s,next))continue;
   seen.add(key);out.push({label,slide:next});
   if(firstOnly)break;
  }
@@ -98,8 +124,13 @@ function visualOptions(s,t,info,firstOnly=false){
 window.autoVisualOptions=(s,t)=>{const info=classify(s);return info?visualOptions(s,t,info):[]};
 window.autoVisualCandidate=(s,t,structuredOnly=false)=>{const info=classify(s);if(!info||structuredOnly&&info.type==='cards')return null;return visualOptions(s,t,info,true)[0]?.slide||null};
 let snapshot='',candidates=[];
+const controls=E('div','actions');controls.style.margin='8px 0';
+const all=E('button','','Выбрать все'),none=E('button','','Снять выбор'),current=E('button','','Только текущий слайд'),selectionStatus=E('span','muted');
+for(const b of [all,none,current])b.type='button';controls.append(all,none,current,selectionStatus);$('autoVisualList').before(controls);
+function choose(predicate){for(const input of $('autoVisualList').querySelectorAll('input[type=checkbox]'))input.checked=predicate(Number(input.dataset.index));toggle()}
+all.onclick=()=>choose(()=>true);none.onclick=()=>choose(()=>false);current.onclick=()=>choose(i=>i===selected);
 function close(){$('autoVisualDialog').hidden=true;snapshot='';candidates=[]}
-function toggle(){ $('autoVisualApply').disabled=!$('autoVisualList').querySelector('input:checked') }
+function toggle(){const n=$('autoVisualList').querySelectorAll('input:checked').length;$('autoVisualApply').disabled=!n;all.disabled=none.disabled=!candidates.length;current.disabled=!candidates.some(c=>c.i===selected);selectionStatus.textContent='Выбрано: '+n+' из '+candidates.length}
 function open(){snapshot=JSON.stringify(project);candidates=[];const list=$('autoVisualList');list.replaceChildren();project.slides.forEach((s,i)=>{const info=classify(s);if(!info)return;const options=visualOptions(s,themeOf(s),info);if(!options.length)return;const candidate={i,next:options[0].slide};candidates.push(candidate);const card=E('section','designPreviewCard'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;check.dataset.index=String(i);check.onchange=toggle;label.append(check,document.createTextNode(` Слайд ${i+1} · ${info.name}`));card.append(label);const preview=E('div');preview.style.containerType='inline-size';const select=E('select');select.className='autoVisualChoice';select.setAttribute('aria-label','Композиция слайда '+(i+1));options.forEach((v,j)=>select.append(new Option(v.label,String(j))));const show=()=>{candidate.next=options[Number(select.value)].slide;preview.replaceChildren(renderSlide(candidate.next,i))};select.onchange=show;if(options.length>1)card.append(select);card.append(preview);show();list.append(card)});$('autoVisualSummary').textContent=candidates.length?`Подходит ${candidates.length} из ${project.slides.length}. Выберите композицию и отметьте нужные слайды. Остальные слайды не меняются. Тезисы, числа, заметки и источники сохраняются.`:'Подходящих слайдов нет. Нужен текстовый слайд с 2–4 короткими тезисами. Таблицы, длинный текст и ручной дизайн не преобразуются.';$('autoVisualDialog').hidden=false;toggle()}
 $('autoVisualOpen').onclick=open;$('autoVisualClose').onclick=close;$('autoVisualApply').onclick=()=>{if(snapshot!==JSON.stringify(project)){close();notice('Проект изменился: откройте инфографику заново');return}const chosen=new Set([...$('autoVisualList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));if(!chosen.size)return;for(const c of candidates)if(chosen.has(c.i))project.slides[c.i]=c.next;close();changed();notice(`Преобразовано слайдов: ${chosen.size}. Можно отменить одним действием.`)};
 })();
