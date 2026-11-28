@@ -32,19 +32,28 @@ def expected_texts(slide, has_chart):
     return fields+rows
 
 
-def chart_matches(slide, chart):
+def chart_rows(slide):
+    """Conservative mirror of the editor's strict decimal format."""
     expected=[]
     for row in slide.get('body','').splitlines():
         if not row.strip():continue
         parts=row.split('|')
-        if len(parts)!=2:return False
+        if len(parts)!=2:return None
         label,value=(p.strip() for p in parts)
+        if not label or not re.fullmatch(r'[+−-]?(?:[0-9]+|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+)(?:[.,][0-9]+)?',value):
+            return None
         try:
             number=Decimal(re.sub(r'[ \u00a0\u202f]','',value).replace('−','-').replace(',','.'))
-            if not number.is_finite():return False
-        except InvalidOperation:
-            return False
+            if abs(number)>9007199254740991 or number and abs(number)<Decimal('0.000001') or Decimal(str(float(number)))!=number:return None
+        except (InvalidOperation,OverflowError,ValueError):
+            return None
         expected.append((label,number))
+    return expected if 1<=len(expected)<=7 else None
+
+
+def chart_matches(slide, chart):
+    expected=chart_rows(slide)
+    if expected is None:return False
     if len(chart.series)!=1 or len(chart.plots)!=1:return False
     categories=[str(c.label) for c in chart.plots[0].categories]
     values=list(chart.series[0].values)
@@ -80,6 +89,9 @@ def check_pptx(payload, deck):
                  'native_charts':len(charts),'chart_match':None,'notes_present':None}
             if missing:result['issues'].append(f'Slide {i}: expected editable text not found')
             if pictures!=expected_pictures:result['issues'].append(f'Slide {i}: picture count differs')
+            if source.get('layout')=='chart' and chart_rows(source) is not None and not charts:
+                result['issues'].append(f'Slide {i}: expected native chart missing')
+                row['chart_match']=False
             if charts:
                 row['chart_match']=source.get('layout')=='chart' and len(charts)==1 and chart_matches(source,charts[0])
                 if not row['chart_match']:result['issues'].append(f'Slide {i}: native chart data differs')
