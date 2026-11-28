@@ -2,12 +2,26 @@
 // Optional, transactional visual enrichment of a newly prepared deck.
 (()=>{
 const by=id=>document.getElementById(id), local=()=>location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
-const MAX=4, BUDGET=2_000_000;
+const BUDGET=2_000_000;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','genmode','aimodel','audience','genGenre','genTask','creationImages'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','genmode','aimodel','audience','genGenre','genTask','creationImages','creationImageCount','creationImageDistribution'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
+// Select separated positions first; keep all remaining candidates as fallbacks.
+function spacedOrder(entries,limit,mode){
+ if(mode!=='spread'||entries.length<=limit)return entries;
+ const remaining=entries.slice(),chosen=[];
+ while(remaining.length){
+  let best=0;
+  if(chosen.length){
+   const distance=e=>Math.min(...chosen.map(x=>Math.abs(x.i-e.i)));
+   for(let j=1;j<remaining.length;j++)if(distance(remaining[j])>distance(remaining[best]))best=j;
+  }
+  chosen.push(remaining.splice(best,1)[0]);
+ }
+ return chosen;
+}
 function fits(s,theme,i){const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);host.append(art);document.body.append(host);try{const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot');return !!c&&c.scrollHeight<=c.clientHeight+3&&c.scrollWidth<=c.clientWidth+3&&h.getBoundingClientRect().bottom<f.getBoundingClientRect().top;}finally{host.remove();}}
 // All alternatives reuse the same embedded bitmap; no extra inference or download.
 function editorialImage(s,t,style){
@@ -46,10 +60,10 @@ by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener
 by('creationImageStop').onclick=()=>{if(active){active.stop=true;by('creationImageStop').disabled=true;status('Остановка после текущего изображения…')}};
 window.reviewCreationImages=async (original,generatedIndices=[])=>{
  if(active)return null;
- const deck=validate(original),mode=by('creationImages').value,frozen=signature(),session={stop:false,cancel:false,resolve:null},rows=[],errors=[];active=session;window.creationImagesBusy=true;
+ const deck=validate(original),mode=by('creationImages').value,limit=Number(by('creationImageCount').value)||4,distribution=by('creationImageDistribution').value,frozen=signature(),session={stop:false,cancel:false,resolve:null},rows=[],errors=[];active=session;window.creationImagesBusy=true;
  const current=()=>!session.cancel&&!by('gen').hidden&&signature()===frozen;
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
- const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
+ const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
  let chars=0,assets=[],ready=false,attempts=0;
  try{
@@ -58,14 +72,13 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
   const used=new Set();
   const generated=new Set(generatedIndices);
-  for(const [i,originalSlide] of deck.slides.entries()){
-   const s=generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide;
-   if(!current()||session.stop||rows.length>=MAX||chars>=BUDGET)break;
-   if(!eligible(s))continue;
+  const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
+  for(const {i,s} of spacedOrder(entries,limit,distribution)){
+   if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
    let next=null,caption='';
    if(assets.length){const {choice,reason}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
     if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}}
-   if(!next&&ready&&attempts<MAX){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${MAX})…`);try{
+   if(!next&&ready&&attempts<limit){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${limit})…`);try{
     const out=await api('/api/image/generate',{prompt:clean(`${s.heading}. ${s.body}\nКонцептуальная иллюстрация, без надписей, без чисел и логотипов.`,800),shape:'landscape',steps:20,seed:null});
     if(!current())return null;
     if(!validImage(out.image)||!Number.isInteger(out.width)||!Number.isInteger(out.height)||out.width<1||out.height<1||!Number.isInteger(out.seed)||out.seed<0||out.seed>=2**32)throw Error('Некорректное изображение');
@@ -78,10 +91,12 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
    const choices=alternatives(next,deck.theme,i),row={i,next,check};choices.forEach((v,j)=>layout.append(new Option(v.label,String(j))));
    function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
-   layout.onchange=show;show();card.append(label,layout,preview,E('p','muted',caption));list.append(card);rows.push(row);
+   layout.onchange=show;show();card.append(label,layout,preview,E('p','muted',caption));card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
   if(!current())return null;
-  stopButton.disabled=true;accept.disabled=!rows.length;skip.disabled=false;status([`Предложено иллюстраций: ${rows.length}. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n'));
+  // Generation order may differ from presentation order. Review always follows the deck.
+  [...list.children].sort((a,b)=>Number(a.dataset.slideIndex)-Number(b.dataset.slideIndex)).forEach(card=>list.append(card));
+  stopButton.disabled=true;accept.disabled=!rows.length;skip.disabled=false;status([`Предложено иллюстраций: ${rows.length} из ${limit}; подходящих слайдов: ${entries.length}. Общий лимит данных изображений: 2 МБ. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n'));
   return await new Promise(resolve=>{session.resolve=resolve;const finish=use=>{if(!current()){by('genmsg').textContent='Настройки или проект изменились. Повторите создание.';resolve(null);return;}const selected=use?rows.filter(r=>r.check.checked):[];const result=validate({...deck,slides:deck.slides.map((s,i)=>selected.find(r=>r.i===i)?.next||s)});resolve({deck:result,report:`Иллюстрации: добавлено ${selected.length}, замечаний ${errors.length}. Синтетические изображения не подтверждают факты.`});};accept.onclick=()=>finish(true);skip.onclick=()=>finish(false);});
  }finally{active=null;window.creationImagesBusy=false;for(const [el,value] of disabled)el.disabled=value;panel.hidden=true;list.replaceChildren();accept.onclick=skip.onclick=null;accept.disabled=skip.disabled=stopButton.disabled=true;}
 };
