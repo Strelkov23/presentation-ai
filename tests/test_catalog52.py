@@ -7,7 +7,7 @@ html=re.sub(r'<script src="([^"]+)"></script>',lambda m:'<script>'+(root/m[1]).r
 ids=['hypothesis','evidence','limits','balance','scenarios','risk','indicator','planfact','comparability']
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_content(html)
-    page.click('#studioTemplateOpen');assert page.locator('#studioTemplateGrid button').count()==63
+    page.click('#studioTemplateOpen');assert page.locator('#studioTemplateGrid button').count()==71
     page.select_option('#studioCategory','Наука');assert page.locator('#studioTemplateGrid button').count()==10
     page.select_option('#studioCategory','Экономика');assert page.locator('#studioTemplateGrid button').count()==11
     page.select_option('#studioCategory','');page.fill('#studioSearch','межотраслевой');assert page.locator('#studioTemplateGrid button').count()==2

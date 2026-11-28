@@ -196,7 +196,15 @@ const catalog=[
  ['productintro','Знакомство с продуктом','Продукт','#172b3d','#f6f7fa','#79cfbd','Arial','продукт товар услуга предложение'],
  ['featuregrid','Возможности продукта','Продукт','#f2f1fa','#302847','#7151b4','Arial','функции возможности преимущества'],
  ['exhibition','Концепция выставки','Творчество','#f7f2e8','#34392f','#64734d','Georgia','выставка искусство концепция образы'],
- ['practicalsteps','Практическое руководство','Инструкции','#edf4f8','#183747','#26708d','Arial','руководство инструкция шаги проверка']
+ ['practicalsteps','Практическое руководство','Инструкции','#edf4f8','#183747','#26708d','Arial','руководство инструкция шаги проверка'],
+ ['portfolio','Портфолио работ','Творчество','#f5eee7','#382c28','#9b6447','Georgia','работы проект портфолио галерея'],
+ ['moodboard','Коллаж идей','Творчество','#eae6f2','#332a48','#73539b','Arial','образы настроение коллаж концепция'],
+ ['concept','Объяснение понятия','Обучение','#f3f5e9','#293d33','#537a4a','Arial','определение понятие пример объяснение'],
+ ['interview','Интервью и цитата','Истории','#282e40','#f8f5f0','#d3ac75','Georgia','интервью цитата мнение собеседник'],
+ ['servicejourney','Путь пользователя','Продукт','#e8f4f3','#173e44','#227f83','Arial','услуга клиент опыт сценарий'],
+ ['faq','Вопросы и ответы','Инструкции','#f4f0e9','#453a2c','#9a6a2f','Arial','вопрос ответ справка помощь'],
+ ['schedule','Программа события','События','#f2edf9','#3b2b55','#7652b0','Arial','программа расписание событие'],
+ ['landmark','Достопримечательность','Путешествия','#eff3ee','#2e463e','#54846b','Georgia','место архитектура культура туризм']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -448,6 +456,46 @@ if(id==='practicalsteps'){
  tx(name,6,6,88,14,37,true);
  for(let i=0;i<3;i++){const y=26+i*19;rect(6,y,13,16,t.ac);tx('0'+(i+1),8,y+2,9,12,24,true,on,'center');tx('Шаг '+(i+1),23,y,25,16,23,true);tx('Действие и результат',51,y,43,16,20)}
  rect(6,85,88,11,tint);tx('Проверка результата',9,86,82,9,18,true,soft);
+}
+if(id==='portfolio'){
+ tx(name,6,5,88,14,37,true);rect(6,25,53,60,tint);tx('Главная работа',12,47,41,17,28,true,soft,'center');
+ for(let i=0;i<2;i++){const y=25+i*31;rect(62,y,32,28,i===0?t.ac:tint);tx('Работа '+(i+2),65,y+7,26,13,22,true,i===0?on:soft,'center')}
+ tx('Автор · описание · материалы',6,90,88,7,17);
+}
+if(id==='moodboard'){
+ tx(name,6,5,88,14,37,true);rect(6,25,32,57,t.ac);tx('Основной образ',9,42,26,23,26,true,on,'center');
+ rect(41,25,53,26,tint);tx('Настроение и идея',44,30,47,15,24,true,soft);
+ rect(41,54,24,28,tint);tx('Форма',44,62,18,12,23,true,soft,'center');
+ rect(68,54,26,28,t.ac);tx('Цвет',71,62,20,12,23,true,on,'center');
+ tx('Общее визуальное направление',6,89,88,8,17);
+}
+if(id==='concept'){
+ tx(name,6,6,88,14,37,true);rect(6,26,88,28,t.ac);tx('Определение',10,29,80,10,23,true,on);tx('Что означает понятие',10,41,80,10,22,false,on);
+ tx('Пример',6,62,40,12,25,true,accent);tx('Конкретная ситуация',6,75,40,16,22);
+ rect(50,62,44,29,tint);tx('Главное отличие',53,65,38,10,22,true,soft);tx('Что важно запомнить',53,77,38,12,20,false,soft);
+}
+if(id==='interview'){
+ rect(0,0,100,100,t.bg);rect(6,7,1,79,t.ac);tx('ИНТЕРВЬЮ',11,8,83,8,17,true,accent);
+ tx('«',11,18,14,20,48,true,accent);tx('Ключевая цитата собеседника',25,27,64,33,38,true);
+ tx('Имя и роль',25,67,64,13,23,true,accent);tx('Контекст разговора',25,82,64,10,19);
+}
+if(id==='servicejourney'){
+ tx(name,6,5,88,14,37,true);rect(6,26,88,1,t.ac);
+ for(let i=0;i<3;i++){const x=6+30*i;rect(x,30,28,12,t.ac);tx(['Начало','Действие','Результат'][i],x+2,31,24,10,20,true,on,'center');tx('Что делает пользователь',x+2,46,24,19,20);rect(x,70,28,16,tint);tx('Потребность',x+2,73,24,10,18,true,soft,'center')}
+ tx('Условия успешного опыта',6,90,88,7,17);
+}
+if(id==='faq'){
+ tx(name,6,5,88,14,37,true);
+ for(let i=0;i<2;i++){const y=25+i*34;rect(6,y,9,13,t.ac);tx('?',7,y+1,7,11,26,true,on,'center');tx('Вопрос '+(i+1),19,y,75,12,25,true);rect(19,y+15,75,15,tint);tx('Краткий ответ',22,y+17,69,11,20,false,soft)}
+}
+if(id==='schedule'){
+ tx(name,6,5,88,14,37,true);
+ for(let i=0;i<4;i++){const y=24+i*17;rect(6,y,22,14,i===0?t.ac:tint);tx('Время',8,y+1,18,12,20,true,i===0?on:soft,'center');tx('Пункт программы '+(i+1),32,y,62,14,21,true)}
+ tx('Уточните место и продолжительность',6,94,88,5,15);
+}
+if(id==='landmark'){
+ rect(0,0,57,100,tint);rect(6,10,45,63,t.ac);tx('Вид места',11,30,35,22,31,true,on,'center');tx('Название места',6,78,45,15,27,true,soft);
+ tx(name,62,7,32,19,28,true);tx('Контекст',62,31,32,11,22,true,accent);tx('Чем известно',62,44,32,17,21);tx('Что увидеть',62,65,32,11,22,true,accent);tx('Главная деталь',62,78,32,15,20);
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());
