@@ -47,6 +47,14 @@ with sync_playwright() as pw:
     c.click('#storageRetry')
     assert c.locator('#storageAlert').is_hidden()
     assert c.evaluate("JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].heading")=='Несохранённая правка'
+    # Accept a newer stored draft without forcing an overwrite. Undo remains available.
+    a.wait_for_function("!document.getElementById('storageAlert').hidden")
+    a.once('dialog',lambda dialog:dialog.accept())
+    a.click('#storageOpenSaved')
+    assert a.evaluate("slide().heading")=='Несохранённая правка'
+    assert a.locator('#storageAlert').is_hidden()
+    assert a.evaluate("JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].heading")=='Несохранённая правка'
+    assert a.locator('#undo').is_enabled()
     assert not errors,errors
     context.close();browser.close()
     print('PASS: cross-tab conflicts, damaged draft protection, quota recovery, and explicit overwrite')
