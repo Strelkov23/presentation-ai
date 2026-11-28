@@ -2,9 +2,9 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from pptx import Presentation
 import base64, io
-p=Path(__file__).resolve().parents[1];s=(p/'index.html').read_text()
-for f in ['vendor/pptxgen.bundle.js','app.js','free.js','library.js','ai.js','documents.js','design.js','visuals.js']:
- s=s.replace(f'<script src="{f}"></script>', '<script>'+ (p/f).read_text().replace('</script','<\\/script')+'</script>')
+p=Path(__file__).resolve().parents[1]
+from browser_harness import editor_html
+s=editor_html()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e: errors.append(str(e)));page.set_content(s)
  page.evaluate('''()=>{project.slides[1].body='2025 | 42\\n2026 | 54';project.slides[1].source='Тестовые данные';project.slides[2].theme={...themes[0]};project.slides.push({...blank(),layout:'free',elements:validElements([{kind:'text',text:'Ручной объект',x:10,y:15,w:40,h:15,font:24,color:'#ffffff'}])});project.slides.push({...blank(),body:Array.from({length:10},(_,i)=>'Тезис '+i).join('\\n')});changed();window.before=JSON.stringify(project)}''')
