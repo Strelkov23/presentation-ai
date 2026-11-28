@@ -265,6 +265,13 @@ async function makeBrowserDeck(){
  try{
   const d=await window.PresentationBrowserAI.generate({topic,count,material:ui('material').value,audience:ui('audience').value,task:ui('genTask').value,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
   if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
+  if(d.report){
+   const t=d.report.term_coverage,rows=['Проверка содержания (буквальные совпадения, не проверка фактов)'];
+   if(t){rows.push('Обязательные понятия: '+t.visible.length+' из '+(t.visible.length+t.notes_only.length+t.absent.length));if(t.notes_only.length)rows.push('Только в заметках: '+t.notes_only.join(', '));if(t.absent.length)rows.push('Пропущено: '+t.absent.join(', '))}
+   if(d.report.repeated_bodies?.length)rows.push('Повтор текста: '+d.report.repeated_bodies.map(r=>r.slide+' и '+r.duplicates).join('; '));
+   if(d.report.generic_headings?.length)rows.push('Общие заголовки: '+d.report.generic_headings.join(', '));
+   ui('aireport').textContent=rows.join('\n');ui('aireport').hidden=false;
+  }
   if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');
  }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
   message('Не удалось создать презентацию: '+e.message);
