@@ -59,7 +59,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
             const extracted=raw?null:extractiveDeck(request.topic,request.material,request.count,{distribute:true});
             const source=raw?raw.slides:extracted.deck;
             const result=finishNewDeck({theme:validTheme({...t,art:'editorial'}),slides:source},request.count,true);
-            return {...result,extraction:extracted?{total:extracted.total,used:extracted.used,shortfall:extracted.shortfall??0,actual:extracted.deck.length}:null};
+            return {...result,extraction:extracted?{total:extracted.total,used:extracted.used,shortfall:extracted.shortfall??0,actual:extracted.deck.length,outline_only:!!extracted.outlineOnly}:null};
         }""", dict(raw=raw, request=request, theme=theme))
         result['generation_seconds'] = round(time.monotonic()-gen_start, 3)
         deck = prepared['deck']

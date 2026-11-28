@@ -185,7 +185,7 @@ function excerptDisplay(text){
 }
 function extractiveDeck(topic,material,max,{distribute=false}={}){
  const deck=[{...blank(),layout:'title',heading:cleanMaterialLine(topic),kicker:material?'ДОКЛАД':'ПЛАН ВЫСТУПЛЕНИЯ',body:''}];
- if(!material){for(const [heading,body] of [['Введение','Уточнить актуальность темы и цель выступления'],['Основные понятия','Добавить определения и ключевые вопросы'],['Анализ','Добавить подтверждённые данные, аргументы и примеры'],['Выводы','Сформулировать результаты и указать источники']].slice(0,max-1))deck.push({...blank(),heading,body,kicker:'Заготовка · без фактов'});return {deck,total:0,used:0}}
+ if(!material){for(const [heading,body] of [['Введение','Уточнить актуальность темы и цель выступления'],['Основные понятия','Добавить определения и ключевые вопросы'],['Анализ','Добавить подтверждённые данные, аргументы и примеры'],['Выводы','Сформулировать результаты и указать источники']].slice(0,max-1))deck.push({...blank(),heading,body,kicker:'Заготовка · без фактов'});return {deck,total:0,used:0,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length),outlineOnly:true}}
  const sections=[];let section={heading:'',items:[]},source='Материал пользователя',location='',skip=false,duplicates=0,total=0;let seenExcerpts=new Set();
  function flush(){if(section.items.length)sections.push(section);section={heading:'',items:[]};seenExcerpts=new Set()}
  const same=(a,b)=>a.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'')===b.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'');
@@ -213,9 +213,9 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
  const best=new Map();for(const g of groups){const prev=best.get(g.sectionId);if(!prev||rank(g,prev)<0)best.set(g.sectionId,g)}
  let chosen=groups;
  if(groups.length>cap){const representatives=[...best.values()].sort(rank);if(representatives.length>=cap)chosen=representatives.slice(0,cap);else{const used=new Set(representatives);chosen=[...representatives,...groups.filter(g=>!used.has(g)).sort(rank).slice(0,cap-representatives.length)]}chosen.sort((a,b)=>scores.get(a).i-scores.get(b).i)}
- // Expand compact groups only when enough independent original excerpts exist to meet
- // the requested length. Do not duplicate claims, split sentences or invent filler.
- if(distribute&&chosen.length<cap&&chosen.reduce((n,g)=>n+g.items.length,0)>=cap){
+ // Expand compact groups up to the number of independent source excerpts available.
+ // A shortfall must reflect a shortage of evidence, not an arbitrary grouping rule.
+ if(distribute&&chosen.length<cap){
   chosen=chosen.slice();
   while(chosen.length<cap){
    const candidates=chosen.map((g,i)=>({i,length:g.items.length,size:g.items.reduce((n,x)=>n+x.text.length,0)})).filter(x=>x.length>1).sort((a,b)=>b.length-a.length||b.size-a.size||a.i-b.i);
@@ -224,7 +224,18 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
    chosen.splice(i,1,{...g,items:g.items.slice(0,cut)},{...g,items:g.items.slice(cut)});
   }
  }
- const seen=new Map();let used=0;for(const g of chosen){const excerpt=g.items[0].text.replace(/[.!?;:]$/u,'').split(/\s+/).slice(0,7).join(' ');const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
+ const seen=new Map();let used=0;for(const g of chosen){const original=g.items[0].text.replace(/[.!?;:]$/u,'');
+ let excerpt=original.split(/\s+/).slice(0,7).join(' ');
+ if(distribute){
+  // Use an intact short statement, or a literal label before a separator.
+  // Never synthesize a conclusion unsupported by the original.
+  const label=original.match(/^([^:：–—]{3,48})\s*(?::|：|\s[–—]\s)/u)?.[1]?.trim();
+  if(label&&label.length>=3&&!/^(?:учебные|исходные|условные) данные$/iu.test(label))excerpt=label;
+  else if(original.length<=88)excerpt=original;
+  else{const stop=original.lastIndexOf(' ',82);excerpt=original.slice(0,stop>=25?stop:82)+'…'}
+  excerpt=excerpt.replace(/^\p{Ll}/u,c=>c.toLocaleUpperCase('ru'));
+ }
+ const title=(g.heading||excerpt).slice(0,100);const n=(seen.get(title)||0)+1;seen.set(title,n);deck.push({...blank(),heading:n>1?title+' · '+n:title,kicker:'',body:g.items.map(x=>x.text).join('\n'),notes:g.items.map(x=>x.source+': '+(x.full||x.text)).join('\n'),source:[...new Set(g.items.map(x=>x.source))].join('; ').slice(0,160)});used+=g.items.length}
  return {deck,total,used,duplicates,shortened:chosen.reduce((n,g)=>n+g.items.filter(x=>x.full).length,0),sectionsTotal:sections.length,sectionsUsed:new Set(chosen.map(g=>g.sectionId)).size,requested:max,actual:deck.length,shortfall:Math.max(0,max-deck.length)};
 }
 // Optional full-deck proof before replacing the current project.
