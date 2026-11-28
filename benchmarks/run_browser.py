@@ -10,19 +10,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from check import check
+from export_check import check_pptx
 
 ROOT = Path(__file__).resolve().parent
 
 def write_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding='utf-8')
 
-def evaluate_status(content, layout, errors, blocked):
+def evaluate_status(content, layout, errors, blocked, export=None):
     """Separate the measurable gates; an overall pass requires both."""
     content_ok=bool(content['count_ok'] and not any(content[k] for k in (
         'empty_headings','missing_fragments','forbidden_fragments','forbidden_in_notes')))
     layout_ok=layout['flagged']==0
-    return {'content_pass':content_ok,'layout_pass':layout_ok,
-            'status':'pass' if content_ok and layout_ok and not errors and not blocked else 'fail'}
+    export_ok=export is None or export['pass']
+    return {'content_pass':content_ok,'layout_pass':layout_ok,'export_pass':export_ok if export is not None else None,
+            'status':'pass' if content_ok and layout_ok and export_ok and not errors and not blocked else 'fail'}
 
 
 def render_run(browser, case, directory, *, port=8765, mode='offline', model='', theme='science'):
@@ -75,7 +77,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
-        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','missing_numeric_evidence','coverage','stage_warning')} if raw else None
+        result['model_audit'] = {k:raw.get('report',{}).get(k) for k in ('warnings','numeric_coverage','missing_numeric_evidence','coverage','stage_warning','content_defects','outline_content','term_coverage')} if raw else None
         result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
@@ -92,9 +94,13 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
             page.evaluate("()=>document.fonts.ready")
             page.locator('#benchmark-preview .slide').screenshot(path=str(directory/f'slide-{i+1:02}.png'),timeout=30000)
         page.evaluate("()=>$('benchmark-preview').remove()")
-        pptx = page.evaluate("async()=>await makePptx().write({outputType:'base64'})")
-        (directory/'presentation.pptx').write_bytes(base64.b64decode(pptx, validate=True))
-        result.update(evaluate_status(result['content_check'],result['layout_check'],errors,blocked))
+        pptx = page.evaluate("""async()=>{const diagnostics=[];const data=await makePptx(diagnostics).write({outputType:'base64'});return {data,diagnostics}}""")
+        payload=base64.b64decode(pptx['data'], validate=True)
+        (directory/'presentation.pptx').write_bytes(payload)
+        result['export_check']=check_pptx(payload,deck)
+        result['export_check']['preflight']=pptx['diagnostics']
+        write_json(directory/'export-check.json',result['export_check'])
+        result.update(evaluate_status(result['content_check'],result['layout_check'],errors,blocked,result['export_check']))
     except Exception as exc:
         result['error'] = f'{type(exc).__name__}: {exc}'
     finally:
@@ -153,12 +159,13 @@ def main():
                     results.append(dict(r, repeat=repeat))
                     write_json(args.output/'summary.json',results)
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
-                    print(json.dumps({k:r.get(k) for k in ('case','status','content_pass','layout_pass','extraction','generation_metrics','model_audit','content_check','layout_check','error')},ensure_ascii=False),flush=True)
+                    print(json.dumps({k:r.get(k) for k in ('case','status','content_pass','layout_pass','export_pass','export_check','extraction','generation_metrics','model_audit','content_check','layout_check','error')},ensure_ascii=False),flush=True)
         finally:
             browser.close()
     totals={'runs':len(results),'overall_pass':sum(r['status']=='pass' for r in results),
             'content_pass':sum(r.get('content_pass',False) for r in results),
             'layout_pass':sum(r.get('layout_pass',False) for r in results),
+            'export_pass':sum(r.get('export_pass') is True for r in results),
             'errors':sum(r['status']=='error' for r in results)}
     write_json(args.output/'totals.json',totals)
     print(json.dumps(totals,ensure_ascii=False),flush=True)
