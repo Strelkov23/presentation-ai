@@ -35,7 +35,7 @@ function currentTermCoverage(deck,terms){
   return {slide:i+2,visible,notes:norm(s.notes)};
  });
  const matches=terms.map(term=>{
-  const escaped=norm(term).replace(/[.*+?^${}()|[\]\\]/g,'\\function renderEvidencePanel(){');
+  const escaped=norm(term).replace(/[.*+?^${}()|[\]\\]/g,c=>'\\'+c);
   const pattern=new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','u');
   const visible=rows.filter(r=>r.visible.some(v=>pattern.test(v))).map(r=>r.slide);
   const notes=rows.filter(r=>pattern.test(r.notes)).map(r=>r.slide);
