@@ -36,7 +36,11 @@ class RevisionTest(unittest.TestCase):
             ('Числа 5 и 7', 'Значения 7 и 5', False),
             ('Условный пример', 'Уточнённый условный пример', True),
             ('1\u202f234,5', '1234.5', True),
-            ('А | 15\nБ | 20', 'А | 15 20\nБ | текст', False)
+            ('А | 15\nБ | 20', 'А | 15 20\nБ | текст', False),
+            ('CO2', 'CO3', False),
+            ('рост+5%', 'рост-5%', False),
+            ('Форма B2', 'Документ B2', True),
+            ('H2O', 'H2O', True)
         ]
         for before,after,allowed in cases:
             with self.subTest(before=before,after=after):
