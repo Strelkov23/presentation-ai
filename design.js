@@ -151,27 +151,30 @@ function structuredEditorial(s,t,i){
 }
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
 // Prefer visual hierarchy that agrees with the actual text structure.
-function editorialFamily(n,variant){
+function editorialFamily(n,variant,art='editorial'){
+ if(art==='minimal')return ['marker','horizontal','rail','grid'][variant]||'other';
+ if(art==='bold')return ['panel','band','grid','rail'][variant]||'other';
  const families=n===1?['panel','rail','panel','side','horizontal','side','horizontal']:['grid','rail','asymmetric','sequence','asymmetric','panel','rail','side','grid','rail'];
  return families[variant]||'other';
 }
 function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null,rhythm='balanced'){
  const rows=lines(s.body),n=rows.length,key=art+':'+(n===1?'single':'multi');
  if(!n||n>3)return [];
- if(art!=='editorial')return [0];
  let preference;
- if(n===1){
+ if(art==='minimal')preference=n===1?[2,1,0]:Math.max(...rows.map(r=>r.length))>95?[1,2,0]:[3,0,1,2];
+ else if(art==='bold')preference=n===1?[0,3]:Math.max(...rows.map(r=>r.length))>95?[0,3,1]:[2,1,0,3];
+ else if(n===1){
   // Wide text needs a wide text box rather than ornamental side panels.
   preference=rows[0].length>120?[4,1,2,6,0,3,5]:[3,5,4,1,6,2,0];
  }else{
-  const ordered=rows.every((r,i)=>new RegExp('^'+(i+1)+'[.)]\\s','u').test(r))||/^(этапы|последовательность|порядок действий|шаги)(?:\s|:|$)/iu.test(s.heading.trim());
+  const ordered=/^(этапы|последовательность|порядок действий|шаги)(?:\s|:|$)/iu.test(s.heading.trim())&&!rows.some(r=>/^\d+[.)]\s/u.test(r));
   const lengths=rows.map(r=>r.length),long=Math.max(...lengths)>95;
   const asymmetric=lengths[0]>1.45*Math.max(...lengths.slice(1))&&lengths[0]>45;
   // Do not suggest extra sequence numbers for parallel or unrelated statements.
   preference=ordered?[3,6,1,9,5,0,2,4,7,8]:asymmetric?[2,4,8,6,1,5,0,7,9]:long?[6,1,9,5,0,2,4,7,8]:[0,8,7,9,5,6,1,2,4];
  }
  // A real sequence takes precedence over aesthetic alternation.
- const familyPenalty=v=>lastFamily&&editorialFamily(n,v)===lastFamily?1:0;
+ const familyPenalty=v=>lastFamily&&editorialFamily(n,v,art)===lastFamily?1:0;
  const weights=rhythm==='calm'?[0,0,0]:rhythm==='varied'?[5,4,4]:[2,2,2];
  const orderCost=v=>preference.indexOf(v)+weights[0]*familyPenalty(v)+weights[1]*Math.min(2,usage.get(key+':'+v)||0)+weights[2]*Number(last===key+':'+v);
  // Balanced and varied modes exhaust eligible unused geometries before repeating.
@@ -201,7 +204,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
     if(!visual&&window.editorialCandidate){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
      const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm);
-     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
+     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
     }
     if(!visual)visual=safeVisual(part,window.autoVisualCandidate(part,part.theme),i);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
