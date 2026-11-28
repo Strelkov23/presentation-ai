@@ -43,6 +43,32 @@ class BenchmarkTests(unittest.TestCase):
             r=check(self.case,{'slides':[{'heading':'Условные','body':value}]})
             self.assertEqual(r['missing_fragments'],['120'])
         self.assertFalse(check(self.case,{'slides':[{'heading':'Условные','body':'120.'}]})['missing_fragments'])
+    def test_grouped_numbers_and_signed_values(self):
+        for value in ('1 120','120 000','1\u00a0120','120\u202f000','−120','-120','120,50'):
+            with self.subTest(value=value):
+                r=check(self.case,{'slides':[{'heading':'Условные','body':value}]})
+                self.assertEqual(r['missing_fragments'],['120'])
+        for value in ('120','+120','120.','120, условные единицы'):
+            with self.subTest(value=value):
+                self.assertFalse(check(self.case,{'slides':[{'heading':'Условные','body':value}]})['missing_fragments'])
+    def test_decimal_and_expression_matching(self):
+        case={'count':1,'required':['1 234,5','2 млн'],'forbidden':['p < 0,05']}
+        for body in ('1234.5, 2 млн; p<0.05','1\u202f234,5, 2 млн; p < 0,05'):
+            r=check(case,{'slides':[{'heading':'Тема','body':body}]})
+            self.assertEqual(r['missing_fragments'],[])
+            self.assertEqual(r['forbidden_fragments'],['p < 0,05'])
+        r=check(case,{'slides':[{'heading':'Тема','body':'11234,5; 12 млн'}]})
+        self.assertEqual(r['missing_fragments'],case['required'])
+    def test_duplicate_source_and_body(self):
+        s={'layout':'free','heading':'Условные','source':'120','elements':[
+            {'kind':'text','text':'Условные','y':5},
+            {'kind':'text','text':'120','y':90},
+            {'kind':'text','text':'120','y':35}]}
+        r=check(self.case,{'slides':[s]})
+        self.assertFalse(r['missing_fragments'])
+        s['elements'].pop()
+        r=check(self.case,{'slides':[s]})
+        self.assertEqual(r['source_only_fragments'],['120'])
     def test_count(self):
         self.assertFalse(check(self.case, {'slides': []})['count_ok'])
     def test_invalid(self):
