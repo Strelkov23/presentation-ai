@@ -862,6 +862,14 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 .public-studio #gen #createSources input[type=file]{padding:10px;background:white}
 .public-studio #gen #createSources input[type=file]::file-selector-button{border:1px solid #d5cdf4;border-radius:7px;background:#f2effe;color:#503ab9;font-weight:650;padding:7px 10px;margin-right:8px;cursor:pointer}
 .public-studio #gen #createAdvanced .create-options{background:white}
+.public-studio #gen .system-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.public-studio #gen .system-choice{display:grid;gap:7px;min-width:0;padding:8px;text-align:left;background:white;color:#243044;border:1px solid #dfe2eb;border-radius:10px}
+.public-studio #gen .system-choice[aria-pressed=true]{border-color:#5b46d8;box-shadow:0 0 0 2px #e4dcff}
+.public-studio #gen .system-choice .mini{padding:0;display:block;position:relative;pointer-events:none}
+.public-studio #gen .system-choice .slide{width:100%;height:auto;box-shadow:none;pointer-events:none}
+.public-studio #gen .system-choice strong{font-size:13px}
+.public-studio #gen .system-choice small{font-size:11px;color:#667085}
+@media(max-width:600px){.public-studio #gen .system-gallery{grid-template-columns:1fr}.public-studio #gen .system-choice .system-samples{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
 </style>
 <script>
 (()=>{
@@ -924,9 +932,34 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 
   const top=document.createElement('div');top.className='create-toprow';top.append(count,quick);
   const preview=document.createElement('div');preview.className='quick-preview';const previewLabel=document.createElement('span');previewLabel.className='muted';previewLabel.textContent='Предпросмотр цветов';preview.append(previewLabel,themePreview);
+  const gallery=E('div','system-gallery');gallery.id='systemGallery';
+  const galleryHint=E('p','muted','Примеры обложек и содержательных слайдов. Выбор изменяет оформление новой презентации, а не текущий проект.');
+  const galleryPanel=details('Посмотреть авторские стили',[galleryHint,gallery],'createStyleGallery');
+  const choices=[
+   ['system-journal','Журнал','Редакционная типографика'],
+   ['system-studio','Студия','Выразительный контраст'],
+   ['system-academic','Монография','Научная композиция']
+  ];
+  function refreshGallerySelection(){for(const b of gallery.querySelectorAll('button[data-system]'))b.setAttribute('aria-pressed',String(by('genTheme').value===b.dataset.system))}
+  function populateGallery(){
+   if(gallery.children.length){refreshGallerySelection();return}
+   for(const [id,title,desc] of choices){
+    const t=validTheme(themes.find(v=>v.id===id)),button=E('button','system-choice'),samples=E('div','system-samples');
+    button.type='button';button.dataset.system=id;button.setAttribute('aria-label','Выбрать стиль '+title);
+    const slides=[{...blank(),layout:'title',heading:'Идеи и решения',body:'От анализа к практическим выводам',theme:t},{...blank(),heading:'Ключевые направления',body:'Исследовать потребности\nСопоставить варианты\nОценить результаты',theme:t}];
+    slides.forEach((s,i)=>{const sample=E('div','mini');sample.append(renderSlide(window.systemComposition(s,t,i)||s,-1));samples.append(sample)});
+    button.append(samples,E('strong','',title),E('small','',desc));
+    button.onclick=()=>{style.value=id;style.dispatchEvent(new Event('change',{bubbles:true}));refreshGallerySelection()};
+    gallery.append(button);
+   }
+   refreshGallerySelection();
+  }
+  galleryPanel.addEventListener('toggle',()=>{if(galleryPanel.open)populateGallery()});
+  by('genTheme')?.addEventListener('change',refreshGallerySelection);
+  theme.querySelector('select').addEventListener('change',refreshGallerySelection);
   const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
   const status=document.createElement('div');status.className='create-status';status.append(progress,genmsg,partial,variants,report);
-  fields.replaceChildren(topic,top,preview,sourceDetails,more,summary,status);
+  fields.replaceChildren(topic,top,preview,galleryPanel,sourceDetails,more,summary,status);
   footer.append(cancel,action,make);dialog.append(footer);
   const oldFooter=dialog.querySelector(':scope > .actions');if(oldFooter&&!oldFooter.children.length)oldFooter.remove();
   // Keep the existing automation pipeline, and make the useful defaults explicit.
