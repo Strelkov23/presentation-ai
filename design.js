@@ -8,9 +8,11 @@ function palette(audience,profile){const t=themes.find(t=>t.id===familyByAudienc
 // Do not reinterpret narrative prose or alter specialized slides. A change must preserve every input row.
 function safeLayout(s){
  if(['metrics','process','comparison','chart'].includes(s.layout)&&layoutFallbackReason(s))return 'body';
- if(s.layout==='comparison'&&(s.body.split(/\n\s*---\s*\n/).length!==2||!comparisonData(s.body).every(([a,b])=>a.trim()&&b.trim())))return 'body';
- if(s.layout==='process'&&(!lines(s.body).length||lines(s.body).length>4||!lines(s.body).every(x=>x.split('|').length===2&&x.split('|').every(v=>v.trim()))))return 'body';
- if(s.layout!=='body')return s.layout;const l=lines(s.body),p=pairs(s.body);if(s.image&&s.body.length<=250)return 'image';if(l.length>=2&&l.length<=7&&s.source.trim()&&p.every(([a,b])=>a&&a.length<=24&&/^-?\d+(?:\.\d+)?$/.test(b)&&String(Number(b))===b)&&chartData(s.body).length===l.length)return 'chart';if(s.body.split(/\n\s*---\s*\n/).length===2&&comparisonData(s.body).every(([a,b])=>a.length<=35&&b.trim())&&s.body.length<=520)return 'comparison';if(l.length>=2&&l.length<=4&&p.every(([a,b])=>a&&b&&a.length<=25&&b.length<=90)&&l.every(x=>x.split('|').length===2))return 'process';return s.layout}
+ if(s.layout==='comparison'&&!comparisonData(s.body).every(([title,body])=>title.trim()&&body.trim()))return 'body';
+ if(s.layout!=='body')return s.layout;
+ if(s.image&&s.body.length<=250)return 'image';
+ return recommendedStructuredLayout(s,{requireSource:true})||s.layout;
+}
 // Cache only within a synchronous finishing pass. Images are excluded because
 // their decoding can change layout, and large keys would waste memory.
 let measurementCache=null;
