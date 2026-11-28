@@ -180,7 +180,15 @@ const catalog=[
  ['criteria','Критерии выбора','Сравнение','#f4f6fb','#172d4b','#5b59ac','Arial','решение оценка альтернативы'],
  ['brief','Паспорт проекта','Проекты','#f7f1e7','#493d32','#926447','Arial','цель срок результат'],
  ['range','Диапазон оценки','Данные','#172a36','#f6f7f4','#85d2bd','Arial','границы неопределённость интервал'],
- ['takeaways','Три главных вывода','Заключение','#edf5f2','#183b35','#267965','Georgia','результаты заключение тезисы']
+ ['takeaways','Три главных вывода','Заключение','#edf5f2','#183b35','#267965','Georgia','результаты заключение тезисы'],
+ ['coststructure','Структура затрат','Экономика','#f1f5ef','#233c34','#286b51','Arial','себестоимость постоянные переменные расходы'],
+ ['factors','Факторный анализ','Экономика','#edf3f7','#1b354c','#186b80','Arial','факторы влияние изменение показатель'],
+ ['resources','Распределение ресурсов','Экономика','#172d42','#f2f7fc','#8bd2d0','Arial','ограничения ресурсы потребности'],
+ ['methodcompare','Сравнение методик','Наука','#f7f3e8','#33362d','#536c46','Arial','методология методы критерии'],
+ ['hypothesistest','Проверка гипотезы','Наука','#f3effa','#3e315d','#7354b8','Arial','условия наблюдения гипотеза проверка'],
+ ['researchgap','Пробел в исследованиях','Наука','#eef4f3','#203b40','#326e72','Georgia','литература новизна вопрос'],
+ ['sensitivity','Анализ чувствительности','Аналитика','#f4f2f8','#312947','#6b4d99','Arial','параметры неопределенность эффект'],
+ ['decisiontree','Развилка решений','Аналитика','#f8ede3','#573524','#b95d38','Arial','варианты условия последствия']
 ];
 function ink(bg){return contrast(bg,'#172033')>=contrast(bg,'#ffffff')?'#172033':'#ffffff'}
 function build(c){const [id,name,,bg,fg,ac,font]=c,t=useTheme.checked?{...themeOf(slide()),style:'classic'}:{id:'studio-'+id,name,family:'',bg,fg,ac,font,style:'classic'},a=[];const tx=(text,x,y,w,h,font=24,bold=false,color=t.fg,align='left')=>a.push({kind:'text',text,x,y,w,h,font,bold,color,align});const rect=(x,y,w,h,color=t.ac,kind='rect')=>a.push({kind,x,y,w,h,color});const tint=mix(t.bg,t.ac,.14),soft=ink(tint),accent=contrast(t.bg,t.ac)>=4.5?t.ac:ink(t.bg),on=ink(t.ac);
@@ -355,6 +363,47 @@ if(id==='range'){
 if(id==='takeaways'){
  tx(name,6,6,88,14,37,true);rect(6,26,39,62,t.ac);tx('01',10,31,31,12,27,true,on);tx('Главный вывод',10,49,31,29,30,true,on);
  for(let i=0;i<2;i++){const y=26+i*32;rect(50,y,44,30,tint);tx('0'+(i+2),53,y+2,38,8,18,true,soft);tx('Вывод '+(i+2),53,y+13,38,13,24,true,soft)}
+}
+if(id==='coststructure'){
+ tx(name,6,6,88,14,37,true);rect(6,27,88,19,t.ac);tx('Общие затраты',9,30,53,13,26,true,on);tx('—',66,30,24,13,32,true,on,'right');
+ for(let i=0;i<2;i++){const x=6+i*45;rect(x,53,43,33,tint);tx(['Постоянные','Переменные'][i],x+3,56,37,11,23,true,soft);tx('Состав и величина',x+3,70,37,12,19,false,soft)}
+ tx('Период · единицы · источник',6,90,88,7,15);
+}
+if(id==='factors'){
+ tx(name,6,6,88,14,37,true);rect(6,28,30,58,t.ac);tx('Изменение показателя',9,35,24,29,25,true,on);
+ for(let i=0;i<3;i++){const y=28+i*20;rect(40,y,54,17,tint);tx('Фактор '+(i+1),43,y+2,24,13,20,true,soft);tx('Влияние',70,y+2,21,13,18,false,soft)}
+}
+if(id==='resources'){
+ tx(name,6,6,88,14,37,true);
+ for(let i=0;i<3;i++){const x=6+i*30;rect(x,28,28,55,i===1?t.ac:tint);tx(['Ресурсы','Потребности','Ограничения'][i],x+2,32,24,13,20,true,i===1?on:soft);tx('Перечень и объём',x+2,51,24,25,20,false,i===1?on:soft)}
+ tx('Укажите критерий распределения',6,89,88,8,17);
+}
+if(id==='methodcompare'){
+ tx(name,6,6,88,14,36,true);
+ for(let i=0;i<2;i++){const x=6+i*45;tx('Метод '+(i+1),x,26,43,12,25,true,accent);for(let j=0;j<2;j++){const y=42+j*23;rect(x,y,43,20,tint);tx(['Применимость','Ограничения'][j],x+3,y+3,37,14,20,true,soft)}}
+ tx('Критерий сопоставления',6,89,88,8,16);
+}
+if(id==='hypothesistest'){
+ tx(name,6,6,88,14,37,true);rect(6,25,88,19,t.ac);tx('Формулировка гипотезы',10,28,80,13,25,true,on);
+ for(let i=0;i<2;i++){const x=6+i*45;tx(['Условия проверки','Наблюдения'][i],x,51,43,12,22,true,accent);tx('Укажите сведения',x,65,43,15,20)}
+ rect(6,85,88,11,tint);tx('Статус проверки и ограничения',9,86,82,9,18,true,soft);
+}
+if(id==='researchgap'){
+ rect(0,0,100,24,t.ac);tx(name,6,5,88,14,36,true,on);
+ tx('Что известно',6,32,39,12,25,true,accent);tx('Результаты литературы',6,48,39,28,23);
+ rect(49,31,45,47,tint);tx('Что не изучено',53,36,37,12,25,true,soft);tx('Исследовательский пробел',53,52,37,20,22,false,soft);
+ tx('Вопрос нового исследования',6,85,88,10,22,true);
+}
+if(id==='sensitivity'){
+ tx(name,6,6,88,14,37,true);
+ for(let i=0;i<3;i++){const y=29+i*18;tx('Параметр '+(i+1),6,y,31,12,20,true);rect(40,y,54,12,tint);tx('Укажите диапазон и эффект',43,y+1,48,10,18,false,soft)}
+ tx('Вывод о чувствительности модели',6,85,88,10,20,true,accent);
+}
+if(id==='decisiontree'){
+ tx(name,6,6,88,14,37,true);rect(6,31,28,39,t.ac);tx('Условие выбора',9,38,22,25,24,true,on,'center');
+ rect(34,50,9,.8,t.ac);rect(42,33,.8,35,t.ac);rect(42,33,7,.8,t.ac);rect(42,67,7,.8,t.ac);
+ for(let i=0;i<2;i++){const y=24+i*34;rect(49,y,45,28,tint);tx('Вариант '+(i+1),52,y+2,39,9,21,true,soft);tx('Условие и результат',52,y+13,39,11,18,false,soft)}
+ tx('Решение принимается по указанным критериям',6,87,88,9,17);
 }
 return {...blank(),layout:'free',heading:name,theme:validTheme(t),elements:validElements(a)}}
 const search=E('input'),category=E('select'),count=E('p','muted');search.id='studioSearch';search.placeholder='Поиск макета';search.setAttribute('aria-label','Поиск макета');category.id='studioCategory';category.setAttribute('aria-label','Назначение макета');for(const name of ['',...new Set(catalog.map(c=>c[2]))].sort()){const o=E('option','',name||'Все назначения');o.value=name;category.append(o)}count.id='studioCount';count.setAttribute('role','status');gallery.insertBefore(search,grid);gallery.insertBefore(category,grid);gallery.insertBefore(count,grid);search.addEventListener('input',()=>showGallery());category.addEventListener('change',()=>showGallery());
