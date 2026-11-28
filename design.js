@@ -452,7 +452,12 @@ $('pptx').onclick=async()=>{
 };
 let repairSnapshot='',repairs=[];
 function repairClose(){$('repairDialog').hidden=true;repairSnapshot='';repairs=[]}
-function repairSelection(){const chosen=new Set([...$('repairList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));$('repairApply').disabled=!chosen.size;const extra=repairs.filter(r=>chosen.has(r.i)).reduce((n,r)=>n+r.parts.length-1,0);$('repairSelection').textContent=`Выбрано: ${chosen.size} · итоговое число слайдов: ${project.slides.length+extra}`;return chosen}
+function repairSelection(){const chosen=new Set([...$('repairList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));$('repairApply').disabled=!chosen.size;$('repairSelectAll').disabled=!repairs.length||chosen.size===repairs.length;$('repairSelectNone').disabled=!chosen.size;const extra=repairs.filter(r=>chosen.has(r.i)).reduce((n,r)=>n+r.parts.length-1,0);$('repairSelection').textContent=`Выбрано: ${chosen.size} · итоговое число слайдов: ${project.slides.length+extra}`;return chosen}
+const repairControls=E('div','actions'),repairAll=E('button','','Выбрать все исправления'),repairNone=E('button','','Снять выбор');
+repairAll.id='repairSelectAll';repairNone.id='repairSelectNone';repairAll.type=repairNone.type='button';
+repairControls.append(repairAll,repairNone);$('repairList').before(repairControls);
+function chooseRepairs(value){for(const input of $('repairList').querySelectorAll('input[type=checkbox]'))input.checked=value;repairSelection()}
+repairAll.onclick=()=>chooseRepairs(true);repairNone.onclick=()=>chooseRepairs(false);
 function repairOpen(indices=project.slides.map((_,i)=>i)){
  repairSnapshot=JSON.stringify(project);
  const planned=planSelectedRepairs(project,indices,repairOne,repairProtected,repairIssues);
