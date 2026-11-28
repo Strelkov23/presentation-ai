@@ -16,7 +16,22 @@ const number=raw=>typeof root.chartNumber==='function'?root.chartNumber(raw):sta
 function parse(text){const blocks=[];let source='',sheet='',rows=[];function flush(){if(rows.length>=3){const [head,...data]=rows;const width=head.cells.length;if(width>=2&&head.cells.every(x=>x)&&data.every(r=>r.cells.length===width)){for(let c=1;c<width;c++){const points=data.map(r=>({label:r.cells[0],value:number(r.cells[c]),raw:r.cells[c],row:r.row}));if(points.every(p=>p.label&&p.label.length<=60&&!p.label.includes('|')&&p.value!==null)&&new Set(points.map(p=>p.label)).size===points.length&&number(head.cells[c])===null&&head.cells[c].length<=120){blocks.push({title:head.cells[c],category:head.cells[0],source,sheet,headerRow:head.row,points});}}}}rows=[];}
 const rawText=String(text);const bounded=rawText.length>20000?rawText.slice(0,20000).replace(/[^\n]*$/,''):rawText;for(const [i,line] of bounded.split(/\r?\n/).entries()){const s=line.trim();if(!s){flush();continue;}let m=s.match(/^\[Источник: (.+)\]$/);if(m){flush();source=m[1];sheet='';continue}m=s.match(/^\[Лист: (.+)\]$/);if(m){flush();sheet=m[1];continue}m=s.match(/^Строка (\d+):\s*(.*)$/);const row=m?Number(m[1]):i+1,raw=m?m[2]:s;const cells=raw.split(raw.includes('\t')?'\t':'|').map(x=>x.trim());if(cells.length<2){flush();continue}if(rows.length&&(cells.length!==rows[0].cells.length||(m&&row!==rows.at(-1).row+1)))flush();rows.push({row,cells});}flush();return blocks.slice(0,100);}
 function windowOf(series,start=0){if(!series||!Number.isInteger(start)||start<0||start>=series.points.length)throw Error('Выберите диапазон');return series.points.slice(start,start+7);}
-function make(series,start){const p=windowOf(series,start);if(p.length<2)throw Error('Нужно не менее двух строк');const label=[series.source,series.sheet&&'Лист: '+series.sheet,`строки ${p[0].row}–${p.at(-1).row}`].filter(Boolean).join(' · ');return {layout:'chart',heading:series.title,kicker:series.category,body:p.map(x=>`${x.label} | ${x.raw}`).join('\n'),source:label||'Таблица пользователя',notes:'Источник: '+label+'\nЗаголовок столбца: '+series.title+'\nБез агрегации и округления; выбранные строки:\n'+p.map(x=>`${x.row}: ${x.label} | ${x.raw}`).join('\n')};}
+function make(series,start){
+ const p=windowOf(series,start);if(p.length<2)throw Error('Нужно не менее двух строк');
+ const range='строки '+p[0].row+'–'+p.at(-1).row;
+ const origin=[series.source,series.sheet&&'Лист: '+series.sheet].filter(Boolean).join(' · ');
+ const label=[origin,range].filter(Boolean).join(' · ');
+ const body=p.map(x=>x.label+' | '+x.raw).join('\n');
+ const notes='Источник: '+label+'\nЗаголовок столбца: '+series.title+'\nКатегория: '+series.category+'\nБез агрегации и округления; выбранные строки:\n'+p.map(x=>x.row+': '+x.label+' | '+x.raw).join('\n');
+ if(body.length>1500||notes.length>10000||series.title.length>180||series.category.length>100)
+  throw Error('Выбранные данные превышают лимиты редактируемого слайда. Сократите подписи или выберите меньший диапазон.');
+ let source=label;
+ if(source.length>160){
+  const prefix=origin.slice(0,Math.max(0,160-range.length-5)).replace(/[\uD800-\uDBFF]$/u,'');
+  source=prefix+'… · '+range;
+ }
+ return {layout:'chart',heading:series.title,kicker:series.category,body,source,notes};
+}
 root.TableCharts={parse,windowOf,make,number};if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);let series=[];const input=$('chartInput'),pick=$('chartSeries'),start=$('chartStart'),info=$('chartInfo'),preview=$('chartPreview'),insert=$('chartInsert');
 function show(){preview.replaceChildren();insert.disabled=true;const s=series[Number(pick.value)];if(!s)return;const from=Number(start.value);try{const slideData=make(s,from);preview.append(renderSlide({...blank(),...slideData,theme:themeOf(slide())},0));info.textContent=`${s.title}: показаны строки ${from+1}–${Math.min(from+7,s.points.length)} из ${s.points.length}. Значения показаны относительно нуля.`;insert.disabled=false}catch(e){info.textContent=e.message}}
