@@ -5,35 +5,21 @@ import re
 from pathlib import Path
 
 
-def visible_text(slide):
+def visible_text(slide, *, include_source=False):
+    """Text model of the current renderer, including its lossless fallback.
+    Source labels do not establish that a required claim appears in the main content.
+    """
+    source=str(slide.get('source',''))
     if slide.get('layout') == 'free':
         return '\n'.join(str(e.get('text','')) for e in slide.get('elements', [])
                          if isinstance(e, dict) and e.get('kind') == 'text'
-                         and not e.get('hidden') and e.get('opacity',100) > 0)
+                         and not e.get('hidden') and e.get('opacity',100) > 0
+                         and (include_source or not source or str(e.get('text','')) != source))
+    # Incompatible structured layouts now display all original rows as text.
     body = str(slide.get('body',''))
-    rows = [r.strip() for r in body.splitlines() if r.strip()]
-    layout = slide.get('layout')
-    if layout == 'body':
-        body = '\n'.join(rows[:8])
-    elif layout in ('process','metrics'):
-        body = '\n'.join(rows[:4])
-    elif layout == 'comparison':
-        body = '\n'.join(re.split(r'\n\s*---\s*\n',body)[:2])
-    elif layout == 'chart':
-        # Mirror the seven-row chart restriction; reject non-decimal values conservatively.
-        valid = []
-        for row in rows:
-            label, sep, value = row.partition('|')
-            value = value.strip().replace('−','-').replace(',','.')
-            if sep and label.strip() and re.fullmatch(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?',value):
-                try:
-                    import math
-                    if math.isfinite(float(value)):
-                        valid.append(row)
-                except (ValueError, OverflowError):
-                    pass
-        body = '\n'.join(valid[:7])
-    return '\n'.join([str(slide.get('kicker','')),str(slide.get('heading','')),body,str(slide.get('source',''))])
+    fields=[str(slide.get('kicker','')),str(slide.get('heading','')),body]
+    if include_source:fields.append(source)
+    return '\n'.join(fields)
 
 
 def contains(text, fragment):
@@ -49,6 +35,7 @@ def check(case, project):
     if not isinstance(slides, list) or not all(isinstance(s, dict) for s in slides):
         raise ValueError('Expected slides array of objects')
     combined = '\n'.join(visible_text(s) for s in slides).casefold()
+    all_visible = '\n'.join(visible_text(s,include_source=True) for s in slides).casefold()
     notes = '\n'.join(str(s.get('notes','')) for s in slides).casefold()
     missing = [x for x in case['required'] if not contains(combined,x)]
     return {
@@ -57,7 +44,8 @@ def check(case, project):
         'empty_headings': [i+1 for i,s in enumerate(slides) if not str(s.get('heading','')).strip()],
         'missing_fragments': missing,
         'notes_only_fragments': [x for x in missing if contains(notes,x)],
-        'forbidden_fragments': [x for x in case['forbidden'] if contains(combined,x)],
+        'source_only_fragments': [x for x in missing if contains(all_visible,x)],
+        'forbidden_fragments': [x for x in case['forbidden'] if contains(all_visible,x)],
         'forbidden_in_notes': [x for x in case['forbidden'] if contains(notes,x)],
         'limitations': 'Text model only; actual rendering, factual context and visual quality require separate checks.',
     }
