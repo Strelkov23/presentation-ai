@@ -304,13 +304,56 @@ $('themeSearch').oninput=themePanel;$('family').onchange=themePanel;$('scope').o
 $('imageFile').onchange=async()=>{const f=$('imageFile').files[0],target=slide();try{if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>15e6)throw Error('Выберите PNG, JPEG или WebP до 15 МБ');const img=await createImageBitmap(f);try{const scale=Math.min(1,1400/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/jpeg',.84);if(data.length>1000000)data=canvas.toDataURL('image/jpeg',.6);if(!validImage(data))throw Error('Изображение слишком сложное для локального хранения');if(project.slides.includes(target)){target.image=data;target.layout='image';changed()}}finally{img.close()}}catch(e){notice(e.message)}finally{$('imageFile').value=''}};
 $('clearImage').onclick=()=>{slide().image='';changed()};$('imageAlt').oninput=()=>{slide().imageAlt=$('imageAlt').value;updateStage();persist()};
 
-function hint(){const l=slide().layout;$('bodylabel').textContent=l==='chart'?'Данные диаграммы':l==='process'||l==='metrics'?'Карточки':'Текст';$('hint').textContent=l==='comparison'?'Заголовок и текст первой колонки, строка --- , затем заголовок и текст второй колонки.':l==='chart'?'Строка: категория | число. До 7 строк.':l==='process'||l==='metrics'?'Строка: заголовок | пояснение. До 4 карточек.':l==='body'?'Каждая строка — отдельный тезис. До 8 строк.':'Введите текст.';}
+// A metadata field is directly editable on a free canvas only when it maps
+// unambiguously to one visible, editable object. Never edit invisible metadata.
+function freeFieldObject(s,key){
+ if(s.layout!=='free'||!['heading','kicker','body','source'].includes(key))return -1;
+ const value=s[key];
+ if(typeof value!=='string'||!value.trim()||['heading','kicker','body','source'].some(k=>k!==key&&s[k]===value))return -1;
+ const items=s.elements||[],matches=items.map((o,i)=>({o,i})).filter(({o})=>o.kind==='text'&&o.text===value);
+ if(matches.length!==1)return -1;
+ const {o,i}=matches[0];
+ if(o.hidden||o.locked||(o.opacity??100)<=0||o.group&&items.some(v=>v.group===o.group&&(v.hidden||v.locked)))return -1;
+ // A heading or caption may also occur as one of the structured body rows.
+ if(key!=='body'&&String(s.body||'').split('\n').some(row=>row.trim()===value))return -1;
+ return i;
+}
+function freeFieldEdit(s,key,value){
+ const index=freeFieldObject(s,key),limit={heading:180,kicker:100,body:500,source:160}[key];
+ if(index<0||typeof value!=='string'||!value.trim()||value.length>limit)return null;
+ const elements=s.elements.slice();
+ elements[index]={...elements[index],text:value};
+ return {...s,[key]:value,elements};
+}
+function syncFieldEditors(){
+ const s=slide(),free=s.layout==='free';
+ for(const key of ['heading','kicker','body','source']){
+  const input=$(key),direct=!free||freeFieldObject(s,key)>=0;
+  input.readOnly=!direct;
+  input.maxLength=key==='body'?(free?500:1500):({heading:180,kicker:100,source:160}[key]);
+  input.title=direct?'':'Это поле хранит исходное содержание. Измените видимые текстовые объекты на свободном холсте.';
+ }
+}
+function hint(){const l=slide().layout;$('bodylabel').textContent=l==='chart'?'Данные диаграммы':l==='process'||l==='metrics'?'Карточки':'Текст';$('hint').textContent=l==='comparison'?'Заголовок и текст первой колонки, строка --- , затем заголовок и текст второй колонки.':l==='chart'?'Строка: категория | число. До 7 строк.':l==='process'||l==='metrics'?'Строка: заголовок | пояснение. До 4 карточек.':l==='body'?'Каждая строка — отдельный тезис. До 8 строк.':l==='free'?'Поля связаны с видимым текстом только при однозначном совпадении. Сложные блоки редактируйте на холсте.':'Введите текст.';syncFieldEditors();}
 function refresh(){
  // Navigation without a document edit must update the undo anchor. A refresh
  // following a mutation must keep the previous anchor until persist records it.
  if(selected!==lastSelected&&JSON.stringify(project)===lastState)lastSelected=selected;
  $('size').value=validSize(slide().size);$('imageSide').value=slide().imageSide||'left';$('imageAlt').value=slide().imageAlt||'';$('clearImage').disabled=!slide().image;for(const k of ['layout','kicker','heading','body','source','notes'])$(k).value=slide()[k];hint();themePanel();updateStage()}
-for(const k of ['kicker','heading','body','source','notes'])$(k).addEventListener('input',()=>{slide()[k]=$(k).value;updateStage();persist()});$('layout').onchange=()=>{slide().layout=$('layout').value;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
+for(const k of ['kicker','heading','body','source','notes']){
+ const input=$(k);
+ input.addEventListener('input',()=>{
+  const s=slide();if(s.layout==='free'&&k!=='notes')return;
+  s[k]=input.value;updateStage();persist()
+ });
+ if(k!=='notes')input.addEventListener('change',()=>{
+  const s=slide();if(s.layout!=='free')return;
+  if(s[k]===input.value)return;
+  const next=freeFieldEdit(s,k,input.value);
+  if(!next){input.value=s[k];notice('Поле не изменено: отредактируйте соответствующие объекты на холсте.');return}
+  Object.assign(s,next);changed();
+ });
+}$('layout').onchange=()=>{slide().layout=$('layout').value;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
 $('size').onchange=()=>{slide().size=validSize($('size').value);changed()};$('imageSide').onchange=()=>{slide().imageSide=$('imageSide').value;changed()};
 function changed(){refresh();persist()}
 $('add').onclick=()=>{if(project.slides.length>=100)return;project.slides.splice(++selected,0,blank());changed()};$('copy').onclick=()=>{if(project.slides.length>=100)return;const s=JSON.parse(JSON.stringify(slide()));project.slides.splice(++selected,0,s);changed()};$('remove').onclick=()=>{if(project.slides.length>1&&confirm('Удалить текущий слайд?')){project.slides.splice(selected,1);selected=Math.min(selected,project.slides.length-1);changed()}};function move(dir){const n=selected+dir;if(n<0||n>=project.slides.length)return;[project.slides[n],project.slides[selected]]=[project.slides[selected],project.slides[n]];selected=n;changed()}$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);$('new').onclick=()=>{if(confirm('Создать новый проект? Текущий будет заменён.')){project={version:4,theme:{...project.theme},slides:[{...blank(),layout:'title',heading:'Новая презентация'}]};selected=0;changed()}};
