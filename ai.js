@@ -242,7 +242,21 @@ ui('loadmodels').onclick=async()=>{
  }catch(e){if(lookup===modelLookup&&dialogRun===runId&&!ui('gen').hidden)message(e.message)}
  finally{if(lookup===modelLookup&&!busy){ui('loadmodels').disabled=false;ui('makeai').disabled=false}}
 };
+let partialBrowserDeck=null;
+const partialButton=ui('openPartialDeck');
+function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true}
+for(const id of ['generate','cancelgen','genmode'])ui(id).addEventListener(id==='genmode'?'change':'click',clearPartialBrowserDeck);
+if(partialButton)partialButton.onclick=async()=>{
+ const saved=partialBrowserDeck;
+ if(busy||window.creationImagesBusy||!saved)return;
+ if(ui('gen').hidden||saved.snapshot!==snapshot()){clearPartialBrowserDeck();message('Настройки изменились. Создайте новый черновик.');return}
+ busy=true;partialButton.disabled=true;ui('makeai').disabled=ui('loadmodels').disabled=true;
+ try{if(await commitGenerated(validate({theme:saved.theme,slides:saved.deck.slides}),saved.deck.slides.length,saved.deck.warning,saved.autoFinish))clearPartialBrowserDeck()}
+ catch(e){message('Не удалось открыть черновик: '+e.message)}
+ finally{busy=false;partialButton.disabled=false;ui('makeai').disabled=ui('loadmodels').disabled=false}
+};
 async function makeBrowserDeck(){
+ clearPartialBrowserDeck();
  const topic=resolveTopic(),count=Number(ui('count').value);if(!topic){message('Введите тему или вставьте материал.');return}
  const original=snapshot(),dialogRun=runId,theme=generatedTheme(),autoFinish=ui('autoFinish').checked;
  const active=()=>dialogRun===runId&&!ui('gen').hidden&&snapshot()===original;
@@ -252,7 +266,13 @@ async function makeBrowserDeck(){
   const d=await window.PresentationBrowserAI.generate({topic,count,material:ui('material').value,audience:ui('audience').value,task:ui('genTask').value,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
   if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
   if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');
- }catch(e){if(dialogRun===runId&&!ui('gen').hidden)message('Не удалось создать презентацию: '+e.message)}
+ }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
+  message('Не удалось создать презентацию: '+e.message);
+  if(active()&&partialButton&&Array.isArray(e.partialDeck?.slides)&&e.partialDeck.slides.length>1&&e.partialDeck.slides.length<count){
+   partialBrowserDeck={snapshot:original,theme,autoFinish,deck:e.partialDeck};
+   partialButton.textContent='Открыть черновик ('+e.partialDeck.slides.length+' из '+count+' слайдов)';partialButton.hidden=false;
+  }
+ }}
  finally{busy=false;ui('makeai').disabled=ui('loadmodels').disabled=false}
 }
 ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;if(ui('genmode').value==='browser'){await makeBrowserDeck();return}const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const names=modelNames(await request('/api/models'));if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');if(names.length!==1){showModels(names);message(names.length?'Выберите модель из списка и снова нажмите «Создать с ИИ».':'Нет установленных локальных моделей. Установите модель в Ollama.');return}model=names[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};

@@ -169,8 +169,13 @@
      recovered.push(single);
     }
     if(recovered.length===n)batch=recovered;
+    else if(recovered.length){for(const s of recovered){seen.add(s.heading.toLocaleLowerCase('ru'));slides.push(s)}}
    }
-   if(!batch)throw Error('Не удалось получить слайды '+(slides.length+1)+'–'+(slides.length+n)+'. '+(lastError?.message||''));
+   if(!batch){
+    const error=Error('Не удалось получить оставшиеся слайды. '+(lastError?.message||''));
+    if(active()&&slides.length>1)error.partialDeck={slides:slides.slice(),requestedCount:count,warning:'Неполный черновик: '+slides.length+' из '+count+' слайдов. Генерация остановилась из-за ошибки ответа модели. Факты требуют проверки.'};
+    throw error;
+   }
    for(const s of batch){seen.add(s.heading.toLocaleLowerCase('ru'));slides.push(s)}
   }
   if(!active())throw Error('Создание отменено.');
