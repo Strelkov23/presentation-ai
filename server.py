@@ -134,6 +134,7 @@ def generate(data):
         'stages':stages,
         'generation_metrics':metrics,
         'term_coverage':pipeline.term_coverage(slides,terms),
+        'content_defects':pipeline.content_defects(slides),
         'numeric_coverage':pipeline.numeric_coverage(slides,material),
         'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments),
         'warnings':warnings,
