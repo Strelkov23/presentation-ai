@@ -142,16 +142,23 @@ function materialHeading(row,txt){
  const numbered=/^\d+(?:\.\d+)+\.?\s+\p{L}/u.test(txt)&&txt.length<=100&&!/[.!?;:]$/u.test(txt);
  return {heading:explicit||known.test(label)||numbered,skip:/^(?:аннотация|abstract|ключевые слова|keywords|список литературы|литература|библиография|references|bibliography)$/iu.test(label)};
 }
-function materialSentenceParts(txt){
+function materialSentenceParts(txt,allowNarrative=false){
  // A labelled field is one logical row, not a series of independent claims.
- if(/^[\p{L}][\p{L}\p{N}\s()/–-]{0,40}[:：]\s*\S/u.test(txt))return [txt];
+ if(/^[\p{L}][\p{L}\p{N}\s()/–-]{0,40}[:：]\s*\S/u.test(txt)&&!(allowNarrative&&/^(?:учебные данные|исходные данные|условные данные|результаты|(?:три|четыре|пять|\d+) этапа?)\s*[:：]/iu.test(txt)))return [txt];
  const out=[];let start=0;
  for(const hit of txt.matchAll(/[.!?]\s+(?=[\p{Lu}«“])/gu)){
   const end=hit.index+1,prefix=txt.slice(start,end);
   if(hit[0][0]==='.'&&(/(?:^|[^\p{L}\p{N}])(?:г|гг|руб|тыс|млн|млрд|трлн|стр|рис|табл|им|см|др|ред|т|п|и|е|д|с|ст|проф|акад|доц|канд|докт|fig|etc|vs|e\.g|i\.e|no|pp|p)\.$/iu.test(prefix)||/(?:^|[^\p{L}])\p{Lu}\.$/u.test(prefix)))continue;
   const part=prefix.trim();if(part)out.push(part);start=hit.index+hit[0].length;
  }
- const rest=txt.slice(start).trim();if(rest)out.push(rest);return out;
+ const rest=txt.slice(start).trim();if(rest)out.push(rest);
+ if(!allowNarrative)return out;
+ // Split only explicit parallel numeric entries. Keep the punctuation and qualifiers
+ // in the original excerpts; never break an ordinary semicolon-linked argument.
+ return out.flatMap(part=>{
+  const rows=part.match(/[^;]+(?:;|$)/gu)?.map(x=>x.trim()).filter(Boolean)||[];
+  return rows.length>1&&rows.every(row=>/[\p{L}][\s\S]*?\s[–—]\s*[+-]?\d/u.test(row)&&row.length>=12)?rows:[part];
+ });
 }
 function meaningfulMaterialPart(part){return part.length>=12||/[:：|→]/u.test(part)||(/[\p{L}%‰]/u.test(part)&&/\d/u.test(part))}
 // Rank source excerpts, not generated claims. Never treat a high score as factual proof.
@@ -183,7 +190,7 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
   const h=materialHeading(row,txt);
   if(h.heading){flush();skip=h.skip;section.heading=txt;continue}
   if(skip)continue;
-  for(const sentence of materialSentenceParts(txt)){
+  for(const sentence of materialSentenceParts(txt,distribute)){
    if(!meaningfulMaterialPart(sentence))continue;
    const attribution=[source,location].filter(Boolean).join(' · '),key=JSON.stringify([attribution,sentence.replace(/\s+/gu,' ').trim()]);total++;
    if(seenExcerpts.has(key)){duplicates++;continue}seenExcerpts.add(key);
