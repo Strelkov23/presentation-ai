@@ -3,10 +3,27 @@
 (()=>{
 const by=id=>document.getElementById(id), local=()=>location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
 const BUDGET=2_000_000;
+const artStyles={
+ photo:{label:'Концептуальная фотография',description:'Conceptual editorial photography, natural light, coherent color grading, uncluttered composition.'},
+ illustration:{label:'Редакционная иллюстрация',description:'Editorial illustration, clean expressive shapes, consistent refined illustration style, restrained colors.'},
+ abstract:{label:'Абстрактная графика',description:'Abstract conceptual artwork, simple sculptural geometric forms, generous negative space.'},
+ technical:{label:'Предметная иллюстрация',description:'Clear conceptual technical illustration, simplified objects, neutral background, precise visual hierarchy.'},
+ painterly:{label:'Живописная иллюстрация',description:'Painterly editorial illustration, subtle brush textures, unified composition, restrained colors.'}
+};
+const genreStyles={auto:'illustration',overview:'illustration',learning:'illustration',story:'painterly',creative:'abstract',tutorial:'technical',product:'photo',report:'technical',research:'technical'};
+function imageArtDirection(slide,theme,style='auto',genre='auto',shape='landscape'){
+ const key=style==='auto'?(genreStyles[genre]||'illustration'):Object.hasOwn(artStyles,style)?style:'illustration';
+ const chosen=artStyles[key],format=['landscape','square','portrait'].includes(shape)?shape:'landscape';
+ const prefix=chosen.description+' Use a restrained palette inspired by '+theme.bg+', '+theme.ac+'. ';
+ const suffix=' Conceptual synthetic illustration, not documentary evidence. No text, numbers, logos or charts.';
+ const content=clean(slide.heading+'. '+slide.body,800-prefix.length-suffix.length);
+ return {style:key,label:chosen.label,shape:format,prompt:prefix+content+suffix};
+}
+window.creationImageArtDirection=imageArtDirection;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
 // Select separated positions first; keep all remaining candidates as fallbacks.
 function spacedOrder(entries,limit,mode){
@@ -63,7 +80,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
  const deck=validate(original),mode=by('creationImages').value,limit=Number(by('creationImageCount').value)||4,distribution=by('creationImageDistribution').value,frozen=signature(),session={stop:false,cancel:false,resolve:null},rows=[],errors=[];active=session;window.creationImagesBusy=true;
  const current=()=>!session.cancel&&!by('gen').hidden&&signature()===frozen;
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
- const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
+ const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
  let chars=0,assets=[],ready=false,attempts=0;
  try{
@@ -71,6 +88,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(!current())return null;
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
   const used=new Set();
+  const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value;
   const generated=new Set(generatedIndices);
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
@@ -79,10 +97,11 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    if(assets.length){const {choice,reason}=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
     if(choice){const a=choice.a,candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};if(fits(candidate,deck.theme,i)){next=candidate;used.add(a.id);caption=(a.credit||'Локальная библиотека · источник не указан')+' · '+reason;}}}
    if(!next&&ready&&attempts<limit){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${limit})…`);try{
-    const out=await api('/api/image/generate',{prompt:clean(`${s.heading}. ${s.body}\nКонцептуальная иллюстрация, без надписей, без чисел и логотипов.`,800),shape:'landscape',steps:20,seed:null});
+    const direction=imageArtDirection(s,deck.theme,style,genre,shape);
+    const out=await api('/api/image/generate',{prompt:direction.prompt,shape:direction.shape,steps:20,seed:null});
     if(!current())return null;
     if(!validImage(out.image)||!Number.isInteger(out.width)||!Number.isInteger(out.height)||out.width<1||out.height<1||!Number.isInteger(out.seed)||out.seed<0||out.seed>=2**32)throw Error('Некорректное изображение');
-    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET||!fits(candidate,deck.theme,i))throw Error('Изображение или текст не помещаются');next=candidate;caption=candidate.imageAlt;
+    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET||!fits(candidate,deck.theme,i))throw Error('Изображение или текст не помещаются');next=candidate;caption=candidate.imageAlt+' · '+direction.label;
    }catch(e){errors.push(`Слайд ${i+1}: ${e.message||'ошибка генерации'}`);}}
    if(!next)continue;
    chars+=next.image.length;
