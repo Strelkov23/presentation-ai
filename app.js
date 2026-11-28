@@ -398,8 +398,18 @@ window.editorialCandidate=(s,t,variant=0)=>{
  if(s.kicker)tx(s.kicker,6,3,88,7,13,false,fg,10);
  tx(s.heading,6,11,88,17,36,true,fg,22);
  const top=33,bottom=87,step=(bottom-top)/rows.length;
- if(t.art==='minimal'){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+3,5,5,accent);tx(v,15,y+2,79,h-4,rows.length===1?34:27,rows.length===1,fg)})}
- else if(t.art==='bold'&&rows.length>1){rect(6,top,88,54,accent);rows.forEach((v,i)=>{const y=top+i*step,h=step-2;tx(v,11,y+2,78,h-4,28,i===0,on)})}
+ if(t.art==='minimal'){
+  if(variant===1){rows.forEach((v,i)=>{const y=top+i*step;rect(6,y,88,.45,accent);tx(v,8,y+2,84,step-4,rows.length===1?36:27,rows.length===1,fg)})}
+  else if(variant===2){rect(6,top,1,54,accent);rows.forEach((v,i)=>tx(v,11,top+i*step+1,83,step-3,rows.length===1?36:27,rows.length===1,fg))}
+  else if(variant===3&&rows.length>1){const w=(88-(rows.length-1)*4)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+4);rect(x,top,w,.7,accent);tx(v,x,top+5,w,47,26,false,fg)})}
+  else rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y+3,5,5,accent);tx(v,15,y+2,79,h-4,rows.length===1?34:27,rows.length===1,fg)})
+ }
+ else if(t.art==='bold'){
+  if(variant===1){rows.forEach((v,i)=>{const y=top+i*step,h=step-2;rect(6,y,88,h,i%2===0?accent:tint);tx(v,10,y+1,80,h-2,rows.length===1?36:27,rows.length===1,i%2===0?on:ink)})}
+  else if(variant===2&&rows.length>1){const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,i)=>{const x=6+i*(w+3);rect(x,top,w,54,accent);tx(v,x+3,top+4,w-6,46,26,false,on)})}
+  else if(variant===3){rect(6,top,6,54,accent);rect(15,top,79,54,tint);rows.forEach((v,i)=>tx(v,19,top+i*step+1,71,step-3,rows.length===1?36:27,rows.length===1,ink))}
+  else {rect(6,top,88,54,accent);rows.forEach((v,i)=>{const y=top+i*step,h=step-2;tx(v,11,y+2,78,h-4,rows.length===1?36:28,i===0,on)})}
+ }
  else if(rows.length===1){
   if(variant===5){rect(6,33,18,54,tint);rect(10,38,10,9,accent);rect(10,52,10,2,accent);rect(10,59,10,22,accent);tx(rows[0],29,36,65,47,37,true,fg,21)}
   else if(variant===6){rect(6,33,88,3,accent);rect(6,39,88,43,tint);tx(rows[0],10,43,80,35,37,true,ink,21);rect(6,85,33,2,accent)}
