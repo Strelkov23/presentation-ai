@@ -12,13 +12,13 @@ with sync_playwright() as pw:
       const plan=ai.parseOutline(JSON.stringify({subtitle:'История и принципы',outline:titles.map(heading=>({heading,purpose:'Раскрыть '+heading}))}),5);
       const prompts=[];
       const d=await ai.buildDeck(request,async(prompt,n)=>{
-        const data=JSON.parse(prompt.slice(prompt.lastIndexOf('\\\\n')+1));
+        const data=JSON.parse(prompt.slice(prompt.lastIndexOf(String.fromCharCode(10))+1));
         prompts.push(data);
         return JSON.stringify({slides:data.planned.map(s=>({heading:s.heading,body:'Пояснение: '+s.purpose,quote:'История и принципы'}))});
       },()=>{},()=>true,plan);
       let rejected=false;try{ai.parseOutline(JSON.stringify({outline:Array(4).fill({heading:'А',purpose:'Б'})}),5)}catch{rejected=true}
       return {d,prompts,rejected,id:ai.modelId('7b',true),request:ai.planRequest(request)};
-    }""".replace("lastIndexOf('\\\\n')","lastIndexOf('\\n')"))
+    }""")
     assert result['d']['slides'][0]['body']=='История и принципы'
     assert [s['heading'] for s in result['d']['slides'][1:]]==['Назначение','Организация','Методы','Ограничения']
     assert all(not s['source'] for s in result['d']['slides'])
