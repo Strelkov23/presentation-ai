@@ -146,9 +146,49 @@ def generate(data):
     }}
 
 
+def revision_number_sequence(value):
+    """Preserve order, signs, grouped digits and explicit percentage units."""
+    pattern = re.compile(
+        r'(?<!\w)([+−-]?)[ \t\u00a0\u202f]*(\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)'
+        r'([.,]\d+)?(?:[ \t\u00a0\u202f]*(%|‰|п\.\s*п\.|процентн\w*\s+пункт\w*|процент(?:а|ов|ы)?\b))?',
+        re.I,
+    )
+    out=[]
+    for sign, integer, fraction, unit in pattern.findall(value):
+        sign=sign.replace('−','-')
+        unit=unit.casefold()
+        if 'пункт' in unit or unit.startswith('п.'):unit='п.п.'
+        elif unit.startswith('процент'):unit='%'
+        out.append((sign,''.join(integer.split()),fraction.replace(',','.'),unit))
+    return out
+
+
+def revision_integrity(original, revised):
+    """Conservative structural guard, not semantic or factual verification."""
+    if revision_number_sequence(original)!=revision_number_sequence(revised):
+        raise ValueError('Правка изменила числовые значения, знаки, единицы или их порядок; исходный текст сохранён')
+    if original.count('|')!=revised.count('|') or original.count('---')!=revised.count('---'):
+        raise ValueError('Правка изменила разделители структуры')
+    if '|' in original or re.search(r'(?m)^[ \t]*---[ \t]*$',original):
+        def rows(value):
+            return [r.strip() for r in value.splitlines() if r.strip()]
+        before,after=rows(original),rows(revised)
+        if len(before)!=len(after):
+            raise ValueError('Правка изменила количество строк структуры')
+        for left,right in zip(before,after):
+            if (left=='---')!=(right=='---'):
+                raise ValueError('Правка переместила разделитель структуры')
+            cells=left.split('|');new_cells=right.split('|')
+            if len(cells)!=len(new_cells):
+                raise ValueError('Правка изменила количество полей строки')
+            for old,new in zip(cells,new_cells):
+                if bool(old.strip())!=bool(new.strip()) or revision_number_sequence(old)!=revision_number_sequence(new):
+                    raise ValueError('Правка изменила заполненность или числовые данные поля')
+    return True
+
+
 def revise_text(data):
     """One bounded local text revision; never apply it to a project on the server."""
-    from collections import Counter
     model=text(data.get('model'),200,'модель',True)
     original=text(data.get('original'),1500,'исходный текст',True)
     instruction=text(data.get('instruction'),1000,'задание',True)
@@ -168,12 +208,8 @@ def revise_text(data):
     obj=json.loads(raw['response'])
     if not isinstance(obj,dict):raise ValueError('Некорректная правка модели')
     revised=text(obj.get('text'),limit,'новый текст',True)
-    def numbers(value):
-        return Counter(v.replace('−','-').replace(' ','').replace('\u00a0','') for v in re.findall(r'[+−-]?\d+(?:[.,]\d+)*(?:[ \u00a0]*[%‰])?',value))
-    if numbers(original)!=numbers(revised):raise ValueError('Правка изменила числовые значения; исходный текст сохранён')
-    if original.count('|')!=revised.count('|') or original.count('---')!=revised.count('---'):
-        raise ValueError('Правка изменила разделители структуры')
-    return {'text':revised,'limitations':'Проверены числовые токены и разделители; смысл и факты проверяет автор.'}
+    revision_integrity(original,revised)
+    return {'text':revised,'limitations':'Проверены порядок чисел, знаки, процентные единицы и структура строк и полей; смысл и факты проверяет автор.'}
 
 class Handler(BaseHTTPRequestHandler):
     def origin_ok(self):
