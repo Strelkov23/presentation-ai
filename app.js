@@ -311,7 +311,22 @@ function extractiveDeck(topic,material,max,{distribute=false}={}){
 // Optional full-deck proof before replacing the current project.
 function previewGeneratedDeck(deck,report){
  return new Promise(resolve=>{const before=JSON.stringify(project),d=E('dialog');d.id='generatedProof';d.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';d.setAttribute('aria-labelledby','generatedProofTitle');const heading=E('h2','','Предпросмотр новой презентации');heading.id='generatedProofTitle';const info=E('p','muted',report),grid=E('div'),tools=E('div','actions'),prev=E('button','','Назад'),next=E('button','','Далее'),status=E('span'),cancel=E('button','','Отмена'),apply=E('button','primary','Заменить проект');grid.id='generatedProofGrid';grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin:12px 0';status.setAttribute('role','status');apply.id='generatedProofApply';cancel.id='generatedProofCancel';prev.id='generatedProofPrev';next.id='generatedProofNext';tools.append(prev,next,status,cancel,apply);d.append(heading,info,tools,grid);document.body.append(d);let page=0,done=false;
- function render(){const start=page*8,end=Math.min(deck.slides.length,start+8);grid.replaceChildren();for(let i=start;i<end;i++){const s=deck.slides[i],card=E('div','designPreviewCard');card.append(E('strong','',String(i+1)+'. '+s.heading),renderSlide({...s,theme:s.theme||deck.theme},-1));grid.append(card)}status.textContent=(start+1)+'–'+end+' из '+deck.slides.length;prev.disabled=!start;next.disabled=end===deck.slides.length}
+ const quality=typeof window.presentationQualityReport==='function'?window.presentationQualityReport(deck):null;
+ const filter=E('input'),filterLabel=E('label'),qualityStatus=E('p','muted'),reportBtn=E('button','','Скачать отчёт');
+ filter.type='checkbox';filter.id='generatedProofFlagged';filter.style.width='auto';filter.disabled=!quality;filterLabel.style.cssText='display:flex;align-items:center;gap:6px';filterLabel.append(filter,document.createTextNode('Только с замечаниями'));
+ qualityStatus.id='generatedProofQuality';qualityStatus.setAttribute('role','status');qualityStatus.textContent=quality?'Проверка макета: '+quality.flagged+' из '+quality.total+' слайдов с замечаниями. Факты требуют отдельной проверки.':'Проверка макета недоступна.';
+ reportBtn.type='button';reportBtn.id='generatedProofReport';reportBtn.disabled=!quality;reportBtn.onclick=()=>download(JSON.stringify(quality,null,2),'application/json;charset=utf-8','presentation-quality.json');
+ tools.insertBefore(filterLabel,status);tools.insertBefore(reportBtn,cancel);d.insertBefore(qualityStatus,grid);
+ filter.onchange=()=>{page=0;render()};
+ function render(){const indices=deck.slides.map((_,i)=>i).filter(i=>!filter.checked||quality?.slides[i]?.warnings.length);const start=page*8,end=Math.min(indices.length,start+8);grid.replaceChildren();for(const i of indices.slice(start,end)){const s=deck.slides[i],card=E('div','designPreviewCard'),warnings=quality?.slides[i]?.warnings||[];
+ card.dataset.proofIndex=String(i);card.append(E('strong','',String(i+1)+'. '+s.heading),renderSlide({...s,theme:s.theme||deck.theme},-1));
+ if(quality)card.append(E('p',warnings.length?'warn':'muted',warnings.length?warnings.join('; '):'Автоматических замечаний к макету нет'));
+ const details=E('details'),text=E('div');text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
+ const content=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>o.text).join('\n'):s.body;
+ text.textContent=['Видимый текст: '+(content||'—'),'Исходный тезис: '+(s.body||'—'),'Источник: '+(s.source||'Не указан'),'Заметки: '+(s.notes||'—')].join('\n\n');
+ details.append(E('summary','','Текст, источник, заметки'),text);card.append(details);grid.append(card)}
+ if(!indices.length)grid.append(E('p','muted','Нет слайдов с замечаниями.'));
+ status.textContent=indices.length?(start+1)+'–'+end+' из '+indices.length:'0 из 0';prev.disabled=!start;next.disabled=end===indices.length}
  function finish(ok){if(done)return;done=true;d.close();d.remove();if(ok&&JSON.stringify(project)!==before){notice('Проект изменился. Создайте презентацию заново.');ok=false}resolve(ok)}
  prev.onclick=()=>{page--;render()};next.onclick=()=>{page++;render()};cancel.onclick=()=>finish(false);apply.onclick=()=>finish(true);d.addEventListener('cancel',e=>{e.preventDefault();finish(false)});render();d.showModal();});
 }
