@@ -64,7 +64,7 @@
   const {topic,material='',count,audience='',task='',genre='auto',required_terms=''}=request;
   if(!topic||![5,10,15,20].includes(count))throw Error('Укажите тему и допустимое количество слайдов.');
   const batches=Math.ceil((count-1)/2),parts=splitMaterial(material,batches);
-  const slides=[{layout:'title',heading:topic,body:'',notes:'',source:'',kicker:'Презентация'}],seen=new Set([topic.toLocaleLowerCase('ru')]);
+  const slides=[{layout:'title',heading:topic,body:'',notes:'',source:'',kicker:''}],seen=new Set([topic.toLocaleLowerCase('ru')]);
   for(let i=0;i<batches;i++){
    if(!active())throw Error('Создание отменено: настройки или проект изменились.');
    const n=Math.min(2,count-slides.length),part=parts[i],previous=slides.slice(1).map(s=>s.heading.slice(0,80));

@@ -127,7 +127,7 @@ function mode(){
  const selectedMode=ui('genmode').value,browser=selectedMode==='browser',ordinary=['rules','summary'].includes(selectedMode);
  ui('contentVariants').hidden=selectedMode!=='variants';ui('aifields').hidden=ordinary;ui('make').hidden=!ordinary;
  ui('localModelFields').hidden=browser;ui('browserModelFields').hidden=!browser;
- ui('loadmodels').textContent=browser?'Подготовить модель':'Найти модели';
+ ui('loadmodels').textContent=browser?'Подготовить модель':'Найти модели';ui('makeai').textContent=browser?'✦ Создать с ИИ':'Создать с ИИ';
  ui('aiModeHelp').textContent=browser?'ИИ работает на видеокарте вашего компьютера. При первом запуске загрузит движок и веса модели через интернет (до нескольких ГБ). Нужен WebGPU; ключ API и установка Python не нужны. Черновик требует проверки.':'Локальный сервер и установленная модель Ollama. Можно создать объяснение по теме без документа, но оно не подтверждено источниками.';
  if(browser)message(navigator.gpu?'Нажмите «Создать с ИИ» или предварительно подготовьте модель.':'Для ИИ в браузере требуется WebGPU. Откройте сайт в актуальном Chrome или Edge с аппаратным ускорением. Без ИИ можно работать в обычном режиме.');
  else if(!local&&!ordinary)message('Для этого режима требуется локальный сервер. Для работы по ссылке выберите «ИИ прямо в браузере».');
