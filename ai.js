@@ -46,10 +46,12 @@ reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тем�
 // Compare the originally requested terms against the currently open deck.
 function currentTermCoverage(deck,terms){
  const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
- const rows=deck.slides.slice(1).map((s,i)=>{
+ const rows=deck.slides.map((s,i)=>{
+  const cover=s.layout==='title'||(s.layout==='free'&&!norm(s.body)&&!norm(s.notes));
+  if(cover)return null;
   const visible=s.layout==='free'?(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0&&norm(o.text)!==norm(s.source)&&norm(o.text)!==norm(s.kicker)).map(o=>norm(o.text)):[norm(s.heading),norm(s.body)];
-  return {slide:i+2,visible,notes:norm(s.notes)};
- });
+  return {slide:i+1,visible,notes:norm(s.notes)};
+ }).filter(Boolean);
  const matches=terms.map(term=>{
   const escaped=norm(term).replace(/[.*+?^${}()|[\]\\]/g,c=>'\\'+c);
   const pattern=new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','u');
