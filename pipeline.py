@@ -119,25 +119,38 @@ def numeric_coverage(slides, material):
             'limitations':'Совпадение числовых значений не подтверждает их контекст. Не каждое исходное число обязательно для краткого доклада.'}
 
 
-def missing_numeric_evidence(slides, material, fragments=None):
-    """Bounded verbatim context for uncovered values. Never infer units or meaning."""
-    coverage_info=numeric_coverage(slides,material)
-    missing=set(coverage_info['absent']+coverage_info['notes_only'])
+def numeric_evidence_rows(fragments, values, *, budget=6000):
+    """Select bounded verbatim excerpts containing requested numbers."""
+    missing=set(values)
     if not missing:return []
-    fragments=chunks(material) if fragments is None else fragments
     result=[]
+    remaining=budget
     for f in fragments:
         # Keep whole source lines, not detached numbers or fabricated summaries.
         for line in f['text'].splitlines():
             line=line.strip()
-            if not line or len(line)>500:continue
+            if not line or len(line)>500 or len(line)>remaining:continue
             values=number_tokens(line)&missing
             if not values:continue
+            remaining-=len(line)
             result.append({'fragment':f['id'],'text':line,'values':sorted(values),
                            'document':f.get('document',''),'location':f.get('location','')})
             missing-=values
             if not missing or len(result)>=12:return result
     return result
+
+
+def missing_numeric_evidence(slides, material, fragments=None):
+    """Bounded verbatim context for uncovered values. Never infer units or meaning."""
+    coverage_info=numeric_coverage(slides,material)
+    fragments=chunks(material) if fragments is None else fragments
+    return numeric_evidence_rows(fragments,coverage_info['absent']+coverage_info['notes_only'])
+
+
+def initial_numeric_evidence(material,fragments):
+    # This is an optional reading aid, not a second source or a mandatory list
+    # of every number. The full original fragments remain authoritative.
+    return numeric_evidence_rows(fragments,material_numbers(material),budget=2000)
 
 
 def unsupported_numbers(slides, material):
@@ -214,12 +227,12 @@ def required_terms(value):
 
 def term_coverage(slides, terms):
     def norm(v):return ' '.join(v.casefold().replace('ё','е').split())
-    visible=norm(' '.join(s['heading']+' '+s['body'] for s in slides[1:]))
-    notes=norm(' '.join(s['notes'] for s in slides[1:]))
+    visible=[norm(s[key]) for s in slides[1:] for key in ('heading','body')]
+    notes=[norm(s['notes']) for s in slides[1:]]
     report={'visible':[],'notes_only':[],'absent':[]}
     for term in terms:
         pattern=r'(?<!\w)'+re.escape(norm(term))+r'(?!\w)'
-        category='visible' if re.search(pattern,visible) else 'notes_only' if re.search(pattern,notes) else 'absent'
+        category='visible' if any(re.search(pattern,v) for v in visible) else 'notes_only' if any(re.search(pattern,v) for v in notes) else 'absent'
         report[category].append(term)
     report['limitations']='Проверяется буквальное совпадение словосочетаний в содержательных слайдах, не смысл, склонения или полнота объяснения.'
     return report
@@ -418,12 +431,14 @@ PERSPECTIVES = {
 
 def run(model, topic, audience, material, count, call, validate, perspective=None, *, task='', genre='auto', terms=()):
     fragments=chunks(material)
-    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre,'required_terms':list(terms)}
+    context={'topic':topic,'audience':audience,'count':count,'fragments':fragments,'task':task,'genre':genre,'required_terms':list(terms),'numeric_evidence':initial_numeric_evidence(material,fragments)}
     if perspective is not None:
         context['presentation_focus'] = PERSPECTIVES[perspective]
     metrics=[]
     def ask(instruction,data,stage):
         instruction += ' '+topic_guidance(fragments,genre)+' '+genre_guidance(genre)
+        if context['numeric_evidence']:
+            instruction += ' Поле numeric_evidence — буквальные выдержки из fragments для внимания к значимым исходным числам. Не считай его дополнительным источником. Сохраняй единицы и контекст; не включай число только ради совпадения.'
         if terms:
             instruction += ' Раскрой обязательные понятия из required_terms в содержательных слайдах, употребляя указанные словосочетания дословно. Список понятий не является источником фактов.'
         if task:
