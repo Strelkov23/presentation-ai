@@ -213,13 +213,36 @@ function editorialVariantOrder(s,art,usage=new Map(),last=null,lastFamily=null,r
  return preference.slice().sort((a,b)=>(rhythm==='calm'?0:used(a)-used(b))||orderCost(a)-orderCost(b)||preference.indexOf(a)-preference.indexOf(b));
 }
 window.editorialVariantOrder=editorialVariantOrder;
+// Measure the arrangement of visible text blocks, not color or decorative
+// icons. Equivalent silhouettes should not count as different compositions.
+function textSilhouette(s){
+ if(s.layout!=='free')return JSON.stringify([s.layout,s.layout==='image'?(s.imageSide||'left'):'']);
+ const boxes=(s.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0&&o.text.trim())
+  .map(o=>[o.x,o.y,o.w,o.h].map(v=>Math.round(v/5)*5)).sort((a,b)=>a[1]-b[1]||a[0]-b[0]||a[2]-b[2]||a[3]-b[3]);
+ return JSON.stringify(['free',...boxes]);
+}
+// Candidates arrive in content-appropriate order and are already checked.
+// Stop as soon as a suitable geometry is found; only inspect further options
+// when repetition would otherwise be excessive.
+function chooseRhythmicVisual(options,usage,last,rhythm){
+ let best=null,bestCost=Infinity,index=0;
+ for(const option of options){
+  const key=textSilhouette(option.slide),seen=usage.get(key)||0,adjacent=key===last;
+  if(rhythm==='calm'||(!adjacent&&(rhythm==='balanced'?seen<2:seen===0)))return option;
+  const cost=(rhythm==='varied'?8:4)*Number(adjacent)+(rhythm==='varied'?4:2)*Math.min(seen,4)+index;
+  if(cost<bestCost){best=option;bestCost=cost}
+  index++;
+ }
+ return best;
+}
 function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
  if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
- const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='';
+ const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map(),silhouetteUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='',lastSilhouette='';
+ const rememberSilhouette=slide=>{lastSilhouette=textSilhouette(slide);silhouetteUsage.set(lastSilhouette,(silhouetteUsage.get(lastSilhouette)||0)+1)};
  for(const [sourceIndex,source] of deck.slides.entries()){
-  if(repairProtected(source)){result.push(source);lastEditorial=lastFamily=null;lastInfographic='';continue}
+  if(repairProtected(source)){result.push(source);rememberSilhouette(source);lastEditorial=lastFamily=null;lastInfographic='';continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
   const t=source.theme||deck.theme;
   let s={...source,theme:validTheme({...t,id:'smart-finish'})};
@@ -239,24 +262,42 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
     let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
     if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||auto(true);
     const structured=!!visual;
-    if(!visual&&$('genIcons')?.checked&&window.autoIconCandidate){const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);if(candidate&&safeVisual(part,candidate.slide,i)){visual=candidate.slide;usedIcons.add(candidate.id)}}
-    if(!visual&&window.editorialCandidate){
+    if(!visual){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
-     const choices=editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm);
-     for(const v of choices){const next=window.editorialCandidate(part,part.theme,v);if(safeVisual(part,next,i)&&!repairIssues(next,i).length){visual=next;appliedEditorial=true;lastEditorial=key+':'+v;lastFamily=editorialFamily(n,v,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1);break}}
+     function* candidates(){
+      if($('genIcons')?.checked&&window.autoIconCandidate){
+       const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);
+       if(candidate&&safeVisual(part,candidate.slide,i)&&!repairIssues(candidate.slide,i).length)yield {slide:candidate.slide,kind:'icon',id:candidate.id};
+      }
+      if(window.editorialCandidate){
+       for(const v of editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm)){
+        const next=window.editorialCandidate(part,part.theme,v);
+        if(safeVisual(part,next,i)&&!repairIssues(next,i).length)yield {slide:next,kind:'editorial',variant:v};
+       }
+      }
+      const option=window.rankedAutoVisualCandidate?.(part,part.theme,false,infographicUsage,lastInfographic,rhythm);
+      const next=option?.slide||window.autoVisualCandidate(part,part.theme,false);
+      if(safeVisual(part,next,i)&&!repairIssues(next,i).length)yield {slide:next,kind:'infographic',styleKey:option?.styleKey||''};
+     }
+     const chosen=chooseRhythmicVisual(candidates(),silhouetteUsage,lastSilhouette,rhythm);
+     if(chosen){
+      visual=chosen.slide;
+      if(chosen.kind==='icon')usedIcons.add(chosen.id);
+      if(chosen.kind==='editorial'){appliedEditorial=true;lastEditorial=key+':'+chosen.variant;lastFamily=editorialFamily(n,chosen.variant,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1)}
+      if(chosen.kind==='infographic')appliedInfographic=chosen.styleKey;
+     }
     }
-    if(!visual)visual=auto(false);
     if(visual){if(!structured&&part.layout==='body'&&!source.theme&&part.theme.id==='smart-finish')imageCandidates.push(i);part=visual;visuals++}
    }
    // Keep the user's selected theme name/palette where no contrast correction was needed.
    if(part.theme.id==='smart-finish')part={...part,theme:source.theme||null};
-   result.push(part);if(!appliedEditorial)lastEditorial=lastFamily=null;
+   result.push(part);rememberSilhouette(part);if(!appliedEditorial)lastEditorial=lastFamily=null;
    if(appliedInfographic)infographicUsage.set(appliedInfographic,(infographicUsage.get(appliedInfographic)||0)+1);lastInfographic=appliedInfographic;
   }
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, геометрий текстовых блоков ${silhouetteUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
