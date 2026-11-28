@@ -53,13 +53,16 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
         prepared = page.evaluate("""({raw,request,theme})=>{
             const t=themes.find(x=>x.id===theme);if(!t)throw Error('Unknown theme');
             $('genIcons').checked=true;
-            const source=raw?raw.slides:extractiveDeck(request.topic,request.material,request.count).deck;
-            return finishNewDeck({theme:validTheme({...t,art:'editorial'}),slides:source},request.count,true);
+            const extracted=raw?null:extractiveDeck(request.topic,request.material,request.count,{distribute:true});
+            const source=raw?raw.slides:extracted.deck;
+            const result=finishNewDeck({theme:validTheme({...t,art:'editorial'}),slides:source},request.count,true);
+            return {...result,extraction:extracted?{total:extracted.total,used:extracted.used,shortfall:extracted.shortfall??0,actual:extracted.deck.length}:null};
         }""", dict(raw=raw, request=request, theme=theme))
         result['generation_seconds'] = round(time.monotonic()-gen_start, 3)
         deck = prepared['deck']
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
+        result['extraction'] = prepared.get('extraction')
         result['content_check'] = check(case, deck)
         result['layout_check'] = page.evaluate('deck=>presentationQualityReport(deck)',deck)
         write_json(directory/'layout-check.json',result['layout_check'])
@@ -134,6 +137,7 @@ def main():
                     results.append(dict(r, repeat=repeat))
                     write_json(args.output/'summary.json',results)
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
+                    print(json.dumps({k:r.get(k) for k in ('case','extraction','content_check','layout_check','error')},ensure_ascii=False),flush=True)
         finally:
             browser.close()
     if any(r['status']=='error' or r['browser_errors'] or r['blocked_browser_requests'] for r in results):
