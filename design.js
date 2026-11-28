@@ -50,6 +50,10 @@ function repairIssues(s,i){const t=themeOf(s);return [...new Set([...inspect(s),
 function repairProtected(s){return s.layout==='free'||!!s.elements?.length||!!(s.theme&&!s.theme.id.startsWith('smart-'))}
 function repairFit(s,i){let best=s,issues=repairIssues(s,i);for(const n of [110,100,90,80].filter(n=>n<validSize(s.size))){const candidate={...s,size:n},next=repairIssues(candidate,i);if(next.length<issues.length&&next.every(x=>issues.includes(x))){best=candidate;issues=next}if(!issues.length)break}return best}
 function repairOne(s,i,budget){const before=repairIssues(s,i);if(!before.length||repairProtected(s))return null;let next=copy(s),actions=[];const t=themeOf(s);if(themeContrast(t,t.fg)<4.5||themeContrast(t,t.ac)<4.5){const fixed=validTheme({...t,id:'smart-repair',fg:accessible(t.bg,t.fg),ac:accessible(t.bg,t.ac)});if(themeContrast(fixed,fixed.fg)<4.5||themeContrast(fixed,fixed.ac)<4.5){delete fixed.gradient;delete fixed.gradientEnd}next.theme=fixed;actions.push('Улучшен контраст')}
+if(['chart','metrics','process','comparison'].includes(next.layout)&&layoutFallbackReason(next)){
+ const proposed={...next,layout:'body'},oldIssues=repairIssues(next,i),newIssues=repairIssues(proposed,i);
+ if(newIssues.length<oldIssues.length&&newIssues.every(w=>oldIssues.includes(w))){next=proposed;actions.push('Несовместимый макет заменён текстовым без потери строк')}
+}
 const fitted=repairFit(next,i);if(fitted.size!==next.size)actions.push('Уменьшен размер текста');next=fitted;
 let parts=[next];const remaining=repairIssues(next,i);
 if(s.layout==='body'&&!s.image&&s.body&&!lines(s.body).some(r=>r.includes('|')||r==='---')&&remaining.some(x=>/Перегруженный текст|Более 8 тезисов|нижнюю область|обрезается/.test(x))){
@@ -361,37 +365,70 @@ function searchableSlide(s){
  return visible.join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/gu,' ').trim();
 }
 window.presentationContentReview=contentReview;
+// Categories are navigation aids, not an aesthetic score.
+function reviewIssueCategory(message){
+ if(/контраст/iu.test(message))return 'contrast';
+ if(/обрез|перегруж|помеща|нижнюю область|наложен|мелкий|длинный заголовок|сокраща/iu.test(message))return 'readability';
+ if(/макет|карточ|колон|диаграм|тезисов|этапов|пустой холст/iu.test(message))return 'structure';
+ if(/источник|заголов|markdown|поля статьи/iu.test(message))return 'content';
+ return 'other';
+}
+function reviewCategoryCounts(rows){
+ const counts={};
+ for(const row of rows)for(const category of new Set(row.warnings.map(reviewIssueCategory)))counts[category]=(counts[category]||0)+1;
+ return counts;
+}
+function planSelectedRepairs(deck,indices,repair,protect,issues){
+ const targets=new Set(indices),repairs=[];let budget=100-deck.slides.length,protectedCount=0,unresolved=0,clean=0;
+ for(const [i,s] of deck.slides.entries()){
+  if(!targets.has(i))continue;
+  if(!issues(s,i).length){clean++;continue}
+  if(protect(s)){protectedCount++;continue}
+  const result=repair(s,i,budget);
+  if(!result||!Array.isArray(result.parts)||!result.parts.length||result.parts.length-1>budget){unresolved++;continue}
+  budget-=result.parts.length-1;repairs.push(result);
+ }
+ return {repairs,protectedCount,unresolved,clean,requested:deck.slides.filter((_,i)=>targets.has(i)).length};
+}
+window.reviewIssueCategory=reviewIssueCategory;
+window.reviewCategoryCounts=reviewCategoryCounts;
+window.planSelectedRepairs=planSelectedRepairs;
+
 // Read-only structured report shared by the editor and benchmark.
 window.presentationQualityReport=(input)=>{
  const deck=validate(input),previous=measurementCache;measurementCache=new Map();
  try{
   const slides=deck.slides.map((s,i)=>({index:i+1,heading:s.heading,layout:s.layout,warnings:reviewWarnings({...s,theme:s.theme||deck.theme},i)}));
   const counts={};for(const s of slides)for(const w of s.warnings)counts[w]=(counts[w]||0)+1;
-  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,slides,rhythm:designRhythm(deck),content:contentReview(deck),limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
+  return {total:slides.length,flagged:slides.filter(s=>s.warnings.length).length,counts,categories:reviewCategoryCounts(slides),slides,rhythm:designRhythm(deck),content:contentReview(deck),limitations:'Проверка браузерного макета; не подтверждает достоверность фактов, художественное качество или отображение в PowerPoint.'};
  }finally{measurementCache=previous}
 };
 const reviewOpen=E('button','','Обзор слайдов');reviewOpen.id='deckReviewOpen';reviewOpen.type='button';$('audit').before(reviewOpen);
 const reviewDialog=E('dialog');reviewDialog.id='deckReviewDialog';reviewDialog.setAttribute('aria-labelledby','deckReviewTitle');reviewDialog.style.cssText='width:min(1120px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:18px';
-reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewRepeated"> Только повторы</label><input id="deckReviewSearch" aria-label="Поиск слайдов" placeholder="Поиск по заголовку или тексту" style="width:min(270px,100%)"><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewDownload">Отчёт JSON</button><button id="deckReviewClose">Закрыть</button></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
-document.body.append(reviewDialog);let reviewPage=0,reviewCache=new Map(),reviewContent=null;
+reviewDialog.innerHTML='<h2 id="deckReviewTitle">Обзор презентации</h2><p class="muted">Проверка браузерного макета: контраст, переполнение, обрезание и возможное наложение текста. Не проверяет факты или отображение в PowerPoint. Нажмите слайд, чтобы перейти к редактору.</p><div class="actions"><button id="deckReviewPrev">Назад</button><button id="deckReviewNext">Далее</button><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewFlagged"> Только с замечаниями</label><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="deckReviewRepeated"> Только повторы</label><input id="deckReviewSearch" aria-label="Поиск слайдов" placeholder="Поиск по заголовку или тексту" style="width:min(270px,100%)"><label for="deckReviewCategory">Тип замечания</label><select id="deckReviewCategory"><option value="">Все типы</option><option value="readability">Читаемость</option><option value="contrast">Контраст</option><option value="structure">Структура макета</option><option value="content">Содержание</option><option value="other">Другие</option></select><span id="deckReviewStatus" role="status" aria-live="polite"></span><button id="deckReviewDownload">Отчёт JSON</button><button id="deckReviewClose">Закрыть</button></div><div class="actions" style="margin-top:8px"><button type="button" id="deckReviewSelectFiltered">Выбрать найденные</button><button type="button" id="deckReviewClearSelection">Снять выбор</button><button type="button" id="deckReviewRepairSelected" disabled>Исправить выбранные</button><span id="deckReviewSelectionStatus" aria-live="polite"></span></div><div id="deckReviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px"></div>';
+document.body.append(reviewDialog);let reviewPage=0,reviewCache=new Map(),reviewContent=null,reviewSelected=new Set(),reviewFiltered=[],reviewSnapshot='';
 function cachedReview(i){if(!reviewCache.has(i))reviewCache.set(i,reviewWarnings(project.slides[i],i));return reviewCache.get(i)}
 function repeatNotes(i){const out=[];for(const [key,label] of [['repeated_text','Повтор текста'],['repeated_headings','Повтор заголовка']]){const group=reviewContent?.[key].find(g=>g.includes(i+1));if(group)out.push(label+': слайды '+group.filter(v=>v!==i+1).join(', '))}return out}
 function reviewSlidePreview(s,i){const preview=renderSlide(s,-1),number=preview.querySelector('.foot span:last-child');if(number)number.textContent=String(i+1).padStart(2,'0');return preview}
+function reviewSelectionStatus(){const n=reviewSelected.size;$('deckReviewSelectionStatus').textContent='Выбрано '+n+' из '+project.slides.length+' · выбор сохраняется при фильтрации';$('deckReviewRepairSelected').disabled=!n;$('deckReviewClearSelection').disabled=!n;$('deckReviewSelectFiltered').disabled=!reviewFiltered.length;}
 function renderReview(){
  const pageSize=12,filter=$('deckReviewFlagged').checked,repeated=$('deckReviewRepeated').checked,query=$('deckReviewSearch').value.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/gu,' ').trim(),all=project.slides.map((_,i)=>i);
- const indices=all.filter(i=>(!query||searchableSlide(project.slides[i]).includes(query))&&(!repeated||repeatNotes(i).length)&&(!filter||cachedReview(i).length)),total=indices.length;
+ const category=$('deckReviewCategory').value,indices=all.filter(i=>(!query||searchableSlide(project.slides[i]).includes(query))&&(!repeated||repeatNotes(i).length)&&(!filter||cachedReview(i).length)&&(!category||cachedReview(i).some(w=>reviewIssueCategory(w)===category))),total=indices.length;reviewFiltered=indices;
  reviewPage=Math.max(0,Math.min(reviewPage,Math.ceil(total/pageSize)-1));
  const start=reviewPage*pageSize,end=Math.min(total,start+pageSize),grid=$('deckReviewGrid');grid.replaceChildren();let flagged=0;
- for(const i of indices.slice(start,end)){const s=project.slides[i],warnings=cachedReview(i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),reviewSlidePreview(s,i),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В проверке макета замечаний нет'));const repeats=repeatNotes(i);if(repeats.length)b.append(E('p','muted',repeats.join('; ')+' · проверьте необходимость повтора'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};grid.append(b)}
+ for(const i of indices.slice(start,end)){const s=project.slides[i],warnings=cachedReview(i),b=E('button','designPreviewCard');b.type='button';b.style.cssText='text-align:left;padding:8px;align-content:start';b.dataset.reviewIndex=String(i);if(warnings.length)flagged++;b.append(E('strong','',String(i+1).padStart(2,'0')+' · '+s.heading),reviewSlidePreview(s,i),E('p',warnings.length?'warn':'muted',warnings.join('; ')||'В проверке макета замечаний нет'));const repeats=repeatNotes(i);if(repeats.length)b.append(E('p','muted',repeats.join('; ')+' · проверьте необходимость повтора'));b.onclick=()=>{reviewDialog.close();selected=i;refresh()};const card=E('section','designPreviewCard'),label=E('label'),check=E('input');check.type='checkbox';check.checked=reviewSelected.has(i);check.dataset.reviewSelect=String(i);check.setAttribute('aria-label','Выбрать слайд '+(i+1));check.onchange=()=>{if(check.checked)reviewSelected.add(i);else reviewSelected.delete(i);reviewSelectionStatus()};label.append(check,document.createTextNode(' Выбрать для исправления'));card.append(label,b);grid.append(card)}
  if(!total)grid.append(E('p','muted','По выбранным условиям слайды не найдены. Измените фильтры.'));
  $('deckReviewStatus').textContent=(total?(start+1)+'–'+end:'0')+' из '+total+' · всего слайдов: '+all.length+' · с замечаниями на странице: '+flagged+' · групп повторов текста: '+(reviewContent?.repeated_text.length||0)+'; заголовков: '+(reviewContent?.repeated_headings.length||0);
- $('deckReviewPrev').disabled=!start;$('deckReviewNext').disabled=end===total;
+ $('deckReviewPrev').disabled=!start;$('deckReviewNext').disabled=end===total;reviewSelectionStatus();
 }
-reviewOpen.onclick=()=>{reviewCache=new Map();reviewContent=contentReview(project);$('deckReviewFlagged').checked=false;$('deckReviewRepeated').checked=false;$('deckReviewSearch').value='';reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};
-$('deckReviewFlagged').onchange=$('deckReviewRepeated').onchange=$('deckReviewSearch').oninput=()=>{reviewPage=0;renderReview()};
+reviewOpen.onclick=()=>{reviewCache=new Map();reviewSelected=new Set();reviewSnapshot=JSON.stringify(project);$('deckReviewCategory').value='';reviewContent=contentReview(project);$('deckReviewFlagged').checked=false;$('deckReviewRepeated').checked=false;$('deckReviewSearch').value='';reviewPage=Math.floor(selected/12);renderReview();reviewDialog.showModal()};
+$('deckReviewFlagged').onchange=$('deckReviewRepeated').onchange=$('deckReviewCategory').onchange=$('deckReviewSearch').oninput=()=>{reviewPage=0;renderReview()};
+$('deckReviewSelectFiltered').onclick=()=>{reviewFiltered.forEach(i=>reviewSelected.add(i));renderReview()};
+$('deckReviewClearSelection').onclick=()=>{reviewSelected.clear();renderReview()};
+$('deckReviewRepairSelected').onclick=()=>{if(reviewSnapshot!==JSON.stringify(project)){reviewDialog.close();notice('Проект изменился. Откройте обзор повторно.');return}const indices=[...reviewSelected];if(!indices.length)return;reviewDialog.close();repairOpen(indices)};
 $('deckReviewPrev').onclick=()=>{reviewPage--;renderReview()};$('deckReviewNext').onclick=()=>{reviewPage++;renderReview()};$('deckReviewClose').onclick=()=>reviewDialog.close();
 $('deckReviewDownload').onclick=()=>{try{download(JSON.stringify(window.presentationQualityReport(project),null,2),'application/json',filename()+'-quality.json')}catch(e){notice('Не удалось создать отчёт: '+e.message)}};
-reviewDialog.addEventListener('close',()=>{reviewCache.clear();reviewContent=null});
+reviewDialog.addEventListener('close',()=>{reviewCache.clear();reviewContent=null;reviewSelected.clear();reviewFiltered=[];reviewSnapshot=''});
 // Check the complete deck before downloading; process in small batches to keep the UI responsive.
 const originalPptx=$('pptx').onclick;
 let checkingExport=false;
@@ -416,6 +453,13 @@ $('pptx').onclick=async()=>{
 let repairSnapshot='',repairs=[];
 function repairClose(){$('repairDialog').hidden=true;repairSnapshot='';repairs=[]}
 function repairSelection(){const chosen=new Set([...$('repairList').querySelectorAll('input:checked')].map(e=>Number(e.dataset.index)));$('repairApply').disabled=!chosen.size;const extra=repairs.filter(r=>chosen.has(r.i)).reduce((n,r)=>n+r.parts.length-1,0);$('repairSelection').textContent=`Выбрано: ${chosen.size} · итоговое число слайдов: ${project.slides.length+extra}`;return chosen}
-function repairOpen(){repairSnapshot=JSON.stringify(project);repairs=[];let budget=100-project.slides.length,protectedCount=0,unresolved=0;const list=$('repairList');list.replaceChildren();project.slides.forEach((s,i)=>{if(repairProtected(s)){protectedCount++;return}const result=repairOne(s,i,budget);if(!result){if(repairIssues(s,i).length)unresolved++;return}budget-=result.parts.length-1;repairs.push(result);const card=E('section','auditrow'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;check.dataset.index=String(i);check.onchange=repairSelection;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));card.append(label,E('p','',result.actions.join(' · ')),E('p','muted','До: '+result.before.join('; ')),E('p','muted','После: '+(result.after.join('; ')||'Замечаний этого типа нет')));const previews=E('div','designPreviews');previews.append(renderSlide(s,i),...result.parts.map((p,j)=>renderSlide(p,i+j)));card.append(previews);list.append(card)});$('repairSummary').textContent=`Предложено исправлений для ${repairs.length} слайдов. Защищено: ${protectedCount}. Без безопасного исправления: ${unresolved}. Факты и источники не меняются.`;$('auditDialog').hidden=true;$('repairDialog').hidden=false;repairSelection()}
-$('repairOpen').onclick=repairOpen;$('repairCancel').onclick=()=>{repairClose();$('audit').click()};$('repairApply').onclick=()=>{if(repairSnapshot!==JSON.stringify(project)){repairClose();notice('Проект изменился: повторите проверку');return}const chosen=repairSelection();if(!chosen.size)return;const byIndex=new Map(repairs.filter(r=>chosen.has(r.i)).map(r=>[r.i,r.parts]));const before=selected;selected=project.slides.slice(0,before).reduce((n,s,i)=>n+(byIndex.get(i)?.length||1),0);project=validate({...project,slides:project.slides.flatMap((s,i)=>byIndex.get(i)||[s])});repairClose();changed();notice('Безопасные исправления применены. Отмена — одним действием.');$('audit').click()};
+function repairOpen(indices=project.slides.map((_,i)=>i)){
+ repairSnapshot=JSON.stringify(project);
+ const planned=planSelectedRepairs(project,indices,repairOne,repairProtected,repairIssues);
+ repairs=planned.repairs;const list=$('repairList');list.replaceChildren();
+ for(const result of repairs){const i=result.i,s=project.slides[i];const card=E('section','auditrow'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;check.dataset.index=String(i);check.onchange=repairSelection;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));card.append(label,E('p','',result.actions.join(' · ')),E('p','muted','До: '+result.before.join('; ')),E('p','muted','После: '+(result.after.join('; ')||'Замечаний этого типа нет')));const previews=E('div','designPreviews');previews.append(reviewSlidePreview(s,i),...result.parts.map((p,j)=>reviewSlidePreview(p,i+j)));card.append(previews);list.append(card)}
+ $('repairSummary').textContent=`Проверено: ${planned.requested}. Предложено исправлений для ${repairs.length} слайдов. Защищено с замечаниями: ${planned.protectedCount}. Без безопасного исправления: ${planned.unresolved}. Без замечаний: ${planned.clean}. Факты и источники не меняются.`;
+ $('auditDialog').hidden=true;$('repairDialog').hidden=false;repairSelection();
+}
+$('repairOpen').onclick=()=>repairOpen();$('repairCancel').onclick=()=>{repairClose();$('audit').click()};$('repairApply').onclick=()=>{if(repairSnapshot!==JSON.stringify(project)){repairClose();notice('Проект изменился: повторите проверку');return}const chosen=repairSelection();if(!chosen.size)return;const byIndex=new Map(repairs.filter(r=>chosen.has(r.i)).map(r=>[r.i,r.parts]));const before=selected;selected=project.slides.slice(0,before).reduce((n,s,i)=>n+(byIndex.get(i)?.length||1),0);project=validate({...project,slides:project.slides.flatMap((s,i)=>byIndex.get(i)||[s])});repairClose();changed();notice('Безопасные исправления применены. Отмена — одним действием.');$('audit').click()};
 })();
