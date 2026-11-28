@@ -19,6 +19,31 @@ class RevisionTest(unittest.TestCase):
         for before,after in [('Рост +5%','Рост -5%'),('Рост 5%','Рост 5'),('Рост 5%','Рост 5%, затем 7%'),('1,5 млн','15 млн'),('Срок | 5 дней','Срок: 5 дней'),('А\n---\nБ','А и Б')]:
             with self.subTest(before=before,after=after),self.assertRaises(ValueError):
                 self.revise(before,after)
+    def test_structured_integrity(self):
+        cases=[
+            ('Выпуск 1 234,5%', 'Показатель 1234.5 процентов', True),
+            ('−5 п.п.', '-5 процентных пунктов', True),
+            ('А | 15\nБ | 20', 'А | 20\nБ | 15', False),
+            ('А | 15\nБ | 20', 'А | 15\nБ | 20', True),
+            ('А | 15\nБ | 20', 'А 15 |\nБ | 20', False),
+            ('А | Б\nВ | Г', 'А | Б | В\nГ', False),
+            ('А\n---\nБ\nВ', 'А\nБ\n---\nВ', False),
+            ('А\n---\nБ', 'Первая группа\n---\nВторая группа', True),
+            ('5%', '5 п.п.', False),
+            ('5‰', '5%', False),
+            ('+5', '5', False),
+            ('А | Б\nВ | Г', 'А | Б\nВ | ', False),
+            ('Числа 5 и 7', 'Значения 7 и 5', False),
+            ('Условный пример', 'Уточнённый условный пример', True),
+            ('1\u202f234,5', '1234.5', True),
+            ('А | 15\nБ | 20', 'А | 15 20\nБ | текст', False)
+        ]
+        for before,after,allowed in cases:
+            with self.subTest(before=before,after=after):
+                if allowed:
+                    self.assertEqual(self.revise(before,after)['text'],after)
+                else:
+                    with self.assertRaises(ValueError):self.revise(before,after)
     def test_incomplete(self):
         with self.assertRaises(ValueError):
             self.revise('Текст','Правка',done_reason='length')
