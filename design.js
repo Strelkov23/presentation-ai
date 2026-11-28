@@ -238,20 +238,32 @@ function textOverlap(s){if(s.layout!=='free')return false;const a=(s.elements||[
 // Metadata preservation alone is insufficient: free layouts only render elements.
 function visibleTextComplete(s,next){
  if(next.layout!=='free')return true;
- const norm=v=>v.trim().replace(/\s+/gu,' ');
- const texts=new Set((next.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>norm(o.text)));
- const has=v=>!norm(v)||texts.has(norm(v));
- if(![s.heading,s.kicker,s.source].every(has))return false;
- if(has(s.body))return true;
- return lines(s.body).every(row=>{
-  if(has(row))return true;
-  // Specialized layouts explicitly separate a label from its original value.
-  const labelled=row.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u);
-  if(labelled&&has(labelled[1]+':')&&has(labelled[2]))return true;
-  // Explicit relations may share nodes, but every endpoint and edge label must survive.
-  const relation=row.split('→').map(v=>v.trim());
-  return relation.length===3&&relation.every(v=>v&&has(v));
- });
+ const norm=v=>String(v||'').trim().replace(/\s+/gu,' ');
+ const texts=(next.elements||[]).filter(o=>o.kind==='text'&&!o.hidden&&(o.opacity??100)>0).map(o=>norm(o.text));
+ function take(pool,value){
+  const v=norm(value);if(!v)return true;
+  const i=pool.indexOf(v);if(i<0)return false;pool.splice(i,1);return true;
+ }
+ // Each distinct visible field must have a separate object, even if its text is identical.
+ if(![s.heading,s.kicker,s.source].every(v=>take(texts,v)))return false;
+ if(take(texts.slice(),s.body))return true;
+ const rows=lines(s.body),pool=texts.slice();
+ if(rows.every(row=>{
+  if(take(pool,row))return true;
+  const m=row.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u);
+  if(!m)return false;
+  const trial=pool.slice();
+  if(!take(trial,m[1]+':')||!take(trial,m[2]))return false;
+  pool.splice(0,pool.length,...trial);return true;
+ }))return true;
+ // Only explicit relation diagrams may share endpoint objects. Labels must
+ // still be present separately for each edge; fixed header/footer objects
+ // cannot substitute for either labels or nodes.
+ const relations=rows.map(row=>row.split('→').map(v=>norm(v)));
+ if(!relations.length||!relations.every(r=>r.length===3&&r.every(Boolean)))return false;
+ const graph=texts.slice();
+ if(!relations.every(r=>take(graph,r[1])))return false;
+ return [...new Set(relations.flatMap(r=>[r[0],r[2]]))].every(v=>take(graph,v));
 }
 function safeVisual(s,next,i){return next&&['heading','body','notes','source','kicker','image','imageAlt'].every(k=>next[k]===s[k])&&visibleTextComplete(s,next)&&!visibleIssues(next,i).length&&!textOverlap(next)?next:null}
 // Apply the same non-destructive checks in manual infographic preview.
@@ -270,7 +282,8 @@ function compositionBase(s,i=0){
  const split=rows.flatMap(row=>{const m=row.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u);return m?[m[1]+':',m[2]]:[row]});
  const expected=[[...fixed,s.body],[...fixed,...rows],[...fixed,...split]].map(sorted);
  if(!expected.some(v=>JSON.stringify(v)===JSON.stringify(actual)))return null;
- return {...s,layout:i===0?'title':'body',elements:[]};
+ const legacyCover=!norm(s.body)&&!norm(s.notes)&&actual.every(v=>fixed.map(norm).includes(v));
+ return {...s,layout:s.cover===true||legacyCover?'title':'body',elements:[]};
 }
 window.compositionBase=compositionBase;
 function compositionOptions(source,i,baseTheme){
