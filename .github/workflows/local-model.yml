@@ -49,12 +49,18 @@ jobs:
   benchmark:
     # Playwright 1.57 supports Ubuntu 24.04, not the floating 26.04 runner.
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    name: Local model / ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        suite: ${{ fromJSON(inputs.suite == 'core' && '["core"]' || inputs.suite == 'universal' && '["universal"]' || '["core","universal"]') }}
+    timeout-minutes: ${{ inputs.repeat == '3' && 120 || 55 }}
     env:
       MODEL: ${{ inputs.model || 'qwen2.5:1.5b' }}
       MODE: ${{ inputs.mode || 'refine' }}
       REPEAT: ${{ inputs.repeat || '1' }}
-      SUITE: ${{ inputs.suite || 'all' }}
+      SUITE: ${{ matrix.suite }}
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NO_CLOUD: '1'
       OLLAMA_NUM_PARALLEL: '1'
@@ -89,6 +95,7 @@ jobs:
           lscpu > hardware.txt
           free -h >> hardware.txt
       - name: Real local inference and rendering
+        timeout-minutes: ${{ inputs.repeat == '3' && 105 || 40 }}
         run: |
           set -euo pipefail
           python server.py > benchmark-server.log 2>&1 &
@@ -102,7 +109,6 @@ jobs:
           code=0
           suites=()
           case "$SUITE" in
-            all) suites=(--cases benchmarks/cases.json --cases benchmarks/universal_cases.json) ;;
             core) suites=(--cases benchmarks/cases.json) ;;
             universal) suites=(--cases benchmarks/universal_cases.json) ;;
             *) exit 2 ;;
@@ -114,7 +120,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: real-local-model-benchmark
+          name: real-local-model-benchmark-${{ matrix.suite }}
           path: |
             benchmark-real/
             installed-models.json
