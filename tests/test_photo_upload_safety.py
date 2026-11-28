@@ -4,7 +4,7 @@ import subprocess
 
 root=Path(__file__).resolve().parents[1]
 src=(root/'app.js').read_text(encoding='utf-8')
-code=src[src.index('function photoInsertion('):src.index("$('clearImage').onclick=")]
+code=src[src.index('function photoPlacement('):src.index("$('clearImage').onclick=")]
 setup=r"""
 const assert=require('node:assert/strict');
 const validImage=v=>v==='data';
@@ -15,6 +15,8 @@ const $=id=>input;
 let project={slides:[{layout:'free',heading:'Доклад',body:'Тезисы',cover:true,elements:[{kind:'text',text:'Доклад'}]}]};
 let selected=0,elementIndex=0,elementSlide=null,changes=0,messages=[],queue=[];
 const slide=()=>project.slides[selected];
+let allowOverlap=false,confirmations=0;
+const confirm=()=>{confirmations++;return allowOverlap};
 const changed=()=>changes++;
 const notice=v=>messages.push(v);
 const encodeLocalPhoto=file=>new Promise(resolve=>queue.push(resolve));
@@ -61,6 +63,23 @@ tests=r"""
  selected=1;queue.shift()(img);await pending;
  assert.equal(changes,1);
  assert.equal(slide().layout,'body');
+ selected=0;base.elements=[{kind:'text',text:'Заголовок',x:0,y:0,w:100,h:100}];
+ const fullSnapshot=JSON.stringify(base);
+ pending=upload('Перекрытие');queue.shift()(img);await pending;
+ assert.equal(confirmations,1);
+ assert.equal(JSON.stringify(base),fullSnapshot);
+ assert.equal(changes,1);
+ allowOverlap=true;pending=upload('Подтверждённое');queue.shift()(img);await pending;
+ assert.equal(confirmations,2);
+ assert.equal(changes,2);
+ assert.equal(base.elements.length,2);
+ const left={kind:'text',x:4,y:3,w:48,h:94};
+ const area=photoPlacement({elements:[left]},img);
+ assert.equal(area.overlap,false);
+ assert(area.x>=52);
+ assert(area.x+area.w<=100);
+ assert.equal(photoPlacement({elements:[{kind:'rect',x:0,y:0,w:100,h:100}]},img).overlap,false);
+ assert.equal(photoPlacement({elements:[{kind:'text',x:0,y:0,w:100,h:100,hidden:true}]},img).overlap,false);
  console.log('PASS: photo insertion and stale upload protection');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
