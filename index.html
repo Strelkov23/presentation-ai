@@ -877,7 +877,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   topic.querySelector('label').textContent='Тема презентации';
   count.querySelector('label').textContent='Количество слайдов';
   by('topic').placeholder='Например: История и принципы Госплана';
-  by('genTask').placeholder='Например: сравни подходы, добавь примеры и выводы';
+  task.querySelector('textarea').placeholder='Например: сравни подходы, добавь примеры и выводы';
   task.querySelector('label').textContent='Пожелания к содержанию';
   mode.querySelector('label').textContent='Способ создания';
   theme.querySelector('label').textContent='Все палитры и авторские темы';
@@ -891,7 +891,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   quick.append(quickLabel,style);
   const syncStyle=()=>{style.value=styles.some(([id])=>id===by('genTheme').value)?by('genTheme').value:'custom'};
   style.addEventListener('change',()=>{if(style.value!=='custom'){by('genTheme').value=style.value;by('genTheme').dispatchEvent(new Event('change',{bubbles:true}))}});
-  by('genTheme').addEventListener('change',syncStyle);
+  theme.querySelector('select').addEventListener('change',syncStyle);
   by('genThemeSuggestions')?.addEventListener('click',syncStyle);
 
   const variants=by('contentVariants'),report=by('aireport'),genmsg=by('genmsg');
