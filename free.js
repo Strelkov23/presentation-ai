@@ -15,7 +15,7 @@ function renderFree(el,s,i){for(const [j,o] of (s.elements||[]).entries()){
  const shadow=shadowSpec[o.shadow];if(shadow&&!text&&o.kind!=='photo'){const css=`0 ${shadow.offset/7.2}cqw ${shadow.blur/7.2}cqw rgba(0,0,0,${shadow.opacity})`;if(basic)e.style.boxShadow=css;else e.style.filter=`drop-shadow(${css})`;}
  el.append(e);if(i===selected&&s===slide()){e.dataset.element=String(j);}}}
 function syncFree(){const panel=$('freePanel');panel.hidden=slide().layout!=='free';if(panel.hidden)return;if(elementSlide!==slide()){elementSlide=slide();elementIndex=0}const items=freeItems();elementIndex=Math.min(elementIndex,items.length-1);if(elementIndex<0&&items.length)elementIndex=0;const sel=$('elementSelect');sel.replaceChildren();items.forEach((o,j)=>{const opt=E('option','',`${j+1}. ${o.kind==='text'?(o.text.slice(0,32)||'Текст'):(shapeNames[o.kind]||o.kind)}`);opt.value=j;sel.append(opt)});sel.value=String(elementIndex);const o=items[elementIndex];$('elementFields').hidden=!o;$('elementDelete').disabled=$('elementFront').disabled=!o;if(o){$('elementW').min=$('elementH').min=String(elementMinSize(o.kind));for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor'}))$(id).value=o[key];$('elementBold').checked=o.bold;syncEffects(o);$('elementText').disabled=$('elementFont').disabled=$('elementBold').disabled=o.kind!=='text'}for(const node of $('stage').querySelectorAll('[data-element]'))node.classList.toggle('active',Number(node.dataset.element)===elementIndex)}
-function addElement(kind,preset={}){const items=freeItems();if(items.length>=40){notice('Максимум 40 элементов на слайде');return}const t=themeOf(slide());items.push(validElements([{kind,text:kind==='text'?'Новый текст':'',x:10,y:15,w:40,h:15,font:24,color:kind==='text'?t.fg:t.ac,bold:false,...preset}])[0]);elementIndex=items.length-1;changed()}
+function addElement(kind,preset={}){if(slide().layout!=='free'){notice('Сначала успешно преобразуйте слайд в свободный холст.');return}const items=freeItems();if(items.length>=40){notice('Максимум 40 элементов на слайде');return}const t=themeOf(slide());items.push(validElements([{kind,text:kind==='text'?'Новый текст':'',x:10,y:15,w:40,h:15,font:24,color:kind==='text'?t.fg:t.ac,bold:false,...preset}])[0]);elementIndex=items.length-1;changed()}
 for(const [id,kind] of [['addText','text'],['addRect','rect'],['addEllipse','ellipse']])$(id).onclick=()=>addElement(kind);
 $('elementSelect').onchange=()=>{elementIndex=Number($('elementSelect').value);syncFree()};$('elementDelete').onclick=()=>{freeItems().splice(elementIndex,1);changed()};$('elementFront').onclick=()=>{const items=freeItems();items.push(...items.splice(elementIndex,1));elementIndex=items.length-1;changed()};
 for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'elementY',w:'elementW',h:'elementH',font:'elementFont',color:'elementColor',bold:'elementBold'}))$(id).onchange=()=>{const items=freeItems();if(!items[elementIndex])return;items[elementIndex]=validElements([{...items[elementIndex],[key]:key==='bold'?$(id).checked:$(id).value}])[0];changed()};
@@ -31,6 +31,73 @@ $('autoLayout').onclick=()=>{const s=slide(),next=recommend(s);if(next===s.layou
 function freeTextBackground(s,o,t){let bg=t.bg;for(const other of s.elements||[]){if(other===o)break;if(other.hidden||other.kind==='text'||effectOpacity(other)===0)continue;const overlap=other.x<o.x+o.w&&o.x<other.x+other.w&&other.y<o.y+o.h&&o.y<other.y+other.h;if(!overlap)continue;const covers=['rect','roundRect'].includes(other.kind)&&other.x<=o.x&&other.y<=o.y&&other.x+other.w>=o.x+o.w&&other.y+other.h>=o.y+o.h;if(covers){const opacity=effectOpacity(other);bg=opacity===100?other.color:bg?blendedColor(other.color,bg,opacity):null}else bg=null}return bg}
 function inspect(s){const t=themeOf(s),r=[];if(s.layout==='free'){if(!s.elements?.some(o=>!o.hidden))r.push('Пустой холст');for(const o of s.elements||[])if(!o.hidden&&o.kind==='text'&&o.text.trim()){const start=t.gradient==='horizontal'?o.x/100:o.y/100,end=t.gradient==='horizontal'?(o.x+o.w)/100:(o.y+o.h)/100;const bgs=gradientColors(t,start,end).map(bg=>freeTextBackground(s,o,{...t,bg})).filter(Boolean);if(bgs.some(bg=>contrast(bg,blendedColor(o.color,bg,effectOpacity(o)))<4.5))r.push('Низкий контраст текста свободного элемента (известный фон)')}return [...new Set(r)]}if(!s.heading.trim())r.push('Нет заголовка');if(s.heading.length>95)r.push('Длинный заголовок');if(themeContrast(t,t.fg)<4.5)r.push('Низкий контраст текста');if(s.layout==='body'&&(lines(s.body).length>8||s.body.length>440))r.push('Перегруженный текст');if(s.layout==='chart'){if(!chartData(s.body).length||chartData(s.body).length!==lines(s.body).length)r.push('Некорректные данные диаграммы');if(!s.source.trim())r.push('Не указан источник диаграммы')}if(s.layout==='image'&&!s.image)r.push('Нет изображения');if(s.layout==='image'&&s.image&&!s.imageAlt)r.push('Нет описания изображения');if(s.layout==='comparison'&&comparisonData(s.body).length!==2)r.push('Нужны две колонки');if(['process','metrics'].includes(s.layout)&&pairs(s.body).length>4)r.push('Больше четырёх карточек');return r}
 $('audit').onclick=()=>{const panel=$('auditResults');panel.replaceChildren();let total=0;for(const [i,s] of project.slides.entries()){const problems=inspect(s);if(!problems.length)continue;total+=problems.length;const row=E('div','auditrow');row.append(E('strong','',`Слайд ${i+1}: ${s.heading}`));for(const p of problems)row.append(E('div','muted',p));const btn=E('button','','Перейти к слайду');btn.onclick=()=>{selected=i;refresh();$('auditDialog').hidden=true};row.append(btn);panel.append(row)}panel.prepend(E('p','',total?`Замечаний: ${total}`:'Структурных замечаний не найдено. Факты не проверялись.'));$('auditDialog').hidden=false};$('auditClose').onclick=()=>$('auditDialog').hidden=true;
-// Switching to a free slide preserves the source fields and creates two editable elements once.
-const oldLayout=$('layout').onchange;$('layout').onchange=()=>{const s=slide();if($('layout').value==='free'&&!s.elements?.length){const t=themeOf(s);s.elements=validElements([{kind:'text',text:s.heading,x:6,y:8,w:88,h:20,font:32,color:t.fg,bold:true},{kind:'text',text:s.body,x:6,y:34,w:88,h:55,font:20,color:t.fg}]);elementSlide=null}oldLayout();syncFree()};
+// Convert without silently truncating the 1500-character body to a 500-character object.
+function freeTextChunks(value,limit=500){
+ const parts=[];let rest=String(value||'');
+ while(rest.length>limit){
+  let end=limit;const cut=rest.lastIndexOf('\n',limit-1);
+  if(cut>=limit/2)end=cut+1;
+  else{const space=rest.lastIndexOf(' ',limit-1);if(space>=limit/2)end=space+1}
+  if(/[\uD800-\uDBFF]$/.test(rest.slice(0,end)))end--;
+  parts.push(rest.slice(0,end));rest=rest.slice(end);
+ }
+ if(rest)parts.push(rest);
+ return parts;
+}
+function convertToFreeSlide(source,t){
+ if(source.layout==='free')return null;
+ const elements=[],fg=t.fg,ac=themeContrast(t,t.ac)>=4.5?t.ac:fg;
+ let valid=true;
+ function text(value,x,y,w,h,preferred,min,bold=false,color=fg){
+  if(!value)return;
+  if(value.length>500){valid=false;return}
+  const fit=exportTextFit(value,w*13.333333/100,h*7.5/100,preferred,t.font,bold);
+  if(!fit.fits||fit.size<min){valid=false;return}
+  elements.push({kind:'text',text:value,x,y,w,h,font:fit.size,bold,color,verticalAlign:'mid'});
+ }
+ const picture=source.layout==='image'&&!!source.image, right=source.imageSide==='right';
+ const x=picture?(right?6:54):6,w=picture?40:88;
+ text(source.kicker,6,3,88,7,14,10,false,ac);
+ text(source.heading,6,11,88,21,34,20,true);
+ elements.push({kind:'rect',x:6,y:33,w:14,h:0.6,color:ac});
+ if(picture)elements.push({kind:'photo',image:source.image,alt:source.imageAlt,x:right?51:6,y:38,w:43,h:48});
+ const parts=freeTextChunks(source.body),total=parts.reduce((n,v)=>n+Math.max(1,v.length),0);
+ let y=37;
+ for(const part of parts){
+  const h=parts.length===1?49:49*Math.max(1,part.length)/total;
+  if(h<5){valid=false;break}
+  text(part,x,y,w,h,24,16);y+=h;
+ }
+ text(source.source,6,91,88,7,12,10);
+ if(!valid||elements.length>40)return null;
+ const normalized=validElements(elements);
+ if(normalized.length!==elements.length||elements.some((e,i)=>e.kind==='text'&&e.text!==normalized[i].text||e.kind==='photo'&&(e.image!==normalized[i].image||e.alt!==normalized[i].alt)))return null;
+ return {...source,layout:'free',elements:normalized};
+}
+window.freeTextChunks=freeTextChunks;
+window.convertToFreeSlide=convertToFreeSlide;
+const oldLayout=$('layout').onchange;
+$('layout').onchange=()=>{
+ const s=slide(),next=$('layout').value;if(next===s.layout)return;
+ const restore=()=>{$('layout').value=s.layout};
+ if(next==='free'){
+  const candidate=convertToFreeSlide(s,themeOf(s));
+  if(!candidate){restore();notice('Не удалось разместить весь текст на свободном холсте читаемым шрифтом. Сократите текст или разделите слайд.');return}
+  if(s.layout==='chart'&&!confirm('Свободный холст сохранит все исходные строки диаграммы как редактируемый текст, а не как диаграмму. Продолжить?')){restore();return}
+  if(s.elements?.length){
+   if(project.slides.length>=100||!confirm('У слайда уже есть сохранённые объекты. Создать новый свободный слайд рядом, не заменяя исходный?')){restore();return}
+   project.slides.splice(selected+1,0,candidate);selected++;elementSlide=null;changed();return;
+  }
+  Object.assign(s,candidate);elementSlide=null;changed();return;
+ }
+ if(s.layout==='free'&&s.elements?.length){
+  if(project.slides.length>=100){restore();notice('Лимит 100 слайдов: свободный оригинал защищён. Освободите место для копии.');return}
+  if(!confirm('Создать рядом слайд в выбранном макете на основе исходных полей? Свободный оригинал и все его объекты останутся без изменений.')){restore();return}
+  const clone={...s,layout:next,elements:[]};
+  // Recover a unique photograph only for the image layout; never guess among several.
+  if(next==='image'&&!clone.image){const photos=s.elements.filter(o=>o.kind==='photo'&&!o.hidden&&(o.opacity??100)>0);if(photos.length===1){clone.image=photos[0].image;clone.imageAlt=photos[0].alt}}
+  project.slides.splice(selected+1,0,clone);selected++;changed();return;
+ }
+ oldLayout();syncFree();
+};
 refresh();historyButtons();
