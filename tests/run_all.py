@@ -10,8 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def test_command(path):
-    """Use unittest discovery for TestCase modules, including those without a main guard."""
+def test_command(path, junit_path=None):
+    """Select a runner that actually executes the test functions in the file."""
     tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
     def is_case(base):
@@ -19,7 +19,41 @@ def test_command(path):
             isinstance(base, ast.Attribute) and base.attr == 'TestCase')
     if any(is_case(base) for cls in classes for base in cls.bases):
         return [sys.executable, '-m', 'unittest', 'discover', '-v', '-s', str(path.parent), '-p', path.name], 'unittest'
+    def test_function(node):
+        return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_')
+    if any(test_function(n) for n in tree.body) or any(
+        cls.name.startswith('Test') and any(test_function(n) for n in cls.body) for cls in classes
+    ):
+        command = [sys.executable, '-m', 'pytest', '-q', str(path)]
+        if junit_path is not None:
+            command.extend(['--junitxml', str(junit_path)])
+        return command, 'pytest'
     return [sys.executable, str(path)], 'script'
+
+
+def check_executed(kind, log, junit_path):
+    """A discovered suite that executes no non-skipped tests cannot pass."""
+    if kind == 'unittest':
+        match = re.search(rb'Ran ([0-9]+) tests? in ', log)
+        if not match:
+            return False, None, None
+        total = int(match[1])
+        summary = re.search(rb'(?m)^OK(?: \(([^)]*)\))?\s*$', log)
+        skipped = re.search(rb'skipped=(\d+)', summary[1] or b'') if summary else None
+        skipped = int(skipped[1]) if skipped else 0
+        return total > skipped, total, skipped
+    if kind == 'pytest':
+        import xml.etree.ElementTree as ET
+        try:
+            root = ET.parse(junit_path).getroot()
+            suites = [root] if root.tag == 'testsuite' else list(root.iter('testsuite'))
+            total = sum(int(s.get('tests', '0')) for s in suites)
+            skipped = sum(int(s.get('skipped', '0')) for s in suites)
+            return total > skipped, total, skipped
+        except (OSError, ET.ParseError, ValueError):
+            return False, None, None
+    # Script-based browser scenarios use their own assertions and exit status.
+    return True, None, None
 
 
 def main():
@@ -39,16 +73,21 @@ def main():
     for path in files:
         start = time.monotonic()
         kind = 'unknown'
+        total = skipped = None
+        junit_path = output/(path.stem+'.xml')
         try:
-            command, kind = test_command(path)
+            if junit_path.exists():
+                junit_path.unlink()
+            command, kind = test_command(path, junit_path)
             completed = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, timeout=args.timeout)
             log = completed.stdout
             status = 'pass' if completed.returncode == 0 else 'fail'
             code = completed.returncode
-            if kind == 'unittest' and not re.search(rb'Ran [1-9][0-9]* tests? in ', log):
+            executed, total, skipped = check_executed(kind, log, junit_path)
+            if status == 'pass' and not executed:
                 status, code = 'fail', 1
-                log += b'\nERROR: no executed unittest cases detected.\n'
+                log += b'\nERROR: no non-skipped discovered tests detected.\n'
         except (SyntaxError, UnicodeError) as exc:
             log = str(exc).encode('utf-8')
             status, code = 'fail', 1
@@ -57,7 +96,7 @@ def main():
             status, code = 'timeout', None
         (output/(path.stem+'.log')).write_bytes(log)
         row = dict(file=path.name, kind=kind, status=status, returncode=code,
-                   seconds=round(time.monotonic()-start, 2))
+                   seconds=round(time.monotonic()-start, 2), tests=total, skipped=skipped)
         results.append(row)
         print(f"{status.upper():7} {path.name} ({row['seconds']} s)", flush=True)
         if status != 'pass':
