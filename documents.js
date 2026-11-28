@@ -27,7 +27,7 @@ async function run(append,create=false){
   if(material.value!==original){logs.push('Материал изменился во время импорта: результат не применён.');return}
   if(success){material.value=next;material.dispatchEvent(new Event('input',{bubbles:true}));if(!by('topic').value.trim()){by('topic').value=firstName.replace(/\.[^.]+$/,'').slice(0,180);by('topic').dispatchEvent(new Event('input',{bubbles:true}))}}else logs.push('Исходный материал сохранён без изменений.');
  }finally{report.textContent=logs.join('\n\n');busy=false;input.disabled=by('docreplace').disabled=by('docappend').disabled=by('doccreate').disabled=false;update()}
- if(create&&success===files.length&&!shortened&&!by('gen').hidden&&originalProject===JSON.stringify(project)&&originalMode===by('genmode').value){const isAI=['ai','pipeline','variants'].includes(by('genmode').value);by(isAI?'makeai':'make').click()}else if(create&&success)report.textContent+='\n\nИмпорт требует проверки (частичный результат, лимит или изменение настроек). Запустите создание вручную.';
+ if(create&&success===files.length&&!shortened&&!by('gen').hidden&&originalProject===JSON.stringify(project)&&originalMode===by('genmode').value){const isAI=['browser','ai','refine','pipeline','variants'].includes(by('genmode').value);by(isAI?'makeai':'make').click()}else if(create&&success)report.textContent+='\n\nИмпорт требует проверки (частичный результат, лимит или изменение настроек). Запустите создание вручную.';
 }
 by('docreplace').onclick=()=>run(false);by('docappend').onclick=()=>run(true);by('doccreate').onclick=()=>run(false,true);
 })();

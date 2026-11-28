@@ -123,7 +123,16 @@ function renderEvidencePanel(){
 }
 reportClose.onclick=()=>reportDialog.close();
 reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),proof_edited:!!lastReport.proofEdited,current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
-function mode(){ui('contentVariants').hidden=ui('genmode').value!=='variants';ui('aifields').hidden=['rules','summary'].includes(ui('genmode').value);ui('make').hidden=!['rules','summary'].includes(ui('genmode').value);if(!local)message('Для ИИ запустите server.py на компьютере. Обычная сборка работает без сервера.');}
+function mode(){
+ const selectedMode=ui('genmode').value,browser=selectedMode==='browser',ordinary=['rules','summary'].includes(selectedMode);
+ ui('contentVariants').hidden=selectedMode!=='variants';ui('aifields').hidden=ordinary;ui('make').hidden=!ordinary;
+ ui('localModelFields').hidden=browser;ui('browserModelFields').hidden=!browser;
+ ui('loadmodels').textContent=browser?'Подготовить модель':'Найти модели';
+ ui('aiModeHelp').textContent=browser?'ИИ работает на видеокарте вашего компьютера. При первом запуске загрузит движок и веса модели через интернет (до нескольких ГБ). Нужен WebGPU; ключ API и установка Python не нужны. Черновик требует проверки.':'Локальный сервер и установленная модель Ollama. Можно создать объяснение по теме без документа, но оно не подтверждено источниками.';
+ if(browser)message(navigator.gpu?'Нажмите «Создать с ИИ» или предварительно подготовьте модель.':'Для ИИ в браузере требуется WebGPU. Откройте сайт в актуальном Chrome или Edge с аппаратным ускорением. Без ИИ можно работать в обычном режиме.');
+ else if(!local&&!ordinary)message('Для этого режима требуется локальный сервер. Для работы по ссылке выберите «ИИ прямо в браузере».');
+ else message('');
+}
 async function request(path, options={}){
  if(!local)throw Error('Откройте Presentation AI через локальный сервер: Start-Presentation.cmd на Windows или python start.py.');
  let r;
@@ -150,7 +159,7 @@ function showModels(names){
 let modelLookup=0;
 
 ui('genmode').onchange=mode;
-function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
+function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','browserModel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren()});
 const profiles={
@@ -216,6 +225,13 @@ async function compareContent(params,theme,autoFinish){
 
 ui('loadmodels').onclick=async()=>{
  if(busy)return;
+ if(ui('genmode').value==='browser'){
+  busy=true;ui('loadmodels').disabled=ui('makeai').disabled=true;
+  const dialogRun=runId,size=ui('browserModel').value;
+  const progress=s=>{if(dialogRun===runId&&!ui('gen').hidden&&ui('genmode').value==='browser')message(s)};
+  try{await window.PresentationBrowserAI.prepare(size,progress);progress('Модель готова. Можно создавать презентацию.')}catch(e){progress(e.message)}finally{busy=false;ui('loadmodels').disabled=ui('makeai').disabled=false}
+  return;
+ }
  const lookup=++modelLookup,dialogRun=runId;
  ui('loadmodels').disabled=true;ui('makeai').disabled=true;
  try{
@@ -226,7 +242,20 @@ ui('loadmodels').onclick=async()=>{
  }catch(e){if(lookup===modelLookup&&dialogRun===runId&&!ui('gen').hidden)message(e.message)}
  finally{if(lookup===modelLookup&&!busy){ui('loadmodels').disabled=false;ui('makeai').disabled=false}}
 };
-ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const names=modelNames(await request('/api/models'));if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');if(names.length!==1){showModels(names);message(names.length?'Выберите модель из списка и снова нажмите «Создать с ИИ».':'Нет установленных локальных моделей. Установите модель в Ollama.');return}model=names[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};
+async function makeBrowserDeck(){
+ const topic=resolveTopic(),count=Number(ui('count').value);if(!topic){message('Введите тему или вставьте материал.');return}
+ const original=snapshot(),dialogRun=runId,theme=generatedTheme(),autoFinish=ui('autoFinish').checked;
+ const active=()=>dialogRun===runId&&!ui('gen').hidden&&snapshot()===original;
+ const progress=s=>{if(active())message(s)};
+ busy=true;ui('makeai').disabled=ui('loadmodels').disabled=true;ui('aireport').hidden=true;
+ try{
+  const d=await window.PresentationBrowserAI.generate({topic,count,material:ui('material').value,audience:ui('audience').value,task:ui('genTask').value,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
+  if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
+  if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');
+ }catch(e){if(dialogRun===runId&&!ui('gen').hidden)message('Не удалось создать презентацию: '+e.message)}
+ finally{busy=false;ui('makeai').disabled=ui('loadmodels').disabled=false}
+}
+ui('makeai').onclick=async()=>{if(busy||window.creationImagesBusy)return;if(ui('genmode').value==='browser'){await makeBrowserDeck();return}const topic=resolveTopic(),count=Number(ui('count').value);let model=ui('aimodel').value;if(!topic){message('Введите тему или вставьте материал.');return}busy=true;ui('makeai').disabled=true;ui('loadmodels').disabled=true;const original=JSON.stringify(project),initialSettings=snapshot(),theme=generatedTheme(),material=ui('material').value,audience=ui('audience').value,task=ui('genTask').value,required_terms=ui('genTerms').value,genre=ui('genGenre').value,autoFinish=ui('autoFinish').checked;const pipeline=ui('genmode').value==='pipeline',refine=ui('genmode').value==='refine',variants=ui('genmode').value==='variants';ui('aireport').hidden=true;message(pipeline?'Локальная модель выполняет три этапа: план, черновик, рецензия…':refine?'Локальная модель формирует черновик и исправляет обнаруженные ошибки…':'Локальная модель формирует черновик…');try{if(!model){const names=modelNames(await request('/api/models'));if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');if(names.length!==1){showModels(names);message(names.length?'Выберите модель из списка и снова нажмите «Создать с ИИ».':'Нет установленных локальных моделей. Установите модель в Ollama.');return}model=names[0];}if(variants){if(ui('gen').hidden||snapshot()!==initialSettings)throw Error('Настройки изменились. Повторите создание.');await compareContent({topic,model,count,material,audience,task,genre,required_terms},theme,autoFinish);return}const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,model,count,mode:pipeline?'pipeline':refine?'refine':'draft',material,audience,task,genre,required_terms})});const next=validate({theme,slides:d.slides});if(ui('gen').hidden||JSON.stringify(project)!==original||snapshot()!==initialSettings){message('Проект изменился во время генерации. Результат не применён.');return}let summary='';if(d.report){const r=d.report;summary='Этапы: '+r.stages.join(' → ')+'\nЦитат с точным совпадением: '+r.matched_quotes+'\n' +coverageSummary(r)+evidenceSummary(r)+metricsSummary(r)+'Замечаний: '+r.warnings.length+'\n'+(r.stage_warning?r.stage_warning+'\n':'')+r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')+'\n'+r.limitations;ui('aireport').textContent=summary;ui('aireport').hidden=false;}if(!await commitGenerated(next,count,(summary?summary.slice(0,1200)+'\n\n':'')+'Черновик ИИ. Проверьте факты и источники.',autoFinish)){message('Черновик не применён.');return}rememberReport(d.report,topic,summary)}catch(e){message('Не удалось создать черновик: '+e.message)}finally{busy=false;ui('makeai').disabled=false;ui('loadmodels').disabled=false}};
 
 // Targeted text revision: preserve all non-text properties and never overwrite a source label.
 function revisionMetadata(s,index){
@@ -368,5 +397,6 @@ ui('reviseApply').onclick=()=>{
 ui('reviseClose').onclick=()=>reviseDialog.close();
 reviseDialog.addEventListener('close',()=>{revisionSerial++;revisionState=null;invalidateRevision();refreshRevisionRun()});
 
+if(!local&&location.protocol==='https:')ui('genmode').value='browser';
 mode();
 })();
