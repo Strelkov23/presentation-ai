@@ -27,7 +27,7 @@ def evaluate_status(content, layout, errors, blocked, export=None):
             'status':'pass' if content_ok and layout_ok and export_ok and not errors and not blocked else 'fail'}
 
 
-def render_run(browser, case, directory, *, port=8765, mode='offline', model='', theme='science'):
+def render_run(browser, case, directory, *, port=8765, mode='offline', model='', theme='science', art='editorial', rhythm='balanced'):
     """One isolated browser run; retain failures and evidence rather than silently retry."""
     directory.mkdir(parents=True, exist_ok=False)
     base = f'http://127.0.0.1:{port}'
@@ -50,7 +50,7 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
                    audience=case.get('audience','Научная и аналитическая аудитория'), task=task, genre=case.get('genre','auto'), mode=mode, model=model)
     write_json(directory/'task.json', {'task':task})
     write_json(directory/'request.json', request)
-    result = dict(case=case['id'], mode=mode, model=model, theme=theme, status='error')
+    result = dict(case=case['id'], mode=mode, model=model, theme=theme, art=art, rhythm=rhythm, status='error')
     started = time.monotonic()
     try:
         page.goto(base+'/', wait_until='load', timeout=30000)
@@ -64,16 +64,18 @@ def render_run(browser, case, directory, *, port=8765, mode='offline', model='',
             write_json(directory/'model-response.json', raw)
             if not response.ok:
                 raise RuntimeError(f'Local generation HTTP {response.status}: {raw.get("error","")}')
-        prepared = page.evaluate("""({raw,request,theme})=>{
-            const t=themes.find(x=>x.id===theme);if(!t)throw Error('Unknown theme');
+        prepared = page.evaluate("""({raw,request,theme,art,rhythm})=>{
+            const t=theme==='auto'?recommendGenTheme(request.topic,request.genre):themes.find(x=>x.id===theme);if(!t)throw Error('Unknown theme');
+            const selectedArt=art==='auto'?(request.genre==='research'||request.genre==='report'?'minimal':request.genre==='creative'||request.genre==='product'?'bold':'editorial'):art;
             $('genIcons').checked=true;
             const extracted=raw?null:extractiveDeck(request.topic,request.material,request.count,{distribute:true});
             const source=raw?raw.slides:extracted.deck;
-            const result=finishNewDeck({theme:validTheme({...t,art:'editorial'}),slides:source},request.count,true);
+            const result=finishNewDeck({theme:validTheme({...t,art:selectedArt}),slides:source},request.count,true,{rhythm});
             return {...result,extraction:extracted?{total:extracted.total,used:extracted.used,shortfall:extracted.shortfall??0,actual:extracted.deck.length,outline_only:!!extracted.outlineOnly,document_coverage:extracted.documentCoverage||[],omitted:extracted.omitted||[]}:null};
-        }""", dict(raw=raw, request=request, theme=theme))
+        }""", dict(raw=raw, request=request, theme=theme, art=art, rhythm=rhythm))
         result['generation_seconds'] = round(time.monotonic()-gen_start, 3)
         deck = prepared['deck']
+        result['actual_theme']={k:deck['theme'].get(k) for k in ('id','name','art','bg','fg','ac','font')}
         write_json(directory/'project.json', deck)
         result['design_report'] = prepared.get('report','')
         result['generation_metrics'] = raw.get('report',{}).get('generation_metrics',[]) if raw else []
@@ -117,7 +119,9 @@ def main():
     parser.add_argument('--model', default='')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--repeat', type=int, default=3)
-    parser.add_argument('--theme', default='science')
+    parser.add_argument('--theme', default='science', help='Theme ID or auto for topic-based selection')
+    parser.add_argument('--art', choices=['auto','editorial','minimal','bold'], default='editorial')
+    parser.add_argument('--rhythm', choices=['calm','balanced','varied'], default='balanced')
     parser.add_argument('--case', action='append', dest='ids')
     parser.add_argument('--cases', type=Path, action='append', help='Repeat to combine case suites; default: core cases.json')
     parser.add_argument('--output', type=Path, required=True)
@@ -141,7 +145,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     metadata = dict(started=datetime.now(timezone.utc).isoformat(), system=platform.platform(),
                     python=platform.python_version(), cases_sha256=hashlib.sha256(raw_cases).hexdigest(),
-                    mode=args.mode, model=args.model, theme=args.theme, repeat=args.repeat,
+                    mode=args.mode, model=args.model, theme=args.theme, art=args.art, rhythm=args.rhythm, repeat=args.repeat,
                     case_sources=[{'file':p.name,'sha256':hashlib.sha256(raw).hexdigest()} for p,raw in sources],
                     selected_case_ids=[c['id'] for c in cases],
                     limitations='Preliminary text checks and browser render only; no human or competitor assessment. Offline mode is extractive, not a neural model.')
@@ -155,7 +159,7 @@ def main():
             for case in cases:
                 for repeat in range(1,args.repeat+1):
                     r=render_run(browser,case,args.output/f"{case['id']}-{repeat:02}",port=args.port,
-                                 mode=args.mode,model=args.model,theme=args.theme)
+                                 mode=args.mode,model=args.model,theme=args.theme,art=args.art,rhythm=args.rhythm)
                     results.append(dict(r, repeat=repeat))
                     write_json(args.output/'summary.json',results)
                     print(case['id'],repeat,r['status'],r['elapsed_seconds'],flush=True)
