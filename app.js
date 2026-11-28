@@ -49,10 +49,22 @@ function applyTheme(t){if(scope==='slide')slide().theme={...t};else project.them
 
 const slide=()=>project.slides[selected], lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean), pairs=s=>lines(s).map(x=>{const i=x.indexOf('|');return i<0?[x,'']:[x.slice(0,i).trim(),x.slice(i+1).trim()]});
 const comparisonData=s=>{const parts=s.split(/\n\s*---\s*\n/);return parts.slice(0,2).map(p=>{const [a,...rest]=p.trim().split('\n');return [a||'Колонка',rest.join('\n')]})};
-const chartData = body => pairs(body)
- .map(([label, raw]) => [label, raw.trim().replace('−','-').replace(',','.')])
- .filter(([label, value]) => label && value !== '' && Number.isFinite(Number(value)))
- .slice(0,7).map(([label, value]) => [label, Number(value)]);
+// Use decimal data only; reject ambiguous formats and precision loss.
+function chartNumber(raw){
+ const value=String(raw).trim().replace('−','-').replace(/[,]/g,'.').replace(/[ \u00a0\u202f]/g,'');
+ if(!/^[+-]?\d+(?:\.\d+)?$/u.test(value)||!(/^[+−-]?\d+(?:[.,]\d+)?$/u.test(String(raw).trim())||/^[+−-]?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/u.test(String(raw).trim())))return null;
+ const n=Number(value);
+ if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)return null;
+ const canonical=v=>v.replace(/^\+/,'').replace(/^(-?)0+(?=\d)/,'$1').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^-0$/,'0');
+ if(canonical(value)!==String(n))return null;
+ return n;
+}
+const chartData = body => lines(body)
+ .map(row=>row.split('|').map(v=>v.trim()))
+ .filter(parts=>parts.length===2&&parts[0])
+ .map(([label,raw])=>[label,chartNumber(raw)])
+ .filter(([,n])=>n!==null)
+ .slice(0,7);
 
 function renderBarChart(body, theme) {
  const chart=E('div','chart'), data=chartData(body);
