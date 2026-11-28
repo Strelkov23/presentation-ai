@@ -33,7 +33,7 @@ with sync_playwright() as pw:
         p.click('#generate')
         p.fill('#topic','Госплан')
         p.select_option('#count','5')
-        p.select_option('#browserModel',os.environ.get('BROWSER_TEST_MODEL','1.5b'))
+        p.locator('#browserModel').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change",{bubbles:true}))}',os.environ.get('BROWSER_TEST_MODEL','1.5b'))
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
         p.click('#makeai')

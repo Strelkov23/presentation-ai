@@ -19,6 +19,9 @@ with sync_playwright() as pw:
         assert not p.locator(control).is_visible(), (control,p.locator(control).evaluate('(el)=>({html:el.outerHTML,parents:[el.closest("details")?.outerHTML.slice(0,250),el.closest("#createAdvanced")?.open],style:getComputedStyle(el).visibility})'))
     assert p.is_checked('#autoFinish') and p.is_checked('#genIcons')
     assert not p.is_checked('#genProof')
+    for control in ['#autoFinish','#genProof','#genIcons','#creationImages','#genArt','#genRhythm']:
+        assert p.locator(control).evaluate('(el)=>!!el.closest("#createAdvanced")'),control
+    assert p.locator('#creationImageReview').evaluate('(el)=>!el.closest("#createAdvanced")')
     p.select_option('#quickStyle','science')
     assert p.input_value('#genTheme')=='science'
     p.select_option('#count','5')
