@@ -24,7 +24,31 @@ function visibleIssues(s,i){
  if(measurementCache.size<256)measurementCache.set(key,out.slice());
  return out;
 }
-function measureVisibleIssues(s,i){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,i);host.append(art);document.body.append(host);try{const out=[];const foot=art.querySelector('.foot');const footTop=foot?.getBoundingClientRect().top??art.getBoundingClientRect().bottom;const content=art.querySelector('.content');const heading=art.querySelector('h1');if(content&&(content.scrollHeight>content.clientHeight+3||content.getBoundingClientRect().bottom>footTop+2))out.push('Текст или блок заходит в нижнюю область');if(heading&&(heading.scrollHeight>heading.clientHeight+3||heading.getBoundingClientRect().bottom>footTop))out.push('Заголовок не помещается');for(const e of art.querySelectorAll('.imagecaption,.item,.comparecard,.freeobj.text'))if(e.scrollHeight>e.clientHeight+3||e.scrollWidth>e.clientWidth+3){out.push('Содержимое объекта обрезается');break}for(const e of art.querySelectorAll('.chartrow label'))if(e.scrollWidth>e.clientWidth+3){out.push('Подпись диаграммы сокращается');break}return out}finally{host.remove()}}
+function inspectRenderedGeometry(art){
+ const out=[],within=(r,outer)=>r.left>=outer.left-2&&r.right<=outer.right+2&&r.top>=outer.top-2&&r.bottom<=outer.bottom+2;
+ const overflow=e=>e.scrollHeight>e.clientHeight+3||e.scrollWidth>e.clientWidth+3;
+ const frame=art.getBoundingClientRect(),foot=art.querySelector('.foot'),footRect=foot?.getBoundingClientRect(),footTop=footRect?.top??frame.bottom;
+ const content=art.querySelector('.content'),heading=art.querySelector('h1'),kicker=art.querySelector('.kicker');
+ if(content&&(overflow(content)||content.getBoundingClientRect().bottom>footTop+2||!within(content.getBoundingClientRect(),frame)))out.push('Текст или блок заходит в нижнюю область');
+ if(heading&&(overflow(heading)||heading.getBoundingClientRect().bottom>footTop||!within(heading.getBoundingClientRect(),frame)))out.push('Заголовок не помещается');
+ if(kicker&&(overflow(kicker)||!within(kicker.getBoundingClientRect(),frame)||heading&&kicker.getBoundingClientRect().bottom>heading.getBoundingClientRect().top+2))out.push('Надзаголовок не помещается');
+ if(foot&&(overflow(foot)||!within(footRect,frame)||[...foot.children].some(e=>overflow(e)||!within(e.getBoundingClientRect(),footRect))))out.push('Подпись источника или номер слайда не помещается');
+ if(heading&&content&&heading.getBoundingClientRect().bottom>content.getBoundingClientRect().top+2)out.push('Возможное наложение заголовка и содержания');
+ for(const e of art.querySelectorAll('.imagecaption,.item,.comparecard,.freeobj.text')){
+  if(overflow(e)||!within(e.getBoundingClientRect(),frame)){out.push('Содержимое объекта обрезается');break}
+ }
+ for(const e of art.querySelectorAll('.chartrow label,.chartrow span')){
+  if(overflow(e)||!within(e.getBoundingClientRect(),frame)){out.push('Подпись диаграммы сокращается');break}
+ }
+ const grid=art.querySelector('.imagegrid');
+ if(grid&&(grid.getBoundingClientRect().bottom>footTop+2||!within(grid.getBoundingClientRect(),frame)))out.push('Изображение или подпись заходит в нижнюю область');
+ return out;
+}
+function measureVisibleIssues(s,i){
+ const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');
+ const art=renderSlide(s,-1);host.append(art);document.body.append(host);
+ try{return inspectRenderedGeometry(art)}finally{host.remove()}
+}
 function structural(s){const reason=layoutFallbackReason(s);return reason?[reason]:[]}
 // Keep the largest readable size unless shrinking actually resolves a warning.
 function bestVisibleFit(s,i){let best=s,issues=visibleIssues(s,i);if(!issues.length)return best;for(const n of [110,100,90,80].filter(n=>n<validSize(s.size))){const candidate={...s,size:n},next=visibleIssues(candidate,i);if(next.length<issues.length&&next.every(x=>issues.includes(x))){best=candidate;issues=next}if(!issues.length)break}return best}
