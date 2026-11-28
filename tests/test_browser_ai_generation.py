@@ -30,6 +30,7 @@ with sync_playwright() as pw:
     assert page.locator('#browserModelFields').is_visible()
     assert not page.locator('#localModelFields').is_visible()
     page.select_option('#browserModel','3b')
+    page.select_option('#count','5')
     page.fill('#topic','Браузерная генерация')
     page.click('#makeai')
     page.wait_for_function("project.slides[0].heading==='Браузерная генерация'")
