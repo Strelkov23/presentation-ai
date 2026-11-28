@@ -6,9 +6,40 @@ const MAX=4, BUDGET=2_000_000;
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','genmode','aimodel','audience','creationImages'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genGradient','genmode','aimodel','audience','genGenre','genTask','creationImages'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5;}
 function fits(s,theme,i){const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);host.append(art);document.body.append(host);try{const c=art.querySelector('.imagecaption'),h=art.querySelector('h1'),f=art.querySelector('.foot');return !!c&&c.scrollHeight<=c.clientHeight+3&&c.scrollWidth<=c.clientWidth+3&&h.getBoundingClientRect().bottom<f.getBoundingClientRect().top;}finally{host.remove();}}
+// All alternatives reuse the same embedded bitmap; no extra inference or download.
+function editorialImage(s,t,style){
+ const elements=[],fg=t.fg,ac=contrast(t.bg,t.ac)>=4.5?t.ac:fg,tint=mix(t.bg,t.ac,.12);
+ let ok=true;
+ const rect=(x,y,w,h,color)=>elements.push({kind:'rect',x,y,w,h,color});
+ const tx=(text,x,y,w,h,font,bold,min=16)=>{if(!text)return;const size=exportTextSize(text,w*13.333333/100,h*7.5/100,font,t.font,bold);if(size<min)ok=false;elements.push({kind:'text',text,x,y,w,h,font:size,bold,color:fg})};
+ const photo=(x,y,w,h)=>elements.push({kind:'photo',x,y,w,h,image:s.image,alt:s.imageAlt});
+ if(style==='feature'){
+  rect(0,0,45,100,tint);rect(5,14,39,66,ac);photo(7,16,35,62);
+  tx(s.kicker,49,5,45,8,14,false,10);tx(s.heading,49,16,45,26,34,true,22);
+  rect(49,45,13,1,ac);tx(s.body,49,49,45,36,26,false);
+ }else{
+  tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
+  rect(6,28,12,1,ac);rect(6,34,88,32,tint);photo(7,35,86,30);
+  tx(s.body,6,69,88,18,24,false);
+ }
+ tx(s.source,6,91,88,7,12,false,10);
+ return ok?{...s,layout:'free',image:'',elements:validElements(elements)}:null;
+}
+function alternatives(s,theme,i){
+ const t=s.theme||theme,options=[{label:'Исходная композиция',slide:s}];
+ const add=(label,next)=>{if(!next)return;
+  if(next.layout==='image'&&!fits(next,theme,i))return;
+  if(next.layout==='free'&&window.presentationQualityReport({theme:t,slides:[next]}).flagged)return;
+  options.push({label,slide:next});
+ };
+ add(s.imageSide==='right'?'Изображение слева':'Изображение справа',{...s,imageSide:s.imageSide==='right'?'left':'right'});
+ add('Редакционная · крупная иллюстрация',editorialImage(s,t,'feature'));
+ add('Панорама · текст под изображением',editorialImage(s,t,'panorama'));
+ return options;
+}
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
@@ -41,7 +72,13 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET||!fits(candidate,deck.theme,i))throw Error('Изображение или текст не помещаются');next=candidate;caption=candidate.imageAlt;
    }catch(e){errors.push(`Слайд ${i+1}: ${e.message||'ошибка генерации'}`);}}
    if(!next)continue;
-   chars+=next.image.length;const card=E('section','designPreviewCard'),label=E('label'),check=E('input');check.type='checkbox';check.checked=true;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));card.append(label,renderSlide({...next,theme:deck.theme},i),E('p','muted',caption));list.append(card);rows.push({i,next,check});
+   chars+=next.image.length;
+   const card=E('section','designPreviewCard'),label=E('label'),check=E('input'),layout=E('select'),preview=E('div');
+   check.type='checkbox';check.checked=true;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));
+   layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
+   const choices=alternatives(next,deck.theme,i),row={i,next,check};choices.forEach((v,j)=>layout.append(new Option(v.label,String(j))));
+   function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
+   layout.onchange=show;show();card.append(label,layout,preview,E('p','muted',caption));list.append(card);rows.push(row);
   }
   if(!current())return null;
   stopButton.disabled=true;accept.disabled=!rows.length;skip.disabled=false;status([`Предложено иллюстраций: ${rows.length}. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n'));
