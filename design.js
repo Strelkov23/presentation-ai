@@ -426,24 +426,42 @@ function textSilhouette(s){
 // Candidates arrive in content-appropriate order and are already checked.
 // Stop as soon as a suitable geometry is found; only inspect further options
 // when repetition would otherwise be excessive.
-function chooseRhythmicVisual(options,usage,last,rhythm){
+function chooseRhythmicVisual(options,usage,recent,rhythm){
  let best=null,bestCost=Infinity,index=0;
+ // Balanced avoids ABAB; varied also avoids ABCA. A short recent window
+ // is independent of total usage, so short cycles cannot appear novel.
+ const windowSize=rhythm==='varied'?3:2,history=recent.slice(0,windowSize);
+ const inspected=new Set();
  for(const option of options){
-  const key=textSilhouette(option.slide),seen=usage.get(key)||0,adjacent=key===last;
-  if(rhythm==='calm'||(!adjacent&&(rhythm==='balanced'?seen<2:seen===0)))return option;
-  const cost=(rhythm==='varied'?8:4)*Number(adjacent)+(rhythm==='varied'?4:2)*Math.min(seen,4)+index;
+  if(rhythm==='calm')return option;
+  const key=textSilhouette(option.slide);
+  // Color/decorative aliases must not consume the geometry ranking budget.
+  if(inspected.has(key))continue;
+  inspected.add(key);
+  const seen=usage.get(key)||0,age=history.indexOf(key);
+  if(age<0&&seen===0)return option;
+  const recentCost=age<0?0:(windowSize-age)*(rhythm==='varied'?6:4);
+  const cost=recentCost+(rhythm==='varied'?5:3)*Math.min(seen,6)+index;
   if(cost<bestCost){best=option;bestCost=cost}
-  index++;
+  // Preserve the best safe fallback, rather than forcing unsuitable layouts
+  // or rendering the entire catalog for every slide in a long presentation.
+  if(++index>=12)break;
  }
  return best;
 }
+window.chooseRhythmicVisual=chooseRhythmicVisual;
 function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[]}={}){
  if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
  let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0,importedCount=0,builtInCount=0;
  const imported=Array.isArray(templateLayouts)?templateLayouts.slice(0,32):[];
- const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map(),silhouetteUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='',lastSilhouette='';
- const rememberSilhouette=slide=>{lastSilhouette=textSilhouette(slide);silhouetteUsage.set(lastSilhouette,(silhouetteUsage.get(lastSilhouette)||0)+1)};
+ const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map(),silhouetteUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='';
+ const recentSilhouettes=[];
+ const rememberSilhouette=slide=>{
+  const key=textSilhouette(slide);
+  silhouetteUsage.set(key,(silhouetteUsage.get(key)||0)+1);
+  recentSilhouettes.unshift(key);if(recentSilhouettes.length>3)recentSilhouettes.pop();
+ };
  for(const [sourceIndex,source] of deck.slides.entries()){
   if(repairProtected(source)){result.push(source);rememberSilhouette(source);lastEditorial=lastFamily=null;lastInfographic='';continue}
   // Explicit theme ensures measurement uses the NEW deck, not the editor's current theme.
@@ -508,7 +526,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
       const next=option?.slide||window.autoVisualCandidate(part,part.theme,false);
       if(safeVisual(part,next,i)&&!repairIssues(next,i).length)yield {slide:next,kind:'infographic',styleKey:option?.styleKey||''};
      }
-     const chosen=chooseRhythmicVisual(candidates(),silhouetteUsage,lastSilhouette,rhythm);
+     const chosen=chooseRhythmicVisual(candidates(),silhouetteUsage,recentSilhouettes,rhythm);
      if(chosen){
       visual=chosen.slide;
       if(chosen.kind==='imported')importedCount++;
