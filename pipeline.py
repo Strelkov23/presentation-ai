@@ -179,6 +179,95 @@ def unsupported_number_locations(slides, material, fragments):
     return {(i,n) for i,text in enumerate(claim_texts(slides,fragments),1)
             for n in number_tokens(text)-known}
 
+# Explicit, narrow set of quantity units. This supplements the legacy numeric
+# coverage check without changing its report or treating a bare number as a unit.
+QUANTITY = re.compile(
+    r'(?<![\w.,])([+−-]?)[ \t\u00a0\u202f]*(\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)'
+    r'([.,]\d+)?[ \t\u00a0\u202f]*'
+    r'(?:(тыс(?:яч[аиуы]?)?\.?|млн\.?|миллион(?:а|ов)?|млрд\.?|миллиард(?:а|ов)?)[ \t\u00a0\u202f]+)?'
+    r'(%|‰|п\.\s*п\.|процентн\w*[ \t]+пункт\w*|процент(?:а|ов|ы)?'
+    r'|тонн(?:а|ы|у|е|ой|ам|ами|ах)?|килограмм(?:а|ов|ы|ам|ами|ах)?|кг'
+    r'|руб(?:лей|ля|ль|лю|лём|л[яе]ми|л[яе]х|\.?)|₽'
+    r'|человек(?:а|у|ом)?|людей|единиц(?:а|ы|у|е|ам|ами|ах)?)(?!\w)', re.I)
+
+
+def quantity_tokens(value):
+    """Recognize selected explicit units, without conversion or inferred context."""
+    out=set()
+    for sign,integer,fraction,scale,unit in QUANTITY.findall(value):
+        amount=('-' if sign in ('-','−') else '')+''.join(integer.split())+fraction.replace(',','.')
+        scale=scale.casefold().rstrip('.')
+        scale='тыс' if scale.startswith('тыс') else 'млн' if scale.startswith(('млн','миллион')) else 'млрд' if scale.startswith(('млрд','миллиард')) else ''
+        unit=unit.casefold()
+        if 'пункт' in unit or unit.startswith('п.'):unit='п.п.'
+        elif unit.startswith('процент'):unit='%'
+        elif unit.startswith('тонн'):unit='т'
+        elif unit.startswith('килограмм') or unit=='кг':unit='кг'
+        elif unit.startswith('руб') or unit=='₽':unit='руб.'
+        elif unit.startswith('человек') or unit=='людей':unit='чел.'
+        elif unit.startswith('единиц'):unit='ед.'
+        out.add((amount,scale,unit))
+    return out
+
+
+def quantity_label(token):
+    return ' '.join(v for v in token if v)
+
+
+def quantity_conflicts(slides, fragments):
+    """Warn only if the cited fragment explicitly has the same numeric magnitude
+    with a different scale, sign or recognized unit. Absence of a unit is not
+    evidence of conflict. Multiple possible contexts still need human review.
+    """
+    conflicts=set()
+    for i,slide,fragment,_ in matched_sources(slides,fragments):
+        known=quantity_tokens(fragment['text'])
+        for q in quantity_tokens(slide['heading']+'\n'+slide['body'])-known:
+            alternatives={v for v in known if v[0].lstrip('-')==q[0].lstrip('-')}
+            if alternatives:
+                conflicts.add((i,fragment['id'],q,tuple(sorted(alternatives))))
+    return conflicts
+
+
+def supported_quantity_anchors(slides, fragments):
+    # Protect a number-unit combination only when it is visible AND explicitly
+    # present in the matched quotation. Retain the fragment association and,
+    # for unchanged unique headings, retain the claim on that slide as well.
+    anchors=set()
+    headings={}
+    matches=list(matched_sources(slides,fragments))
+    counts={}
+    for slide in slides[1:]:
+        h=normalized_prose(slide['heading'])
+        counts[h]=counts.get(h,0)+1
+    for _,slide,fragment,quote in matches:
+        values=quantity_tokens(slide['heading']+'\n'+slide['body'])&quantity_tokens(quote)
+        anchors.update((fragment['id'],q) for q in values)
+        h=normalized_prose(slide['heading'])
+        if counts[h]==1 and values:headings[h]=values
+    return anchors,headings
+
+
+def quantity_review_regressions(draft,revised,fragments):
+    if quantity_conflicts(revised,fragments)-quantity_conflicts(draft,fragments):
+        return True
+    before,headings=supported_quantity_anchors(draft,fragments)
+    after,_=supported_quantity_anchors(revised,fragments)
+    if not before<=after:return True
+    revised_headings={}
+    for slide in revised[1:]:
+        h=normalized_prose(slide['heading'])
+        revised_headings.setdefault(h,[]).append(slide)
+    for h,values in headings.items():
+        # If a unique heading still exists, don't silently move its supported
+        # quantities to another topic. Renamed headings rely on source anchors.
+        if len(revised_headings.get(h,[]))==1:
+            slide=revised_headings[h][0]
+            if not values<=quantity_tokens(slide['heading']+'\n'+slide['body']):
+                return True
+    return False
+
+
 def normalize_outline(items, fragments):
     # Model-provided identifiers are suggestions, never verified citations.
     known={f['id'] for f in fragments}
@@ -392,6 +481,7 @@ def revision_safe(draft, revised, material, fragments, count):
     if abs(len(revised)-count)>abs(len(draft)-count):return False
     if set(repetitive_slide_pairs(revised))-set(repetitive_slide_pairs(draft)):return False
     if content_regressions(draft,revised):return False
+    if quantity_review_regressions(draft,revised,fragments):return False
     if unsupported_number_locations(revised,material,fragments)-unsupported_number_locations(draft,material,fragments):return False
     before_ids={f['id'] for _,_,f,_ in matched_sources(draft,fragments)}
     after_ids={f['id'] for _,_,f,_ in matched_sources(revised,fragments)}
@@ -546,6 +636,8 @@ def audit(slides, material, count):
             warn(second,f'Возможный лексический повтор слайда {first}: уточните самостоятельную мысль.')
     for i,ref,missing in fragment_number_gaps(slides,fragments):
         warn(i,'Числа не найдены в цитируемом фрагменте '+ref+': '+', '.join(sorted(missing))[:140]+'. Возможно, нужен другой источник.')
+    for i,ref,q,alternatives in sorted(quantity_conflicts(slides,fragments)):
+        warn(i,'Возможное расхождение единиц, масштаба или знака с фрагментом '+ref+': '+quantity_label(q)+'; в источнике '+', '.join(quantity_label(v) for v in alternatives)[:140]+'. Сверьте смысл.')
     for i,ref,missing in quote_number_gaps(slides,fragments):
         warn(i,'В выбранной цитате из '+ref+' отсутствуют числа: '+', '.join(sorted(missing))[:140]+'. Они встречаются в другом месте фрагмента.')
     return warnings
@@ -837,7 +929,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     elif not retried:
         try:
             review_context=outline_review_context(items,slides,count)
-            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Поле body_row_targets содержит номера шаблонных или повторных строк; замени их конкретным объяснением из материала, не придумывая факты. Поле repeats_slides показывает ранее раскрытые тезисы: сформулируй самостоятельную мысль на основе материала, сохраняя значимые факты, а не просто заменяя слова синонимами. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
+            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Поле body_row_targets содержит номера шаблонных или повторных строк; замени их конкретным объяснением из материала, не придумывая факты. Поле repeats_slides показывает ранее раскрытые тезисы: сформулируй самостоятельную мысль на основе материала, сохраняя значимые факты, а не просто заменяя слова синонимами. Сохраняй явно подтверждённые цитатами сочетания числа, единицы, масштаба и знака; не переноси их к другой теме. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
             revised=evidence(review.get('slides',[]),validate(review,count),fragments)
             after=audit(revised,material,count)+term_warnings(revised,terms)
             # Do not silently adopt a worse result on measurable checks.
