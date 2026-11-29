@@ -19,5 +19,26 @@ with sync_playwright() as pw:
       return {counts:options.map(o=>o.length),valid,alternation:new Set(sequence).size===2,sequenceProtected:classifyAutoVisual(steps)===null};
     }""")
     assert result['valid'] and result['alternation'] and result['sequenceProtected'],result
+    metrics=page.evaluate(r"""()=>{
+      const t=themes[0],source={...blank(),heading:'Показатели предприятия',body:'Выручка: 12,5 млн ₽\nРост: +8%\nИзменение: −2 п. п.',source:'Учебные данные',notes:'Исходные значения'};
+      const variants=autoVisualOptions(source,t);
+      const explicit=variants.filter(v=>v.styleKey!=='metrics:classic');
+      const values=['12,5 млн ₽','+8%','−2 п. п.'];
+      const preserve=explicit.every(v=>{
+        const text=v.slide.elements.filter(e=>e.kind==='text');
+        const nums=values.map(n=>text.find(e=>e.text===n));
+        return nums.every(e=>e&&e.bold&&e.font>=19)&&new Set(nums.map(e=>e.font)).size===1&&
+          isSafeVisualTransformation(source,v.slide)&&v.slide.body===source.body&&
+          v.slide.notes===source.notes&&v.slide.source===source.source;
+      });
+      const classify=body=>classifyAutoVisual({...source,body});
+      return {type:classifyAutoVisual(source),explicit:explicit.length,valid:preserve,
+        range:classify('Выручка: 10–20 млн ₽\nРост: 8%'),
+        prose:classify('Выручка: около 10 млн ₽\nРост: 8%'),
+        table:classify('Выручка | 12\nРост | 8'),
+        automatic:rankedAutoVisualCandidate(source,t,true)?.styleKey?.startsWith('metrics:')===true};
+    }""")
+    assert metrics['type']=='metrics' and metrics['explicit']>=1 and metrics['valid'] and metrics['automatic'],metrics
+    assert metrics['range']=='labelled' and metrics['prose']=='labelled' and metrics['table'] is None,metrics
     browser.close()
     print('PASS: dense card layouts, content preservation, and infographic rhythm')
