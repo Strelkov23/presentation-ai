@@ -18,7 +18,7 @@ def fake(data, *, cancel_check=None, transport=None):
 h.server.generate=fake
 class CheckedHandler(h.Handler):
     def reply(self,status,data):
-        if self.path in ('/api/public/generate','/api/public/revise-text','/api/public/revise-batch') and status in (200,504,503):
+        if self.path in ('/api/public/generate','/api/public/revise-text','/api/public/revise-batch','/api/public/chat') and status in (200,504,503):
             assert h.ADMISSION.snapshot()==(False,0), 'Inference slot must be free before sending its response'
         return super().reply(status,data)
 server=ThreadingHTTPServer(('127.0.0.1',0),CheckedHandler)
@@ -54,6 +54,12 @@ try:
     h.server.generate=deadline
     assert request('POST','/api/public/generate',payload,headers)[0]==504
     assert h.ADMISSION.snapshot()==(False,0)
+    chat={'question':'Объясни тезис','history':[],'context':'Выпуск 120 тонн.'}
+    h.server.assistant_chat=lambda data,**kwargs:{'answer':'Пояснение','internal':'private'}
+    status,result=request('POST','/api/public/chat',json.dumps(chat),headers)
+    assert status==200 and result['answer']=='Пояснение' and 'internal' not in result
+    assert request('POST','/api/public/chat',json.dumps({**chat,'model':'client'}),headers)[0]==422
+    assert request('POST','/api/public/chat',json.dumps({**chat,'history':[{'role':'system','content':'test'}]}),headers)[0]==422
     revision={'original':'Рост +5%.','instruction':'Уточни','limit':100}
     endpoint='/api/public/revise-text'
     h.server.revise_text=lambda data,**kwargs:{'text':'Выпуск вырос на +5%.','internal':'private'}

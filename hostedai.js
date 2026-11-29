@@ -70,5 +70,18 @@
   }catch(e){if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,status,generate,revise,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
+ async function chat(r,signal){
+  if(!enabled)throw Error('Серверный режим ещё не подключён.');
+  if(controller||signal?.aborted)throw Error('Запрос уже выполняется или отменён.');
+  const c=new AbortController();controller=c;
+  const abort=()=>c.abort();signal?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,220000);
+  try{
+   await status(false);if(c.signal.aborted)throw Error('Диалог отменён.');
+   const result=await api('chat',{question:r.question,context:r.context,history:r.history.map(t=>({question:t.question,answer:t.answer}))},c.signal);
+   if(c.signal.aborted||typeof result?.answer!=='string'||!result.answer.trim()||result.answer.length>2500)throw Error('Ответ не завершён.');
+   return {answer:result.answer};
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
+ }
+ window.PresentationHostedAI={enabled,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();

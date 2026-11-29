@@ -20,7 +20,7 @@ PUBLIC = (
     'browserai-cpu.js', 'opensources.js', 'documents.js', 'browserdocs.js',
     'design.js', 'visuals.js', 'datacharts.js', 'knowledge.js', 'photos.js',
     'presenter.js', 'autovisual.js', 'imagelibrary.js', 'imagegen.js',
-    'diagrams.js', 'creationimages.js', 'numbercheck.js', 'templategeometry.js', 'vendor/pptxgen.bundle.js', 'vendor/dagre.min.js', 'vendor/dagre.min.js.LEGAL.txt', 'vendor/graphlib-LICENSE.txt',
+    'diagrams.js', 'creationimages.js', 'numbercheck.js', 'templategeometry.js', 'assistantchat.js', 'vendor/pptxgen.bundle.js', 'vendor/dagre.min.js', 'vendor/dagre.min.js.LEGAL.txt', 'vendor/graphlib-LICENSE.txt',
 )
 def checked_origin(origin):
     u = urlsplit(origin)
