@@ -1,0 +1,49 @@
+"""Real loopback HTTP contract; model calls are replaced by deterministic fixtures."""
+import json
+import sys
+import threading
+import http.client
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import hosted_gateway as h
+h.MODEL='operator-model'
+h.PUBLIC_ORIGIN='https://slides.example.org'
+h.MIN_INTERVAL=0
+h.server.models=lambda:['operator-model']
+seen=[]
+def fake(data):
+    seen.append(data)
+    return {'slides':[{'heading':f'Слайд {i}','body':f'Тезис {i}' if i else ''} for i in range(data['count'])]}
+h.server.generate=fake
+server=ThreadingHTTPServer(('127.0.0.1',0),h.Handler)
+thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+def request(method,path,body=None,headers=None):
+    connection=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=5)
+    try:
+        connection.request(method,path,body=body,headers=headers or {})
+        response=connection.getresponse()
+        return response.status,json.loads(response.read())
+    finally: connection.close()
+headers={'Origin':h.PUBLIC_ORIGIN,'Content-Type':'application/json'}
+payload=json.dumps({'topic':'Тест','count':5})
+try:
+    assert request('GET','/api/public/status')==(200,{'ready':True})
+    assert request('GET','/api/models')[0]==404
+    assert request('POST','/api/public/generate',payload,{'Content-Type':'application/json'})[0]==403
+    assert request('POST','/api/public/generate',payload,{**headers,'Content-Type':'text/plain'})[0]==415
+    assert request('POST','/api/public/generate','x'*100001,headers)[0]==413
+    assert request('POST','/api/public/generate','{',headers)[0]==422
+    assert request('POST','/api/public/generate',json.dumps({'topic':'Тест','count':5,'model':'client'}),headers)[0]==422
+    h.LOCK.acquire()
+    try: assert request('POST','/api/public/generate',payload,headers)[0]==429
+    finally: h.LOCK.release()
+    status,deck=request('POST','/api/public/generate',payload,headers)
+    assert status==200 and len(deck['slides'])==5
+    assert len(seen)==1 and seen[0]['model']=='operator-model'
+    assert request('POST','/api/knowledge/list',payload,headers)[0]==404
+    h.server.generate=lambda _: {'slides':[]}
+    assert request('POST','/api/public/generate',payload,headers)[0]==422
+    print('PASS: real HTTP boundary, 403/413/415/422/429, fixed model, valid response')
+finally:
+    server.shutdown();server.server_close();thread.join(timeout=3)

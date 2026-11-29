@@ -60,6 +60,11 @@ def checked_result(result, count):
     return {'slides':slides,'report':{'term_coverage':report.get('term_coverage')}}
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = 'PresentationAI'
+    sys_version = ''
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
     def log_message(self, fmt, *args):
         # Never log request bodies, prompts, model output or document excerpts.
         pass
@@ -87,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404,{'error':'Не найдено.'})
         if not PUBLIC_ORIGIN or self.headers.get('Origin') != PUBLIC_ORIGIN:
             return self.reply(403,{'error':'Запрещённый источник.'})
+        if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) != 1:
+            return self.reply(400,{'error':'Некорректная длина запроса.'})
         if self.headers.get('Content-Type','').split(';')[0] != 'application/json':
             return self.reply(415,{'error':'Ожидается JSON.'})
         try: size = int(self.headers.get('Content-Length','0'))
@@ -99,8 +106,10 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             try:
                 request = payload(json.loads(self.rfile.read(size)), MODEL)
-            except (ValueError,TypeError):
+            except (ValueError,TypeError,UnicodeError):
                 return self.reply(422,{'error':'Некорректное задание.'})
+            except OSError:
+                return self.reply(408,{'error':'Превышено время получения запроса.'})
             now = time.monotonic()
             if now-LAST_START < MIN_INTERVAL:
                 return self.reply(429,{'error':'Слишком частые запросы. Повторите позже.'})
