@@ -9,7 +9,7 @@ import os
 import time
 import urllib.error
 import urllib.request
-from verify_pilot import verify, NoRedirect
+from verify_pilot import verify, NoRedirect, USER_AGENT
 
 MAX_RESPONSE=200000
 
@@ -23,7 +23,7 @@ def smoke(origin,password,opener=None):
         request=urllib.request.Request(
             origin+'/api/public/'+route,
             data=json.dumps(body,ensure_ascii=False).encode('utf-8'),
-            headers={'Authorization':auth,'Origin':origin,'Content-Type':'application/json'},
+            headers={'Authorization':auth,'Origin':origin,'Content-Type':'application/json','User-Agent':USER_AGENT},
             method='POST')
         try:
             with opener.open(request,timeout=240) as response:
