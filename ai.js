@@ -161,7 +161,7 @@ function showModels(names){
 let modelLookup=0;
 
 ui('genmode').onchange=mode;
-function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','browserModel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked])}
+function snapshot(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','audience','genTask','genTerms','genGenre','aimodel','browserModel','genmode','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>ui(id).value),ui('autoFinish').checked,ui('genProof').checked,ui('genIcons').checked,window.PresentationTemplateGeometry?.generationToken?.()||[]])}
 ui('variantStop').onclick=()=>{stop=true;ui('variantStop').disabled=true;message('Остановка после текущего варианта…')};
 for(const id of ['generate','cancelgen'])ui(id).addEventListener('click',()=>{runId++;stop=true;ui('variantList').replaceChildren();if(id==='cancelgen'&&busy){window.PresentationHostedAI?.cancel?.();if(ui('genmode').value==='browser')window.PresentationBrowserAI?.cancel?.()}});
 const profiles={
@@ -205,7 +205,7 @@ async function compareContent(params,theme,autoFinish){
   try{
    const d=await request('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,mode:'pipeline',perspective})});
    if(!current())break;
-   const next=validate({theme,slides:d.slides}),prepared=window.finishNewDeck(next,params.count,autoFinish,{rhythm:ui('genRhythm').value}),r=d.report;
+   const next=validate({theme,slides:d.slides}),prepared=window.finishNewDeck(next,params.count,autoFinish,{rhythm:ui('genRhythm').value,templateLayouts:window.PresentationTemplateGeometry?.generationLayouts?.()||[]}),r=d.report;
    const summary=r?`Этапы: ${r.stages.join(' → ')}\nЦитат с точным совпадением: ${r.matched_quotes}\n${coverageSummary(r)}${evidenceSummary(r)}${metricsSummary(r)}Замечаний: ${r.warnings.length}\n${r.stage_warning||''}\n${r.warnings.map(w=>(w.slide?'Слайд '+w.slide+': ':'')+w.message).join('\n')}\n${r.limitations}`:'Отчёт модели отсутствует. Проверьте содержание.';
    const key=JSON.stringify(next.slides.map(s=>[s.heading,s.body].map(v=>v.toLocaleLowerCase().replace(/\s+/g,' ').trim()))),duplicate=seen.has(key);seen.add(key);
    const nearest=previous.map(v=>({label:v.label,score:variantSimilarity(next,v.deck)})).sort((a,b)=>b.score-a.score)[0];previous.push({label,deck:next});

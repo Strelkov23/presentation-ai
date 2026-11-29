@@ -137,7 +137,41 @@
   }
   return out;
  }
- window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions});
+ // Only normalized coordinates and bounded labels are retained in memory.
+ // Never keep the imported raw JSON, images, demo text or remote asset URLs.
+ let generationBank=[],generationVersion=0,loadTicket=0;
+ const genFile=$('genTemplateFile'),genUse=$('genTemplateUse'),genClear=$('genTemplateClear'),genStatus=$('genTemplateStatus');
+ const generationLayouts=()=>genUse?.checked?generationBank.map(v=>JSON.parse(JSON.stringify(v))):[];
+ const generationToken=()=>[generationVersion,!!genUse?.checked];
+ function clearGeneration(message){
+  loadTicket++;generationVersion++;generationBank=[];
+  if(genUse){genUse.checked=false;genUse.disabled=true}
+  if(genClear)genClear.disabled=true;
+  if(genStatus)genStatus.textContent=message;
+ }
+ if(genFile&&genUse&&genClear&&genStatus){
+  genClear.onclick=()=>{genFile.value='';clearGeneration('Макеты удалены. Используются встроенные варианты.')};
+  genFile.onchange=async()=>{
+   clearGeneration('Чтение файла…');
+   const file=genFile.files?.[0],ticket=loadTicket;
+   if(!file){genStatus.textContent='Не выбран файл.';return}
+   if(!file.size||file.size>2*1024*1024){genStatus.textContent='Допустимый размер файла — до 2 МБ.';return}
+   try{
+    const layouts=extract(JSON.parse(await file.text())).filter(l=>l.body.length);
+    if(ticket!==loadTicket)return;
+    const seen=new Set();
+    generationBank=layouts.filter(l=>{
+     const key=JSON.stringify([l.heading,l.body]);if(seen.has(key))return false;
+     seen.add(key);return true;
+    }).slice(0,32);
+    generationVersion++;
+    genUse.checked=!!generationBank.length;genUse.disabled=!generationBank.length;
+    genClear.disabled=!generationBank.length;
+    genStatus.textContent=generationBank.length?'Загружено макетов: '+generationBank.length+'. Подходящие варианты будут использованы при автооформлении.':'В файле нет совместимых текстовых макетов.';
+   }catch(e){if(ticket===loadTicket)genStatus.textContent=e.message||'Не удалось прочитать файл.'}
+  };
+ }
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,generationLayouts,generationToken});
  const open=$('templateGeometryOpen');if(!open)return;
  const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
  dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';

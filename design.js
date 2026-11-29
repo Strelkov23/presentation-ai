@@ -437,10 +437,11 @@ function chooseRhythmicVisual(options,usage,last,rhythm){
  }
  return best;
 }
-function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
+function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[]}={}){
  if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
- let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0;
+ let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0,importedCount=0;
+ const imported=Array.isArray(templateLayouts)?templateLayouts.slice(0,32):[];
  const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map(),silhouetteUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='',lastSilhouette='';
  const rememberSilhouette=slide=>{lastSilhouette=textSilhouette(slide);silhouetteUsage.set(lastSilhouette,(silhouetteUsage.get(lastSilhouette)||0)+1)};
  for(const [sourceIndex,source] of deck.slides.entries()){
@@ -467,6 +468,13 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
     if(!visual){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
      function* candidates(){
+      // User explicitly supplied these layouts. Structured scientific and
+      // data-driven slides still take priority above this iterator.
+      if(imported.length&&part.layout==='body'){
+       for(const option of window.PresentationTemplateGeometry?.candidates(part,part.theme,imported,i)||[]){
+        if(safeVisual(part,option.next,i)&&!repairIssues(option.next,i).length)yield {slide:option.next,kind:'imported'};
+       }
+      }
       const system=systemComposition(part,part.theme,i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
       // Try other layouts within the selected design family before leaving it.
       // The iterator stays lazy: the common first-fit case renders only once.
@@ -495,6 +503,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
      const chosen=chooseRhythmicVisual(candidates(),silhouetteUsage,lastSilhouette,rhythm);
      if(chosen){
       visual=chosen.slide;
+      if(chosen.kind==='imported')importedCount++;
       if(chosen.kind==='icon')usedIcons.add(chosen.id);
       if(chosen.kind==='editorial'){appliedEditorial=true;lastEditorial=key+':'+chosen.variant;lastFamily=editorialFamily(n,chosen.variant,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1)}
       if(chosen.kind==='infographic')appliedInfographic=chosen.styleKey;
@@ -510,7 +519,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, геометрий текстовых блоков ${silhouetteUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,importedCount,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, импортированных макетов ${importedCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, геометрий текстовых блоков ${silhouetteUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
