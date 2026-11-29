@@ -69,6 +69,23 @@ class BenchmarkTests(unittest.TestCase):
         s['elements'].pop()
         r=check(self.case,{'slides':[s]})
         self.assertEqual(r['source_only_fragments'],['120'])
+    def test_cross_slide_fragments(self):
+        case={'count':2,'required':['2 млн','межотраслевой баланс','120'],'forbidden':['доказана причинность']}
+        slides=[
+            {'heading':'Тема','body':'2','notes':'доказана'},
+            {'heading':'млн','body':'межотраслевой','notes':'причинность','source':'120'}
+        ]
+        r=check(case,{'slides':slides})
+        self.assertEqual(r['missing_fragments'],case['required'])
+        self.assertEqual(r['visible_fragment_locations'],{x:[] for x in case['required']})
+        self.assertEqual(r['source_only_fragments'],['120'])
+        self.assertEqual(r['forbidden_in_notes'],[])
+        slides[0]['body']='2 млн; межотраслевой баланс'
+        slides[1]['body']='120'
+        r=check(case,{'slides':slides})
+        self.assertEqual(r['missing_fragments'],[])
+        self.assertEqual(r['visible_fragment_locations'],{'2 млн':[1],'межотраслевой баланс':[1],'120':[2]})
+
     def test_count(self):
         self.assertFalse(check(self.case, {'slides': []})['count_ok'])
     def test_invalid(self):
