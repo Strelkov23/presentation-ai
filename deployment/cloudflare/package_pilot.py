@@ -24,6 +24,16 @@ def package(output,origin,daily_calls=10):
     try:
         build(stage/'public',origin,enable_ai=True,root=ROOT)
         (stage/'public'/'robots.txt').write_text('User-agent: *\nDisallow: /\n',encoding='utf-8')
+        # Defence in depth: even the packaged HTML declares the private
+        # indexing policy; the worker also enforces authentication/noindex.
+        for name in ('index.html','about.html'):
+            page=stage/'public'/name
+            html=page.read_text(encoding='utf-8')
+            marker='name="robots" content="index, follow"'
+            if html.count(marker)!=1:
+                raise ValueError('Missing unique robots metadata: '+name)
+            html=html.replace(marker,'name="robots" content="noindex, nofollow"')
+            page.write_text(html,encoding='utf-8')
         shutil.copyfile(Path(__file__).with_name('worker.mjs'),stage/'worker.mjs')
         config={'name':'presentation-ai-pilot','main':'worker.mjs','compatibility_date':'2026-06-01',
             'workers_dev':True,'preview_urls':False,
