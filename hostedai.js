@@ -52,5 +52,22 @@
   }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,status,generate,checkSlides,cancel:()=>controller?.abort()};
+ async function revise(r,signal){
+  if(!enabled)throw Error('Серверный режим ещё не подключён.');
+  if(controller)throw Error('Запрос уже выполняется.');
+  if(signal?.aborted)throw Error('Правка отменена.');
+  const c=new AbortController();controller=c;
+  const abort=()=>c.abort();
+  signal?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,220000);
+  try{
+   await status(false);if(c.signal.aborted)throw Error('Правка отменена.');
+   const result=await api('revise-text',{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
+   if(c.signal.aborted)throw Error('Правка отменена.');
+   if(typeof result?.text!=='string'||!result.text.trim()||result.text.length>r.limit)throw Error('Некорректный текст модели.');
+   return {text:result.text,limitations:'Проверьте факты и смысл предложенной правки.'};
+  }catch(e){if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
+  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
+ }
+ window.PresentationHostedAI={enabled,status,generate,revise,checkSlides,cancel:()=>controller?.abort()};
 })();

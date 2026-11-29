@@ -49,6 +49,19 @@ try:
     h.server.generate=deadline
     assert request('POST','/api/public/generate',payload,headers)[0]==504
     assert h.ADMISSION.snapshot()==(False,0)
+    revision={'original':'Рост +5%.','instruction':'Уточни','limit':100}
+    endpoint='/api/public/revise-text'
+    h.server.revise_text=lambda data,**kwargs:{'text':'Выпуск вырос на +5%.','internal':'private'}
+    status,result=request('POST',endpoint,json.dumps(revision),headers)
+    assert status==200 and result['text']=='Выпуск вырос на +5%.' and 'internal' not in result
+    assert request('POST',endpoint,json.dumps(revision),{'Content-Type':'application/json'})[0]==403
+    assert request('POST',endpoint,json.dumps({**revision,'model':'client'}),headers)[0]==422
+    assert request('POST',endpoint,json.dumps({**revision,'limit':True}),headers)[0]==422
+    h.server.revise_text=lambda data,**kwargs:{'text':'Рост -5%.'}
+    assert request('POST',endpoint,json.dumps(revision),headers)[0]==422
+    assert h.ADMISSION.acquire()
+    try: assert request('POST',endpoint,json.dumps(revision),headers)[0]==429
+    finally: h.ADMISSION.release()
     print('PASS: real HTTP boundary, 403/413/415/422/429, fixed model, valid response')
 finally:
     server.shutdown();server.server_close();thread.join(timeout=3)

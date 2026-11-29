@@ -96,6 +96,27 @@ def payload(data, model):
         raise ValueError('Укажите тему и допустимый жанр.')
     return out
 
+def revision_payload(data, model):
+    if not isinstance(data, dict) or set(data) != {'original','instruction','limit'}:
+        raise ValueError('Некорректные поля правки.')
+    if not model or re.search('cloud', model, re.I):
+        raise ValueError('Серверная модель не настроена.')
+    limit=data['limit']
+    if type(limit) is not int or not 1<=limit<=1500:
+        raise ValueError('Некорректный лимит.')
+    return {'model':model,'limit':limit,
+            'original':server.text(data['original'],limit,'исходный текст',True),
+            'instruction':server.text(data['instruction'],1000,'задание',True)}
+
+
+def checked_revision(result, request):
+    if not isinstance(result,dict):
+        raise ValueError('Некорректная правка.')
+    revised=server.text(result.get('text'),request['limit'],'новый текст',True)
+    server.revision_integrity(request['original'],revised)
+    return {'text':revised,'limitations':'Проверены числа и структура. Проверьте смысл и факты.'}
+
+
 def checked_result(result, count):
     slides = result.get('slides') if isinstance(result, dict) else None
     if not isinstance(slides, list) or len(slides) != count:
@@ -157,8 +178,9 @@ class Handler(BaseHTTPRequestHandler):
             ready = False
         return self.reply(200,{'ready':ready})
     def do_POST(self):
-        if self.path != '/api/public/generate':
+        if self.path not in ('/api/public/generate','/api/public/revise-text'):
             return self.reply(404,{'error':'Не найдено.'})
+        revision=self.path=='/api/public/revise-text'
         if not PUBLIC_ORIGIN or self.headers.get('Origin') != PUBLIC_ORIGIN:
             return self.reply(403,{'error':'Запрещённый источник.'})
         if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) != 1:
@@ -174,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400,{'error':'Запрос получен не полностью.'})
-            request = payload(json.loads(raw), MODEL)
+            request = (revision_payload if revision else payload)(json.loads(raw), MODEL)
         except (ValueError,TypeError,UnicodeError):
             return self.reply(422,{'error':'Некорректное задание.'})
         except OSError:
@@ -185,16 +207,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429,{'error':'Все места заняты. Повторите запрос немного позже.'})
         try:
             try:
-                result = checked_result(server.generate(request, cancel_check=self.disconnected,
-                    transport=lambda path, body: server.hosted_model_call(path, body, self.disconnected)), request['count'])
+                transport=lambda path, body: server.hosted_model_call(path, body, self.disconnected)
+                if revision:
+                    result=checked_revision(server.revise_text(request,cancel_check=self.disconnected,transport=transport),request)
+                else:
+                    result=checked_result(server.generate(request,cancel_check=self.disconnected,transport=transport),request['count'])
                 if self.disconnected():
                     return
             except server.GenerationCancelled:
                 return
             except server.GenerationDeadline:
-                return self.reply(504,{'error':'Превышено время генерации. Попробуйте уменьшить число слайдов или повторить позже.'})
+                return self.reply(504,{'error':'Превышено время генерации. Повторите запрос позже.'})
             except (ValueError,KeyError,TypeError):
-                return self.reply(422,{'error':'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
+                return self.reply(422,{'error':'Модель не вернула корректную правку.' if revision else 'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
             except Exception:
                 return self.reply(503,{'error':'Серверная нейросеть временно недоступна.'})
             return self.reply(200,result)
