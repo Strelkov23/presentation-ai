@@ -52,5 +52,39 @@ with sync_playwright() as pw:
     page.evaluate("document.getElementById('generate').click()")
     page.select_option('#genmode','browser')
     assert page.locator('#loadmodels').is_visible()
+    # Exercise actual hosted client against malformed and unavailable gateways.
+    failures=[]
+    def failure_route(r):
+        endpoint=r.request.url.rsplit('/',1)[-1]
+        failures.append(endpoint)
+        status,body,content_type=responses.pop(0)
+        if status==0:
+            r.abort('failed')
+        else:
+            r.fulfill(status=status,body=body,content_type=content_type)
+    responses=[
+        (200,'null','application/json'),
+        (403,'<html>forbidden</html>','text/html'),
+        (503,'<html>gateway unavailable</html>','text/html'),
+        (0,'','text/plain'),
+        (200,'{"ready":true}','application/json'),
+        (429,'<html>quota</html>','text/html'),
+        (200,'{"ready":true}','application/json'),
+        (503,'null','application/json'),
+        (200,'{"ready":true}','application/json'),
+        (200,'{"answer":"Готово"}','application/json'),
+    ]
+    page.route(ORIGIN+'/api/public/**',failure_route)
+    for expected in ['некорректный ответ','Нет доступа','временно недоступен','Нет связи']:
+        error=page.evaluate("""async()=>{try{await PresentationHostedAI.status();return ''}catch(e){return e.message}}""")
+        assert expected in error,error
+    error=page.evaluate("""async()=>{try{await PresentationHostedAI.generate({topic:'Тест',count:5});return ''}catch(e){return e.message}}""")
+    assert 'Лимит запросов' in error,error
+    error=page.evaluate("""async()=>{try{await PresentationHostedAI.chat({question:'Тест',context:'',history:[]});return ''}catch(e){return e.message}}""")
+    assert 'временно недоступен' in error,error
+    answer=page.evaluate("""async()=>await PresentationHostedAI.chat({question:'Тест',context:'',history:[]})""")
+    assert answer=={'answer':'Готово'}
+    assert not responses
+    assert failures==['status']*5+['generate','status','chat','status','chat'],failures
     browser.close()
     print('PASS: cloud default, explicit consent, no model downloads, retained report and explicit fallback')
