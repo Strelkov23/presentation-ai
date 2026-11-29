@@ -3,6 +3,8 @@
 Does not deploy, register a domain, obtain certificates or start a service.
 """
 import argparse
+import hashlib
+import tarfile
 import re
 import shutil
 import tempfile
@@ -29,7 +31,34 @@ def checked_origin(origin):
         raise ValueError('Specify a dedicated HTTPS domain (ASCII or punycode, without path or port).')
     return 'https://'+host
 
-def build(destination, origin, enable_ai=False, root=ROOT):
+KONVA_ARCHIVE_SHA1 = '8fccd7941aa1a380be4380add06718a62dda7543'
+
+def stage_konva(stage, archive, root):
+    # The archive is the exact npm package inspected by the successful CI run.
+    # npm verifies registry integrity before supplying the archive; this pin
+    # additionally detects a different release artifact. Never extract paths.
+    archive=Path(archive)
+    if not archive.is_file() or archive.stat().st_size>8*1024*1024:
+        raise ValueError('Missing or oversized Konva archive')
+    if hashlib.sha1(archive.read_bytes()).hexdigest()!=KONVA_ARCHIVE_SHA1:
+        raise ValueError('Unexpected Konva archive checksum')
+    with tarfile.open(archive,'r:gz') as package:
+        member=package.getmember('package/konva.min.js')
+        if not member.isfile() or not 1<=member.size<=2*1024*1024:
+            raise ValueError('Invalid Konva browser bundle')
+        data=package.extractfile(member).read()
+    (stage/'vendor/konva.min.js').write_bytes(data)
+    for name in ('konva-prototype.js','konva-editor-ui.js','KONVA-LICENSE.txt'):
+        shutil.copyfile(root/'benchmarks'/name,stage/'vendor'/name)
+    index=stage/'index.html'
+    html=index.read_text(encoding='utf-8')
+    anchor='<script src="numbercheck.js"></script>'
+    if html.count(anchor)!=1:raise ValueError('Editor script anchor not found')
+    scripts=''.join('<script src="vendor/'+name+'"></script>' for name in
+                    ('konva.min.js','konva-prototype.js','konva-editor-ui.js'))
+    index.write_text(html.replace(anchor,anchor+scripts),encoding='utf-8')
+
+def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None):
     origin = checked_origin(origin)
     target = Path(destination).resolve()
     root = Path(root).resolve()
@@ -50,6 +79,7 @@ def build(destination, origin, enable_ai=False, root=ROOT):
                 dest.write_text('window.PRESENTATION_HOSTED_CONFIG=Object.freeze({enabled:'+str(bool(enable_ai)).lower()+'});\n',encoding='utf-8')
             else:
                 shutil.copyfile(source,dest)
+        if konva_archive is not None:stage_konva(stage,konva_archive,root)
         (stage/'robots.txt').write_text('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: '+origin+'/sitemap.xml\n',encoding='utf-8')
         stage.chmod(0o755)
         for item in stage.rglob('*'):
@@ -67,5 +97,6 @@ if __name__ == '__main__':
     parser.add_argument('--origin',required=True)
     parser.add_argument('--output',required=True)
     parser.add_argument('--enable-ai',action='store_true',help='Only after the same-origin hosted gateway passes deployment checks.')
+    parser.add_argument('--konva-archive',type=Path,help='Optional exact npm tarball konva@10.11.0 for a separate advanced-editor build.')
     args=parser.parse_args()
-    print(build(args.output,args.origin,args.enable_ai))
+    print(build(args.output,args.origin,args.enable_ai,konva_archive=args.konva_archive))

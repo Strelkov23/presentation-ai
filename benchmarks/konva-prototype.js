@@ -92,18 +92,23 @@
    return selected.slice();
   }
   function changesFromNodes(){
-   return selected.map(index=>{
+   return [...nodes.keys()].map(index=>{
     const n=nodes.get(index);
     return {index,x:n.x()/W*100,y:n.y()/H*100,w:n.width()*n.scaleX()/W*100,h:n.height()*n.scaleY()/H*100};
-   });
+   }).filter(c=>{const o=original.elements[c.index];return ['x','y','w','h'].some(k=>Math.abs(c[k]-o[k])>.00001)});
   }
-  function restore(){
-   for(const [i,n] of nodes){const o=original.elements[i];n.position({x:px(o.x,W),y:px(o.y,H)});n.scale({x:1,y:1})}
+  function restore(deck=original){
+   for(const [i,n] of nodes){const o=deck.elements[i];n.position({x:px(o.x,W),y:px(o.y,H)});n.scale({x:o.w/original.elements[i].w,y:o.h/original.elements[i].h})}
    transformer.forceUpdate();layer.batchDraw();
   }
   function propose(){
-   try{pending=geometryProposal(original,changesFromNodes());return clone(pending)}
-   catch(e){pending=null;restore();throw e}
+   try{
+    const changes=changesFromNodes(),byId=new Map(changes.map(c=>[c.index,c]));
+    // If one member of a group changed, include every group member.
+    const all=selectionFor(original.elements,changes.map(c=>c.index));
+    for(const i of all)if(!byId.has(i)){const {x,y,w,h}=original.elements[i];byId.set(i,{index:i,x,y,w,h})}
+    pending=geometryProposal(original,[...byId.values()]);return clone(pending)
+   }catch(e){restore(pending||original);throw e}
   }
   // Prototype never edits the live document. The caller must explicitly apply
   // a validated proposal after checking the exact original snapshot.

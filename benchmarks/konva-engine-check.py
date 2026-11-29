@@ -47,7 +47,9 @@ def main():
           try{engine.accept({...source,notes:'Другой'})}catch{stale=true}
           engine.select([0]);
           try{engine.moveSelection(99,0)}catch{bounds=true}
-          engine.select([1]);engine.moveSelection(5,3);
+          engine.select([4]);engine.moveSelection(2,1);
+          const accumulated=engine.accept(source);
+          if(accumulated.elements[0].x!==15||accumulated.elements[4].x!==12)throw Error('Earlier geometry lost');
           const accepted=engine.accept(source);
           engine.destroy();host.remove();
           // Apply through the existing native document format, not a canvas screenshot.

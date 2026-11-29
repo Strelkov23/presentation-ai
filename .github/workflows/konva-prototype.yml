@@ -9,6 +9,7 @@ on:
       - 'app.js'
       - 'free.js'
       - 'index.html'
+      - 'deployment/build_public.py'
 permissions:
   contents: read
 jobs:
@@ -36,9 +37,15 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Actual engine and native export check
         run: python benchmarks/konva-engine-check.py --bundle /tmp/konva-prototype/package/konva.min.js --output konva-results
+      - name: Build optional editor package
+        run: python deployment/build_public.py --origin https://slides.example.org --output konva-public --konva-archive /tmp/konva-prototype/konva-10.11.0.tgz
+      - name: Check packaged editor workflow
+        run: python benchmarks/konva-ui-check.py --site konva-public
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: konva-prototype-results
-          path: konva-results/
+          path: |
+            konva-results/
+            konva-public/
           if-no-files-found: warn
