@@ -43,5 +43,28 @@ with sync_playwright() as pw:
     assert p.evaluate('JSON.stringify(project)')==before
     p.set_viewport_size({'width':390,'height':850})
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+    # Mobile navigation reveals closed work areas without mutating the deck.
+    p.evaluate("""()=>{
+      document.getElementById('cancelgen').click();
+      document.querySelector('.workspace').classList.add('studio-mode','props-closed','tools-closed');
+      window.beforeNavigation=JSON.stringify(project);
+    }""")
+    assert p.locator('#mobileProps').is_visible()
+    p.click('#mobileProps')
+    assert p.locator('.right').is_visible()
+    assert p.locator('#focusStudio').get_attribute('aria-pressed')=='false'
+    p.click('#mobileBackProps')
+    p.click('#mobileDesign')
+    assert p.locator('.toolpanel').is_visible()
+    assert p.locator('#designPane').is_visible()
+    p.click('#mobileBackTools')
+    p.click('#mobileSlides')
+    assert p.locator('.left').is_visible()
+    p.click('#mobileBackSlides')
+    assert p.evaluate('JSON.stringify(project)===beforeNavigation')
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+    p.set_viewport_size({'width':1440,'height':1000})
+    assert p.locator('#mobileCanvas').is_hidden()
+    assert p.locator('#mobileBackProps').is_hidden()
     browser.close()
     print('PASS: visual selection, real slide previews, theme synchronization and no project mutation')
