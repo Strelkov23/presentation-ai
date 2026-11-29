@@ -16,7 +16,12 @@ def fake(data, *, cancel_check=None, transport=None):
     seen.append(data)
     return {'slides':[{'heading':f'Слайд {i}','body':f'Тезис {i}' if i else ''} for i in range(data['count'])]}
 h.server.generate=fake
-server=ThreadingHTTPServer(('127.0.0.1',0),h.Handler)
+class CheckedHandler(h.Handler):
+    def reply(self,status,data):
+        if self.path in ('/api/public/generate','/api/public/revise-text','/api/public/revise-batch') and status in (200,504,503):
+            assert h.ADMISSION.snapshot()==(False,0), 'Inference slot must be free before sending its response'
+        return super().reply(status,data)
+server=ThreadingHTTPServer(('127.0.0.1',0),CheckedHandler)
 thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
 def request(method,path,body=None,headers=None):
     connection=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=5)

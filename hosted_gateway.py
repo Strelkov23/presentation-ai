@@ -220,14 +220,19 @@ class Handler(BaseHTTPRequestHandler):
             except server.GenerationCancelled:
                 return
             except server.GenerationDeadline:
-                return self.reply(504,{'error':'Превышено время генерации. Повторите запрос позже.'})
+                status,result=504,{'error':'Превышено время генерации. Повторите запрос позже.'}
             except (ValueError,KeyError,TypeError):
-                return self.reply(422,{'error':'Модель не вернула корректную правку.' if revision or batch else 'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
+                status,result=422,{'error':'Модель не вернула корректную правку.' if revision or batch else 'Модель не завершила корректную презентацию. Попробуйте ещё раз.'}
             except Exception:
-                return self.reply(503,{'error':'Серверная нейросеть временно недоступна.'})
-            return self.reply(200,result)
+                status,result=503,{'error':'Серверная нейросеть временно недоступна.'}
+            else:
+                status=200
         finally:
+            # Release scarce inference capacity before publishing the response.
+            # Slow clients must not occupy the model after computation is done.
             ADMISSION.release()
+        if not self.disconnected():
+            return self.reply(status,result)
 
 if __name__ == '__main__':
     if not MODEL or not re.fullmatch(r'https://[^/?#]+', PUBLIC_ORIGIN):

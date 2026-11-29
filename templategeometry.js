@@ -6,6 +6,50 @@
  const finite=(...v)=>v.every(Number.isFinite);
  const position=v=>v==null?{x:0,y:0}:finite(v.x,v.y)?v:null;
  const cleanLabel=(v,limit)=>typeof v==='string'?v.slice(0,limit):'';
+ // Fixed-size containers only. Never guess dimensions from demo content.
+ function containerPositions(e){
+  const children=e.children,w=e.size?.width,h=e.size?.height;
+  if(!Array.isArray(children)||!children.length||children.length>16||!finite(w,h)||w<=0||h<=0||
+     children.some(c=>!c||!finite(c.size?.width,c.size?.height)||c.size.width<=0||c.size.height<=0))return null;
+  const inside=(c,p)=>finite(p.x,p.y)&&p.x>=0&&p.y>=0&&p.x+c.size.width<=w+.5&&p.y+c.size.height<=h+.5;
+  // Some Template V2 grids already supply fully resolved child positions.
+  if(children.every(c=>c.position!=null&&position(c.position))){
+   const explicit=children.map(c=>position(c.position));
+   if(explicit.every((p,i)=>inside(children[i],p))&&explicit.every((p,i)=>explicit.slice(i+1).every((q,j)=>{
+    const a=children[i].size,b=children[i+j+1].size;
+    return p.x+a.width<=q.x+.5||q.x+b.width<=p.x+.5||p.y+a.height<=q.y+.5||q.y+b.height<=p.y+.5;
+   })))return explicit;
+   return null;
+  }
+  if(children.some(c=>c.position!=null))return null;
+  const gap=(v)=>v==null?0:Number.isFinite(v)&&v>=0?v:NaN;
+  function offset(space,alignment){
+   if(space<-.5)return NaN;
+   if(alignment==='center')return Math.max(0,space)/2;
+   if(alignment==='flex-end'||alignment==='end')return Math.max(0,space);
+   if(alignment==null||['flex-start','start','stretch'].includes(alignment))return 0;
+   return NaN;
+  }
+  let out=[];
+  if(e.type==='grid'){
+   const cols=e.columns,rows=e.rows??Math.ceil(children.length/cols);
+   if(!Number.isInteger(cols)||cols<1||cols>8||!Number.isInteger(rows)||rows<1||rows>8||children.length>rows*cols)return null;
+   const gx=gap(e.column_gap??e.gap),gy=gap(e.row_gap??e.gap),cw=(w-(cols-1)*gx)/cols,ch=(h-(rows-1)*gy)/rows;
+   if(!finite(cw,ch)||cw<=0||ch<=0)return null;
+   out=children.map((c,i)=>({x:i%cols*(cw+gx)+offset(cw-c.size.width,e.justify_items),y:Math.floor(i/cols)*(ch+gy)+offset(ch-c.size.height,e.align_items)}));
+  }else if(e.type==='flex'&&e.wrap!==true&&['row','column'].includes(e.direction)){
+   const vertical=e.direction==='column',main=vertical?'height':'width',cross=vertical?'width':'height';
+   const span=vertical?h:w,across=vertical?w:h,g=gap(e.gap);
+   const used=children.reduce((sum,c)=>sum+c.size[main],0)+(children.length-1)*g;
+   let at=offset(span-used,e.justify_content);
+   for(const c of children){
+    const side=offset(across-c.size[cross],e.align_items);
+    out.push(vertical?{x:side,y:at}:{x:at,y:side});
+    at+=c.size[main]+g;
+   }
+  }else return null;
+  return out.length===children.length&&out.every((p,i)=>inside(children[i],p))?out:null;
+ }
  function extract(data){
   if(!data||!Array.isArray(data.layouts)||!data.layouts.length||data.layouts.length>MAX_LAYOUTS)
    throw Error('Нужен файл Template V2 с 1–80 макетами.');
@@ -23,6 +67,11 @@
     if(e.type==='group'){
      if(!Array.isArray(e.children)){invalid=true;return}
      e.children.forEach(child=>visit(child,x,y,depth+1));return;
+    }
+    if(e.type==='grid'||e.type==='flex'){
+     const positions=containerPositions(e);
+     if(!positions){ignored++;return}
+     e.children.forEach((child,i)=>visit({...child,position:positions[i]},x,y,depth+1));return;
     }
     if(e.type!=='text'||e.decorative!==false){ignored++;return}
     const w=e.size?.width,h=e.size?.height,font=e.font?.size;
@@ -88,7 +137,7 @@
   }
   return out;
  }
- window.PresentationTemplateGeometry=Object.freeze({extract,candidates});
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions});
  const open=$('templateGeometryOpen');if(!open)return;
  const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
  dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
