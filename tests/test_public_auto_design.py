@@ -9,7 +9,7 @@ with sync_playwright() as pw:
     p.click('#generate')
     before=p.evaluate('JSON.stringify(project)')
     assert p.input_value('#genTheme')=='auto-topic'
-    for title,expected in [('История литературы','system-journal'),('Цифровые технологии','system-studio'),('Экономика предприятия','system-academic')]:
+    for title,expected in [('История литературы','system-journal'),('Цифровые технологии','system-studio'),('Экономика предприятия','system-brief'),('Природа леса','system-atlas'),('Научное исследование','system-academic')]:
         p.fill('#topic',title)
         assert p.evaluate('generatedTheme().id')==expected
         assert p.locator('#systemLivePreview .slide').count()==2

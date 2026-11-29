@@ -1001,7 +1001,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   // The compact style selector drives the real palette field. Advanced palettes remain accessible.
   const quick=document.createElement('div'),quickLabel=document.createElement('label'),style=document.createElement('select');
   quickLabel.htmlFor=style.id='quickStyle';quickLabel.textContent='Стиль';
-  const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный'],['system-journal','Журнал · авторская композиция'],['system-studio','Студия · контраст и типографика'],['system-academic','Монография · научный стиль']];
+  const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный'],['system-journal','Журнал · авторская композиция'],['system-studio','Студия · контраст и типографика'],['system-academic','Монография · научный стиль'],['system-brief','Бриф · деловой стиль'],['system-atlas','Атлас · природная композиция']];
   for(const [id,title] of styles)style.add(new Option(title,id));
   const other=new Option('Особый дизайн','custom');other.disabled=true;style.add(other);
   quick.append(quickLabel,style);
@@ -1070,7 +1070,9 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const choices=[
    ['system-journal','Журнал','Редакционная типографика'],
    ['system-studio','Студия','Выразительный контраст'],
-   ['system-academic','Монография','Научная композиция']
+   ['system-academic','Монография','Научная композиция'],
+   ['system-brief','Бриф','Деловые презентации'],
+   ['system-atlas','Атлас','Природа и география']
   ];
   function refreshGallerySelection(){for(const b of gallery.querySelectorAll('button[data-system]'))b.setAttribute('aria-pressed',String(by('genTheme').value===b.dataset.system));refreshLivePreview()}
   function populateGallery(){

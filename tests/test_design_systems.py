@@ -1,4 +1,4 @@
-"""Verify three distinct editable design systems and preserve all text in PPTX."""
+"""Verify five distinct editable design systems and preserve all text in PPTX."""
 import base64,io
 from playwright.sync_api import sync_playwright
 from pptx import Presentation
@@ -8,7 +8,7 @@ with sync_playwright() as pw:
     p=browser.new_page(viewport={'width':1440,'height':1000})
     p.set_content(editor_html())
     result=p.evaluate("""()=>{
-      const ids=['system-journal','system-studio','system-academic'];
+      const ids=['system-journal','system-studio','system-academic','system-brief','system-atlas'];
       const src=[{...blank(),layout:'title',heading:'История Госплана',body:'Принципы экономического планирования'},
         {...blank(),heading:'Координация',body:'Согласование ресурсов и потребностей'},
         {...blank(),heading:'Задачи планирования',body:'Определение приоритетов\\nСопоставление ресурсов'},
@@ -34,6 +34,6 @@ with sync_playwright() as pw:
         exported=Presentation(io.BytesIO(raw))
         assert len(exported.slides)==4
         assert 'История Госплана' in '\\n'.join(getattr(s,'text','') for s in exported.slides[0].shapes)
-    assert len(set(geometries))==3
+    assert len(set(geometries))==5
     browser.close()
-    print('PASS: three separate design systems, preserved content and native PPTX')
+    print('PASS: five separate design systems, preserved content and native PPTX')

@@ -6,7 +6,7 @@ with sync_playwright() as pw:
     p=browser.new_page(viewport={'width':1440,'height':1000})
     p.set_content(editor_html())
     result=p.evaluate("""()=>{
-      const ids=['system-journal','system-studio','system-academic'];
+      const ids=['system-journal','system-studio','system-academic','system-brief','system-atlas'];
       return ids.map(id=>{
         const t=validTheme(themes.find(v=>v.id===id));
         const s={...blank(),heading:'Ключевой принцип',body:'Планирование связывает потребности с доступными ресурсами.',source:'Учебный пример',theme:t};
@@ -26,4 +26,4 @@ with sync_playwright() as pw:
             geometries.add(tuple((o['kind'],o['x'],o['y'],o['w'],o['h']) for o in v['elements']))
         assert len(geometries)==3,group['id']
     browser.close()
-    print('PASS: nine distinct paragraph compositions, original content and editable native elements')
+    print('PASS: fifteen distinct paragraph compositions, original content and editable native elements')

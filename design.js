@@ -91,7 +91,7 @@ const after=[...new Set(parts.flatMap((p,j)=>repairIssues(p,i+j)))];if(!actions.
 // Three coordinated design systems, with editable, content-preserving compositions.
 function systemComposition(s,t,i){
  const family=t.family||t.id;
- if(!['system-journal','system-studio','system-academic'].includes(family)||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
+ if(!['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(family)||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
  const cover=s.layout==='title',rows=lines(s.body);
  if(!cover&&(s.layout!=='body'||!rows.length||rows.length>3||s.body.length>325||rows.some(v=>v.includes('|')||v.includes('→'))))return null;
  const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),soft=mix(t.bg,t.ac,.22),on=accessible(ac,t.bg),tintFg=accessible(tint,fg);
@@ -149,6 +149,56 @@ function systemComposition(s,t,i){
    else if(i%2===0){const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,j===0?ac:tint);tx(v,9,y+1,82,h-4,27,j===0,j===0?on:tintFg,17)})}
    else{const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,37,w,47,j===0?ac:tint);tx(v,x+2,41,w-4,39,25,j===0,j===0?on:tintFg,17)})}
    tx(s.source,6,92,88,5,11,false,fg,9);
+  }
+ }else if(family==='system-brief'){
+  if(cover){
+   rect(0,0,100,10,ac);
+   tx(s.kicker,6,2,88,6,15,true,on,10);
+   tx(s.heading,6,22,88,40,52,true,fg,26);
+   rect(6,66,88,.8,ac);
+   tx(s.body,6,71,88,17,26,false,fg,17);
+   tx(s.source,6,93,88,5,11,false,fg,9);
+  }else{
+   rect(0,0,100,8,ac);tx(s.kicker,6,1,88,6,13,false,on,10);
+   tx(s.heading,6,14,88,18,36,true,fg,22);
+   if(rows.length===1){
+    const variant=i%3;
+    if(variant===0){rect(6,36,88,47,tint);tx(rows[0],10,40,80,39,32,false,tintFg,20)}
+    else if(variant===1){tx(rows[0],6,36,88,40,34,true,fg,20);rect(6,80,88,1.3,ac)}
+    else{rect(6,36,22,47,ac);rect(32,36,62,47,tint);tx(rows[0],35,40,56,39,30,false,tintFg,20)}
+   }else if(i%2===0){
+    const w=(88-(rows.length-1)*3)/rows.length;
+    rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,36,w,48,tint);rect(x,36,w,1.8,ac);tx(v,x+2,43,w-4,38,26,false,tintFg,17)});
+   }else{
+    const h=49/rows.length;
+    rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,tint);rect(6,y,1.2,h-2,ac);tx(v,10,y+1,82,h-4,26,false,tintFg,17)});
+   }
+   rect(6,89,88,.35,ac);tx(s.source,6,92,88,5,11,false,fg,9);
+  }
+ }else if(family==='system-atlas'){
+  if(cover){
+   rect(0,0,3,100,ac);
+   tx(s.kicker,10,8,80,8,15,true,fg,11);
+   tx(s.heading,10,20,80,45,48,true,fg,26,'center');
+   rect(38,68,24,.8,ac);
+   tx(s.body,12,73,76,15,24,false,fg,17,'center');
+   tx(s.source,10,93,80,5,11,false,fg,9,'center');
+  }else{
+   rect(0,0,2,100,ac);
+   tx(s.kicker,7,5,87,7,13,false,fg,10);
+   tx(s.heading,7,15,87,17,36,true,fg,22);
+   if(rows.length===1){
+    const variant=i%3;
+    if(variant===0){rect(7,36,87,48,tint);tx(rows[0],11,40,79,40,32,false,tintFg,20)}
+    else if(variant===1){rect(7,36,87,.6,ac);tx(rows[0],9,41,83,38,32,false,fg,20,'center')}
+    else{rect(7,36,87,48,ac);tx(rows[0],12,40,77,40,30,false,on,20)}
+   }else if(i%2===0){
+    const w=(87-(rows.length-1)*4)/rows.length;
+    rows.forEach((v,j)=>{const x=7+j*(w+4);rect(x,37,w,46,j%2?tint:soft);tx(v,x+2,41,w-4,38,25,false,accessible(j%2?tint:soft,fg),17)});
+   }else{
+    const h=49/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(7,y,87,.45,ac);tx(v,9,y+1,83,h-3,26,false,fg,17)});
+   }
+   tx(s.source,7,92,87,5,11,false,fg,9);
   }
  }else{
   if(cover){

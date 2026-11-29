@@ -9,9 +9,9 @@ with sync_playwright() as pw:
     p.click('#generate')
     before=p.evaluate('JSON.stringify(project)')
     p.locator('#createStyleGallery > summary').click()
-    p.wait_for_function("document.querySelectorAll('#systemGallery .system-choice').length===3")
-    assert p.locator('#systemGallery .slide').count()==6
-    assert p.locator('#systemGallery .slide.free').count()==6
+    p.wait_for_function("document.querySelectorAll('#systemGallery .system-choice').length===5")
+    assert p.locator('#systemGallery .slide').count()==10
+    assert p.locator('#systemGallery .slide.free').count()==10
     p.locator('[data-system=system-journal]').click()
     assert p.input_value('#genTheme')=='system-journal'
     assert p.input_value('#quickStyle')=='system-journal'

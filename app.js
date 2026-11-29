@@ -15,7 +15,9 @@ for(const t of themes.filter(t=>t.id===t.family))for(const [i,[name,ac]] of pale
 for(const [id,name,bg,fg,ac,font] of [
  ['system-journal','Журнал / авторская композиция','#f5eee4','#2e2b27','#925039','Georgia'],
  ['system-studio','Студия / контрастная типографика','#141c2c','#f6f7fb','#b5e3b2','Arial'],
- ['system-academic','Монография / научная композиция','#f7f8fa','#1b2b45','#285c89','Georgia']
+ ['system-academic','Монография / научная композиция','#f7f8fa','#1b2b45','#285c89','Georgia'],
+ ['system-brief','Бриф / деловая композиция','#f4f6f7','#182c35','#126b65','Arial'],
+ ['system-atlas','Атлас / природная палитра','#eef1e6','#233c32','#536c40','Georgia']
 ]){themes.push({id,name,bg,fg,ac,font,family:id,style:'classic'});families.push({id,name})}
 const layouts=['title','body','metrics','chart','process','quote','image','comparison','free'],fonts=['Arial','Georgia','Verdana','Trebuchet MS','Calibri','Aptos','Cambria','Tahoma','Times New Roman','Courier New','Segoe UI','Century Gothic'];
 const blank=()=>({layout:'body',kicker:'',heading:'Новый слайд',body:'',source:'',notes:''});
@@ -473,8 +475,8 @@ function recommendGenTheme(topic,genre='auto'){
 }
 function recommendPublicTheme(topic,genre='auto'){
  const rank=rankGenThemes(topic,genre)[0].id;
- const familiesByTopic={forest:'system-journal',ocean:'system-journal',history:'system-journal',editorial:'system-journal',tech:'system-studio',future:'system-studio',science:'system-academic',business:'system-academic',state:'system-academic',education:'system-academic',minimal:'system-journal',mono:'system-journal'};
- const family=({research:'system-academic',report:'system-academic',learning:'system-academic',product:'system-studio',tutorial:'system-studio',creative:'system-journal',story:'system-journal'})[genre]||familiesByTopic[rank]||'system-journal';
+ const familiesByTopic={forest:'system-atlas',ocean:'system-atlas',history:'system-journal',editorial:'system-journal',tech:'system-studio',future:'system-studio',science:'system-academic',business:'system-brief',state:'system-academic',education:'system-academic',minimal:'system-journal',mono:'system-journal'};
+ const family=({research:'system-academic',report:'system-brief',learning:'system-academic',product:'system-brief',tutorial:'system-studio',creative:'system-journal',story:'system-journal'})[genre]||familiesByTopic[rank]||'system-journal';
  return themes.find(t=>t.id===family)||recommendGenTheme(topic,genre);
 }
 function generatedTheme(){const chosen=$('genTheme').value,genre=['rules','summary'].includes($('genmode').value)?'auto':$('genGenre').value;
