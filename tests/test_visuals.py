@@ -8,7 +8,7 @@ from browser_harness import editor_html
 s=editor_html()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e: errors.append(str(e)));page.set_content(s)
- page.click('[data-tool=elements]');assert page.locator('[data-visual]').count()==8
+ page.click('[data-tool=elements]');assert page.locator('[data-visual]').count()==16
  page.fill('#visualSearch','матрица');assert page.locator('[data-visual]').count()==1
  page.click('[data-visual=matrix]');assert page.evaluate('project.slides.length')==5 and page.evaluate('slide().layout')=='free'
  assert page.evaluate('slide().elements.length')==14
@@ -27,4 +27,4 @@ with sync_playwright() as pw:
   page.click(f'[data-visual={id}]');assert page.evaluate('slide().elements.every(o=>o.x+o.w<=100.001&&o.y+o.h<=100.001)')
  assert page.evaluate('project.slides.length')==12
  assert not errors,errors
- print('PASS: 8 templates, search, 7 new shapes, native PPTX geometry, JSON, undo/redo, all templates within canvas');b.close()
+ print('PASS: 16 templates, search, 7 new shapes, native PPTX geometry, JSON, undo/redo, all templates within canvas');b.close()
