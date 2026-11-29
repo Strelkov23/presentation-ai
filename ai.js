@@ -309,6 +309,9 @@ async function makeBrowserDeck(){
    if(t){rows.push('Обязательные понятия: '+t.visible.length+' из '+(t.visible.length+t.notes_only.length+t.absent.length));if(t.notes_only.length)rows.push('Только в заметках: '+t.notes_only.join(', '));if(t.absent.length)rows.push('Пропущено: '+t.absent.join(', '))}
    if(d.report.repeated_bodies?.length)rows.push('Повтор текста: '+d.report.repeated_bodies.map(r=>r.slide+' и '+r.duplicates).join('; '));
    if(d.report.generic_headings?.length)rows.push('Общие заголовки: '+d.report.generic_headings.join(', '));
+   const defects=d.report.content_defects;
+   if(defects){for(const [key,label] of Object.entries({filler_rows:'Заготовки вместо текста',duplicate_rows:'Повтор строк',repeated_theses:'Повтор тезисов между слайдами',title_only:'Повтор заголовка в тексте',markup:'Остатки разметки'})){if(Array.isArray(defects[key])&&defects[key].length)rows.push(label+': слайды '+defects[key].join(', '))}}
+   const review={improved:'Содержание уточнено.',unchanged:'Сохранён исходный черновик: улучшение не подтверждено.',rejected:'Сохранён исходный черновик: правка не прошла проверку.',quota_exhausted:'Дополнительная проверка не выполнена: дневной лимит исчерпан.',not_completed:'Дополнительная проверка не завершена.'}[d.report.review_status];if(review)rows.push(review);
    ui('aireport').textContent=rows.join('\n');ui('aireport').hidden=false;
   }
   if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');

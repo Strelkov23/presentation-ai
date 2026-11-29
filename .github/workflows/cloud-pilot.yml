@@ -35,7 +35,9 @@ jobs:
         with:
           node-version: '22'
       - name: Test model binding and quota
-        run: python tests/test_cloudflare_pilot.py
+        run: |
+          python tests/test_cloudflare_pilot.py
+          python tests/test_cloudflare_review.py
       - name: Build private pilot
         run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
       - name: Validate Wrangler bundle without cloud credentials

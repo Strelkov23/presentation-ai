@@ -1,0 +1,55 @@
+"""Conditional cloud correction, independent quota and conservative acceptance."""
+from pathlib import Path
+import subprocess
+ROOT=Path(__file__).resolve().parents[1]
+script=r"""
+import assert from 'node:assert/strict';
+import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput} from './deployment/cloudflare/worker.mjs';
+import {webcrypto} from 'node:crypto';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const data={topic:'Экономика',count:5,required_terms:'межотраслевой баланс\nточность',material:'Выпуск 120 тонн.',genre:'research'};
+const original={slides:[
+ {heading:'Экономика',body:'',notes:'',quote:''},
+ {heading:'Производство',body:'Выпуск 120 тонн.\nДобавить данные',notes:'Межотраслевой баланс согласует ресурсы.',quote:'Выпуск 120 тонн.'},
+ {heading:'Качество расчётов',body:'Точность зависит от качества исходной информации.',notes:'',quote:''},
+ {heading:'Согласование',body:'Сопоставление ресурсов позволяет выявить несогласованные решения.',notes:'',quote:''},
+ {heading:'Результаты анализа',body:'Сопоставление ресурсов позволяет выявить несогласованные решения.',notes:'',quote:''}
+]};
+const result=checkedOutput('generate',data,{response:{slides:original.slides.map((s,i)=>i===4?{...s,body:s.body+'\nРезультаты требуют проверки.'}:s)}});
+assert.deepEqual(result.report.term_coverage.visible,['точность']);
+assert.deepEqual(result.report.term_coverage.notes_only,['межотраслевой баланс']);
+assert.deepEqual(result.report.content_defects.filler_rows,[2]);
+assert.deepEqual(result.report.content_defects.repeated_theses,[5]);
+const targets=reviewTargets(result.slides,result.report);
+assert.deepEqual(targets.map(t=>t.id),[2,5]);
+const good={response:{revisions:[
+ {id:2,body:'Выпуск 120 тонн.\nМежотраслевой баланс согласует ресурсы.'},
+ {id:5,body:'Результаты требуют проверки.'}
+]}};
+const better=acceptReview(data,result.slides,targets,good);
+assert(better);assert.deepEqual(better.report.term_coverage.visible,['межотраслевой баланс','точность']);
+assert.equal(better.slides[1].source,result.slides[1].source);
+assert.equal(better.slides[1].heading,result.slides[1].heading);
+assert.deepEqual(better.report.content_defects.filler_rows,[]);
+assert.deepEqual(better.report.content_defects.repeated_theses,[]);
+assert.throws(()=>acceptReview(data,result.slides,targets,{response:{revisions:[{id:2,body:'Выпуск 999 тонн.'},good.response.revisions[1]]}}));
+assert.throws(()=>acceptReview(data,result.slides,targets,{response:{revisions:[{id:2,body:'Произведено 120 тонн.'},good.response.revisions[1]]}}));
+const unchanged={response:{revisions:targets.map(t=>({id:t.id,body:result.slides[t.id-1].body}))}};
+assert.equal(acceptReview(data,result.slides,targets,unchanged),null);
+const origin='https://presentation-ai-pilot.example.workers.dev',password='private-test-password-123456789';
+const headers={Authorization:'Basic '+btoa('pilot:'+password),Origin:origin,'Content-Type':'application/json'};
+async function run(limit,failReview=false){
+ let calls=0;const memory=new Map(),counter=new DailyQuota({storage:{transaction:async fn=>fn({get:async k=>memory.get(k),put:async(k,v)=>memory.set(k,v)})}});
+ const env={PILOT_PASSWORD:password,PUBLIC_ORIGIN:origin,DAILY_CALLS:String(limit),ASSETS:{},
+  QUOTA:{idFromName:n=>n,get:n=>({fetch:(url,opts)=>counter.fetch(new Request(url,opts))})},
+  AI:{run:async(model,p)=>{calls++;if(calls===1)return {response:{slides:original.slides.map((s,i)=>i===4?{...s,body:s.body+'\nРезультаты требуют проверки.'}:s)}};if(failReview)throw Error('upstream');return good}}
+ };
+ const res=await worker.fetch(new Request(origin+'/api/public/generate',{method:'POST',headers,body:JSON.stringify(data)}),env);
+ assert.equal(res.status,200);return {calls,result:await res.json(),used:memory.get('daily').used};
+}
+const one=await run(1);assert.equal(one.calls,1);assert.equal(one.result.report.review_status,'quota_exhausted');assert.deepEqual(one.result.slides,result.slides);
+const two=await run(2);assert.equal(two.calls,2);assert.equal(two.used,2);assert.equal(two.result.report.review_status,'improved');
+const failed=await run(2,true);assert.equal(failed.result.report.review_status,'rejected');assert.deepEqual(failed.result.slides,result.slides);
+console.log('PASS: bounded conditional review, no quota bypass, preserved original on failure, verified observable improvements');
+"""
+subprocess.run(['node','--input-type=module','-e',script],cwd=ROOT,check=True)
