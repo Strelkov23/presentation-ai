@@ -27,7 +27,7 @@ def verify(origin,password,opener=None):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code,error.headers,error.read(200001)
-    for path in ('/','/api/public/status','/hosted-config.js'):
+    for path in ('/','/about.html','/api/public/status','/hosted-config.js'):
         status,headers,_=get(path,False)
         if status!=401 or not headers.get('WWW-Authenticate','').startswith('Basic '):
             raise RuntimeError('Pilot access is not protected: '+path)
@@ -37,6 +37,18 @@ def verify(origin,password,opener=None):
     status,headers,raw=get('/hosted-config.js',True)
     if status!=200 or b'enabled:true' not in raw or 'noindex' not in headers.get('X-Robots-Tag',''):
         raise RuntimeError('Pilot frontend configuration is not ready.')
+    # Check the protection of HTML and the public-facing asset itself.
+    # This never invokes inference and sends no user material.
+    for path in ('/','/about.html','/hosted-config.js'):
+        status,headers,raw=get(path,True)
+        if (status!=200 or 'noindex' not in headers.get('X-Robots-Tag','').lower()
+                or 'no-store' not in headers.get('Cache-Control','').lower()
+                or headers.get('X-Frame-Options','').upper()!='DENY'
+                or headers.get('X-Content-Type-Options','').lower()!='nosniff'
+                or headers.get('Referrer-Policy','').lower()!='no-referrer'):
+            raise RuntimeError('Pilot asset protection is incomplete: '+path)
+        if path in ('/','/about.html') and b'name="robots" content="noindex, nofollow"' not in raw:
+            raise RuntimeError('Pilot HTML indexing policy is incorrect: '+path)
     return True
 
 if __name__=='__main__':
