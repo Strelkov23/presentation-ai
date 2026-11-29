@@ -3,9 +3,23 @@
  const enabled=window.PRESENTATION_HOSTED_CONFIG?.enabled===true && location.protocol==='https:';
  let controller=null,readyAt=0,statusRequest=null;
  const api=async(path,body,signal)=>{
-  const response=await fetch('/api/public/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
-  let result;try{result=await response.json()}catch{throw Error('Сервер вернул некорректный ответ.')}
-  if(!response.ok)throw Error(typeof result.error==='string'?result.error:'Сервер временно недоступен.');
+  let response;
+  try{
+   response=await fetch('/api/public/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+  }catch(e){
+   if(signal?.aborted)throw e;
+   throw Error('Нет связи с ИИ. Проверьте подключение и повторите запрос.');
+  }
+  let result=null;
+  try{result=await response.json()}catch(e){if(signal?.aborted)throw e}
+  if(!response.ok){
+   if(response.status===401||response.status===403)throw Error('Нет доступа к облачному ИИ.');
+   if(response.status===429)throw Error('Лимит запросов к ИИ исчерпан или сервис перегружен. Повторите позже.');
+   if(response.status>=500)throw Error('ИИ временно недоступен. Повторите запрос позже.');
+   const message=typeof result?.error==='string'?result.error.trim():'';
+   throw Error(message&&message.length<=300?message:'Не удалось выполнить запрос к ИИ.');
+  }
+  if(!result||typeof result!=='object'||Array.isArray(result))throw Error('ИИ вернул некорректный ответ.');
   return result;
  };
  async function status(force=true){
@@ -16,9 +30,16 @@
   if(statusRequest)return statusRequest;
   statusRequest=(async()=>{
    try{
-    const d=await api('status',null,AbortSignal.timeout(8000));
-    if(d?.ready!==true)throw Error('Сервер ИИ пока не готов.');
-    readyAt=Date.now();return true;
+    const c=new AbortController();
+    const timeout=setTimeout(()=>c.abort(),8000);
+    try{
+     const d=await api('status',null,c.signal);
+     if(d.ready!==true)throw Error('ИИ пока не готов.');
+     readyAt=Date.now();return true;
+    }catch(e){
+     if(c.signal.aborted)throw Error('ИИ не ответил на проверку доступности. Повторите позже.');
+     throw e;
+    }finally{clearTimeout(timeout)}
    }catch(e){readyAt=0;throw e}
    finally{statusRequest=null}
   })();
@@ -67,7 +88,7 @@
    if(batch){if(!Array.isArray(result?.revisions))throw Error('Некорректный список правок.');return {revisions:result.revisions};}
    if(typeof result?.text!=='string'||!result.text.trim()||result.text.length>r.limit)throw Error('Некорректный текст модели.');
    return {text:result.text,limitations:'Проверьте факты и смысл предложенной правки.'};
-  }catch(e){if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
+  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
  async function chat(r,signal){
@@ -81,7 +102,8 @@
    const result=await api('chat',{question:r.question,context:r.context,history:r.history.map(t=>({question:t.question,answer:t.answer}))},c.signal);
    if(c.signal.aborted||typeof result?.answer!=='string'||!result.answer.trim()||result.answer.length>2500)throw Error('Ответ не завершён.');
    return {answer:result.answer};
-  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
+  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Диалог отменён или превышено время ожидания.');throw e}
+  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
  window.PresentationHostedAI={enabled,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();
