@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import server
 
@@ -15,9 +16,63 @@ MAX_BODY = 100_000
 ALLOWED = {'topic', 'count', 'material', 'audience', 'task', 'required_terms', 'genre'}
 MODEL = os.environ.get('PRESENTATION_HOSTED_MODEL', '')
 PUBLIC_ORIGIN = os.environ.get('PRESENTATION_PUBLIC_ORIGIN', '')
-LOCK = threading.BoundedSemaphore(1)
-LAST_START = 0.0
-MIN_INTERVAL = 5.0
+class Admission:
+    """One inference at a time; bounded FIFO waiting, with finite deadlines."""
+    def __init__(self, max_waiters=2, wait_seconds=30.0, min_interval=5.0):
+        self.cv = threading.Condition()
+        self.waiters = deque()
+        self.running = False
+        self.last_start = None
+        self.max_waiters = max_waiters
+        self.wait_seconds = wait_seconds
+        self.min_interval = min_interval
+
+    def _cooldown(self, now):
+        return 0.0 if self.last_start is None else max(0.0, self.min_interval - (now-self.last_start))
+
+    def acquire(self):
+        with self.cv:
+            now = time.monotonic()
+            if not self.running and not self.waiters and self._cooldown(now) <= 0:
+                self.running = True
+                self.last_start = now
+                return True
+            if len(self.waiters) >= self.max_waiters or self.wait_seconds <= 0:
+                return False
+            ticket = object()
+            self.waiters.append(ticket)
+            deadline = now + self.wait_seconds
+            try:
+                while True:
+                    now = time.monotonic()
+                    remaining = deadline-now
+                    if remaining <= 0:
+                        return False
+                    cooldown = self._cooldown(now)
+                    if self.waiters[0] is ticket and not self.running and cooldown <= 0:
+                        self.waiters.popleft()
+                        self.running = True
+                        self.last_start = now
+                        return True
+                    delay = min(remaining, cooldown) if cooldown > 0 else remaining
+                    self.cv.wait(delay)
+            finally:
+                if ticket in self.waiters:
+                    self.waiters.remove(ticket)
+                    self.cv.notify_all()
+
+    def release(self):
+        with self.cv:
+            if not self.running:
+                raise RuntimeError('No admitted request')
+            self.running = False
+            self.cv.notify_all()
+
+    def snapshot(self):
+        with self.cv:
+            return self.running, len(self.waiters)
+
+ADMISSION = Admission()
 
 def payload(data, model):
     if not isinstance(data, dict) or set(data) - ALLOWED:
@@ -87,7 +142,6 @@ class Handler(BaseHTTPRequestHandler):
             ready = False
         return self.reply(200,{'ready':ready})
     def do_POST(self):
-        global LAST_START
         if self.path != '/api/public/generate':
             return self.reply(404,{'error':'Не найдено.'})
         if not PUBLIC_ORIGIN or self.headers.get('Origin') != PUBLIC_ORIGIN:
@@ -100,20 +154,19 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError: size = 0
         if not 0 < size <= MAX_BODY:
             return self.reply(413,{'error':'Недопустимый размер запроса.'})
-        if not LOCK.acquire(False):
-            return self.reply(429,{'error':'Сервер занят. Повторите позже.'})
+        # Parse and validate before competing for the scarce inference slot.
         try:
-            self.connection.settimeout(10)
-            try:
-                request = payload(json.loads(self.rfile.read(size)), MODEL)
-            except (ValueError,TypeError,UnicodeError):
-                return self.reply(422,{'error':'Некорректное задание.'})
-            except OSError:
-                return self.reply(408,{'error':'Превышено время получения запроса.'})
-            now = time.monotonic()
-            if now-LAST_START < MIN_INTERVAL:
-                return self.reply(429,{'error':'Слишком частые запросы. Повторите позже.'})
-            LAST_START = now
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                return self.reply(400,{'error':'Запрос получен не полностью.'})
+            request = payload(json.loads(raw), MODEL)
+        except (ValueError,TypeError,UnicodeError):
+            return self.reply(422,{'error':'Некорректное задание.'})
+        except OSError:
+            return self.reply(408,{'error':'Превышено время получения запроса.'})
+        if not ADMISSION.acquire():
+            return self.reply(429,{'error':'Все места заняты. Повторите запрос немного позже.'})
+        try:
             try:
                 result = checked_result(server.generate(request), request['count'])
             except (ValueError,KeyError,TypeError):
@@ -122,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503,{'error':'Серверная нейросеть временно недоступна.'})
             return self.reply(200,result)
         finally:
-            LOCK.release()
+            ADMISSION.release()
 
 if __name__ == '__main__':
     if not MODEL or not re.fullmatch(r'https://[^/?#]+', PUBLIC_ORIGIN):

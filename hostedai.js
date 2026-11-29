@@ -44,7 +44,7 @@
   try{
    progress('Проверяем доступность сервера…');
    await status(false);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
-   progress('ИИ создаёт презентацию на сервере…');
+   progress('Запрос принят браузером. Сервер создаёт презентацию или ожидает освобождения модели…');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
