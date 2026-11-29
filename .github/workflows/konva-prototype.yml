@@ -1,0 +1,44 @@
+name: Konva engine prototype
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/konva-*'
+      - '.github/workflows/konva-prototype.yml'
+      - 'app.js'
+      - 'free.js'
+      - 'index.html'
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch exact open-source browser bundle
+        run: |
+          mkdir -p /tmp/konva-prototype
+          cd /tmp/konva-prototype
+          npm pack konva@10.11.0 --ignore-scripts
+          tar -xzf konva-10.11.0.tgz package/konva.min.js package/package.json
+          node -e "if(require('./package/package.json').version!=='10.11.0')process.exit(1)"
+      - name: Browser prerequisites
+        run: |
+          python -m pip install playwright python-pptx
+          python -m playwright install --with-deps chromium
+      - name: Actual engine and native export check
+        run: python benchmarks/konva-engine-check.py --bundle /tmp/konva-prototype/package/konva.min.js --output konva-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: konva-prototype-results
+          path: konva-results/
+          if-no-files-found: warn
