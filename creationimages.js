@@ -145,6 +145,15 @@ function recommendImageLayout(s,options,i){
 }
 window.recommendCreationImageLayout=recommendImageLayout;
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
+function selectedImageConflicts(rows){
+ const first=new Map(),pairs=[];
+ for(const row of rows.filter(r=>r.check.checked).sort((a,b)=>a.i-b.i)){
+  if(row.assetId==null)continue;
+  if(first.has(row.assetId))pairs.push([first.get(row.assetId)+1,row.i+1]);
+  else first.set(row.assetId,row.i);
+ }
+ return pairs;
+}
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
 by('creationImageStop').onclick=()=>{if(active){active.stop=true;by('creationImageStop').disabled=true;status('Остановка после текущего изображения…')}};
@@ -155,7 +164,13 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
  const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
- let chars=0,assets=[],ready=false,attempts=0;
+ let chars=0,assets=[],ready=false,attempts=0,reviewReady=false,reviewStatus='';
+ const updateSelection=()=>{
+  if(!reviewReady)return;
+  const conflicts=selectedImageConflicts(rows);
+  accept.disabled=!rows.length||conflicts.length>0;
+  status(reviewStatus+(conflicts.length?'\nОдна фотография выбрана для нескольких слайдов: '+conflicts.map(pair=>pair.join(' и ')).join('; ')+'. Выберите другие изображения или снимите отметку.':''));
+ };
  try{
   if(mode==='library'||mode==='both'){try{assets=await window.creationLibraryAssets();}catch(e){errors.push('Локальная библиотека недоступна: '+(e.message||'ошибка хранения'));}}
   if(!current())return null;
@@ -166,7 +181,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   for(const {i,s} of spacedOrder(entries,limit,distribution)){
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
-   let next=null,caption='',imageChoices=[],nextOptions=[];
+   let next=null,caption='',imageChoices=[],nextOptions=[],assetId=null;
    if(assets.length){const ranked=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
     const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)return null;
      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
@@ -174,12 +189,13 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
      return {id:a.id,label:a.name,slide:candidate,options,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
     };
     const primary=makeCandidate(ranked.choice);
-    if(primary){next=primary.slide;nextOptions=primary.options;used.add(primary.id);caption=primary.caption}
+    if(primary){next=primary.slide;nextOptions=primary.options;assetId=primary.id;used.add(primary.id);caption=primary.caption}
     else{
      const pool=ranked.choice?ranked.alternatives:ranked.candidates;
      imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(Boolean);
      if(imageChoices.length){
-      for(const v of imageChoices)used.add(v.id);
+      // Unconfirmed alternatives must not reserve assets for later slides.
+      assetId=imageChoices[0].id;
       next=imageChoices[0].slide;nextOptions=imageChoices[0].options;caption=imageChoices[0].caption;
      }
     }
@@ -196,14 +212,15 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    const card=E('section','designPreviewCard'),label=E('label'),check=E('input'),layout=E('select'),preview=E('div');
    check.type='checkbox';check.checked=!imageChoices.length;label.append(check,document.createTextNode(` Слайд ${i+1}: ${s.heading}`));
    layout.setAttribute('aria-label','Композиция слайда '+(i+1));layout.className='creationImageLayout';
-   let choices=[];const row={i,next,check},credit=E('p','muted',caption);
+   let choices=[];const row={i,next,check,assetId},credit=E('p','muted',caption);
+   check.onchange=updateSelection;
    function show(){row.next=choices[Number(layout.value)].slide;preview.replaceChildren(renderSlide({...row.next,theme:row.next.theme||deck.theme},i))}
    function setImage(s,creditText,options){choices=options;layout.replaceChildren();const preferred=recommendImageLayout(s,choices,i);choices.forEach((v,j)=>layout.append(new Option(v.label+(j===preferred?' · рекомендуется':''),String(j))));layout.value=String(composition==='adaptive'?preferred:0);credit.textContent=creditText+(choices.some(v=>v.label==='Исходная композиция')?'':' · Стандартный макет не прошёл проверку; показаны подходящие альтернативы.');show()}
    card.append(label);
    if(imageChoices.length){
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
     imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
-    select.onchange=()=>{const v=imageChoices[Number(select.value)];setImage(v.slide,v.caption,v.options);check.checked=true};
+    select.onchange=()=>{const v=imageChoices[Number(select.value)];row.assetId=v.id;setImage(v.slide,v.caption,v.options);check.checked=true;updateSelection()};
     card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны или лучший вариант не помещается. Выберите изображение и отметьте слайд.'),select);
    }
    layout.onchange=show;setImage(next,caption,nextOptions);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
@@ -211,8 +228,8 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(!current())return null;
   // Generation order may differ from presentation order. Review always follows the deck.
   [...list.children].sort((a,b)=>Number(a.dataset.slideIndex)-Number(b.dataset.slideIndex)).forEach(card=>list.append(card));
-  stopButton.disabled=true;accept.disabled=!rows.length;skip.disabled=false;status([`Предложено иллюстраций: ${rows.length} из ${limit}; подходящих слайдов: ${entries.length}. Общий лимит данных изображений: 2 МБ. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n'));
-  return await new Promise(resolve=>{session.resolve=resolve;const finish=use=>{if(!current()){by('genmsg').textContent='Настройки или проект изменились. Повторите создание.';resolve(null);return;}const selected=use?rows.filter(r=>r.check.checked):[];const result=validate({...deck,slides:deck.slides.map((s,i)=>selected.find(r=>r.i===i)?.next||s)});resolve({deck:result,report:`Иллюстрации: добавлено ${selected.length}, замечаний ${errors.length}. Синтетические изображения не подтверждают факты.`});};accept.onclick=()=>finish(true);skip.onclick=()=>finish(false);});
+  stopButton.disabled=true;skip.disabled=false;reviewStatus=[`Предложено иллюстраций: ${rows.length} из ${limit}; подходящих слайдов: ${entries.length}. Общий лимит данных изображений: 2 МБ. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n');reviewReady=true;updateSelection();
+  return await new Promise(resolve=>{session.resolve=resolve;const finish=use=>{if(use&&selectedImageConflicts(rows).length){updateSelection();return;}if(!current()){by('genmsg').textContent='Настройки или проект изменились. Повторите создание.';resolve(null);return;}const selected=use?rows.filter(r=>r.check.checked):[];const result=validate({...deck,slides:deck.slides.map((s,i)=>selected.find(r=>r.i===i)?.next||s)});resolve({deck:result,report:`Иллюстрации: добавлено ${selected.length}, замечаний ${errors.length}. Синтетические изображения не подтверждают факты.`});};accept.onclick=()=>finish(true);skip.onclick=()=>finish(false);});
  }finally{active=null;window.creationImagesBusy=false;for(const [el,value] of disabled)el.disabled=value;panel.hidden=true;list.replaceChildren();accept.onclick=skip.onclick=null;accept.disabled=skip.disabled=stopButton.disabled=true;}
 };
 })();
