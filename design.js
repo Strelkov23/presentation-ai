@@ -604,7 +604,7 @@ function compositionOptions(source,i,baseTheme){
    let count=0;
    for(const option of api?.candidates({...base,theme:baseTheme},baseTheme,api.builtInLayouts(),i)||[]){
     const before=result.length;add(option.label,option.next);
-    if(result.length>before&&++count>=2)break;
+    if(result.length>before&&++count>=4)break;
    }
   }
   for(const [art,label] of styles){

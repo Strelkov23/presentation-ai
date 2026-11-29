@@ -127,6 +127,33 @@
    }
    add('Асимметричная композиция · '+n,n,header(),asymmetric,'line');
   }
+  // Additional genuinely different reading paths: side headings, featured
+  // first thesis, and a narrow centered text column. No invented captions.
+  add('Заголовок справа',1,box(59,19,35,57,34,180),[box(6,23,46,49,26)],'line');
+  add('Вертикальная редакционная колонка',1,box(21,12,58,22,32,180),[box(24,41,52,40,26)],'rail');
+  for(let n=2;n<=6;n++){
+   const columns=n>=4?2:1,levels=Math.ceil(n/columns),height=(64-(levels-1)*3)/levels,side=[];
+   for(let j=0;j<n;j++){
+    const row=Math.floor(j/columns),col=j%columns,w=columns===1?57:27;
+    side.push(box(37+col*30,20+row*(height+3),w,height,n>=4?19:22,240));
+   }
+   add('Боковой заголовок · '+n,n,box(6,20,27,64,30,180),side,'line');
+   const featured=[];
+   if(n<=3){
+    featured.push(box(6,35,44,48,25,320));
+    const height=(48-(n-2)*3)/(n-1);
+    for(let j=1;j<n;j++)featured.push(box(54,35+(j-1)*(height+3),40,height,21,240));
+   }else{
+    featured.push(box(6,34,88,17,23,320));
+    const rows=Math.ceil((n-1)/2),height=(31-(rows-1)*2)/rows;
+    for(let j=0;j<n-1;j++){
+     const row=Math.floor(j/2),col=j%2;
+     const last=j===n-2&&j%2===0;
+     featured.push(box(6+col*45,55+row*(height+2),last?88:43,height,n===6?17:20,240));
+    }
+   }
+   add('Главный тезис и детали · '+n,n,header(),featured,n>=4?'line':'card');
+  }
   return out;
  }
  function candidates(source,theme,layouts,index=0){

@@ -16,6 +16,7 @@ with sync_playwright() as pw:
         const s=source(n),options=api.candidates(s,t,bank);
         const geometry=x=>JSON.stringify(x.next.elements.filter(e=>e.kind==='text').map(e=>[e.x,e.y,e.w,e.h]));
         counts.push({n,valid:options.length,unique:new Set(options.map(geometry)).size,
+          additional:options.filter(x=>/^(Заголовок справа|Вертикальная редакционная колонка|Боковой заголовок|Главный тезис)/.test(x.label)).length,
           intact:options.every(x=>isSafeVisualTransformation(s,x.next)&&x.next.notes===s.notes)});
         all.push(...options.map(x=>x.next));
       }
@@ -30,8 +31,9 @@ with sync_playwright() as pw:
           builtInCount:generated.builtInCount,unchanged:JSON.stringify(project)===old,
           retained:generated.deck.slides.every((s,i)=>s.body===deck.slides[i].body&&s.source===deck.slides[i].source)};
     }""")
-    assert result['defined']==18 and result['distinct']==18,result
-    assert all(c['valid']>=2 and c['unique']>=2 and c['intact'] for c in result['counts']),result['counts']
+    assert result['defined']==30 and result['distinct']==30,result
+    assert all(c['valid']>=3 and c['unique']>=3 and c['intact'] for c in result['counts']),result['counts']
+    assert all(c['additional']>=1 for c in result['counts']),result['counts']
     assert result['structured'] and result['manual'] and result['unchanged'] and result['retained'] and result['builtInCount']>=1,result
     slides=result['all']
     page.evaluate('(slides)=>{project=validate({theme:themes[0],slides});selected=0;changed()}',slides)
@@ -41,4 +43,4 @@ with sync_playwright() as pw:
         values=[getattr(sh,'text','') for sh in exported.shapes]
         assert all(v in values for v in [s['heading'],s['source'],*s['body'].splitlines()]),values
     browser.close()
-    print('PASS: 18 native catalog geometries, default composition selection, content and native PPTX')
+    print('PASS: 30 native catalog geometries, default composition selection, content and native PPTX')
