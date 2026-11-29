@@ -2,6 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 from io import BytesIO
+from base64 import b64encode
 from copy import deepcopy
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'benchmarks'))
 from pptx import Presentation
@@ -13,10 +14,18 @@ from export_check import check_pptx, chart_rows
 
 class ExportCheckTest(unittest.TestCase):
     def setUp(self):
+        def picture(color):
+            buf=BytesIO()
+            Image.new('RGB',(16,16),color).save(buf,format='PNG')
+            return buf.getvalue()
+        self.image=picture('white')
+        self.other_image=picture('black')
+        self.data='data:image/png;base64,'+b64encode(self.image).decode('ascii')
+        self.other_data='data:image/png;base64,'+b64encode(self.other_image).decode('ascii')
         self.deck={'slides':[
             {'layout':'body','heading':'Тема','body':'Первый тезис\nВторой тезис','source':'Источник','notes':'Заметки докладчика'},
             {'layout':'chart','heading':'Динамика','body':'А | 1 234,5\nБ | 0\nВ | −2,5'},
-            {'layout':'free','elements':[{'kind':'text','text':'Иллюстрация'},{'kind':'photo','image':'example'},{'kind':'text','text':'Скрытый текст','hidden':True}]}
+            {'layout':'free','elements':[{'kind':'text','text':'Иллюстрация'},{'kind':'photo','image':self.data,'alt':'Белый квадрат'},{'kind':'text','text':'Скрытый текст','hidden':True}]}
         ]}
         p=Presentation()
         def add_text(slide,value):
@@ -28,8 +37,8 @@ class ExportCheckTest(unittest.TestCase):
         data=CategoryChartData();data.categories=['А','Б','В'];data.add_series('Показатель',[1234.5,0,-2.5])
         s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED,Inches(1),Inches(1),Inches(5),Inches(3),data)
         s=p.slides.add_slide(p.slide_layouts[6]);add_text(s,'Иллюстрация')
-        png=BytesIO();Image.new('RGB',(16,16),'white').save(png,format='PNG');png.seek(0)
-        s.shapes.add_picture(png,Inches(1),Inches(2))
+        shape=s.shapes.add_picture(BytesIO(self.image),Inches(1),Inches(2))
+        shape._element.nvPicPr.cNvPr.set('descr','Белый квадрат')
         buf=BytesIO();p.save(buf);self.payload=buf.getvalue()
     def test_complete(self):
         r=check_pptx(self.payload,self.deck)
@@ -37,6 +46,7 @@ class ExportCheckTest(unittest.TestCase):
         self.assertEqual(r['actual_count'],3)
         self.assertTrue(r['slides'][1]['chart_match'])
         self.assertTrue(r['slides'][0]['notes_present'])
+        self.assertTrue(r['slides'][2]['picture_match'])
     def test_missing_fields(self):
         for key,value in [('heading','Другая тема'),('notes','Другие заметки'),('source','Другой источник'),('body','Отсутствующий тезис')]:
             with self.subTest(key=key):
@@ -48,8 +58,29 @@ class ExportCheckTest(unittest.TestCase):
                 deck=deepcopy(self.deck);deck['slides'][1]['body']=body
                 self.assertFalse(check_pptx(self.payload,deck)['pass'])
     def test_picture_count(self):
-        deck=deepcopy(self.deck);deck['slides'][2]['elements'].append({'kind':'photo','image':'other'})
+        deck=deepcopy(self.deck);deck['slides'][2]['elements'].append({'kind':'photo','image':self.other_data})
         self.assertFalse(check_pptx(self.payload,deck)['pass'])
+    def test_same_count_wrong_image_or_description(self):
+        for key,value in [('image',self.other_data),('alt','Неверное описание')]:
+            with self.subTest(key=key):
+                deck=deepcopy(self.deck)
+                deck['slides'][2]['elements'][1][key]=value
+                result=check_pptx(self.payload,deck)
+                self.assertFalse(result['pass'],result)
+                row=result['slides'][2]
+                self.assertEqual(row['pictures'],row['expected_pictures'])
+                self.assertFalse(row['picture_match'])
+
+    def test_standard_picture_and_default_description(self):
+        p=Presentation()
+        slide=p.slides.add_slide(p.slide_layouts[6])
+        shape=slide.shapes.add_picture(BytesIO(self.image),Inches(1),Inches(2))
+        shape._element.nvPicPr.cNvPr.set('descr','Иллюстрация')
+        buf=BytesIO();p.save(buf)
+        result=check_pptx(buf.getvalue(),{'slides':[{'layout':'image','image':self.data}]})
+        self.assertTrue(result['pass'],result)
+        self.assertTrue(result['slides'][0]['picture_match'])
+    
     def test_corrupt_and_wrong_count(self):
         self.assertFalse(check_pptx(b'broken',self.deck)['pass'])
         self.assertFalse(check_pptx(self.payload,{'slides':self.deck['slides'][:2]})['pass'])
