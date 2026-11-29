@@ -35,6 +35,9 @@ assert.equal(calls[1].path,'/api/public/generate');
 const body=JSON.parse(calls[1].opts.body);
 assert.ok(!('model' in body)&&!('project' in body));
 assert.throws(()=>PresentationHostedAI.checkSlides({slides:slides.slice(1)},5));
+await PresentationHostedAI.generate({topic:'Повторный запрос',count:5});
+assert.equal(calls.length,3);assert.equal(calls[2].path,'/api/public/generate');
+await PresentationHostedAI.status();assert.equal(calls.length,4);
 console.log('PASS: server-only generation contract, no downloaded model or project payload');
 })().catch(e=>{console.error(e);process.exit(1)});
 """

@@ -1,18 +1,28 @@
 'use strict';
 (()=>{
  const enabled=window.PRESENTATION_HOSTED_CONFIG?.enabled===true && location.protocol==='https:';
- let controller=null;
+ let controller=null,readyAt=0,statusRequest=null;
  const api=async(path,body,signal)=>{
   const response=await fetch('/api/public/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
   let result;try{result=await response.json()}catch{throw Error('Сервер вернул некорректный ответ.')}
   if(!response.ok)throw Error(typeof result.error==='string'?result.error:'Сервер временно недоступен.');
   return result;
  };
- async function status(){
+ async function status(force=true){
   if(!enabled)throw Error('Серверный режим ещё не подключён.');
-  const d=await api('status',null,AbortSignal.timeout(8000));
-  if(d?.ready!==true)throw Error('Сервер ИИ пока не готов.');
-  return true;
+  // A short positive-only cache avoids redundant readiness round trips.
+  // Never cache a failure; the generate endpoint still checks the model.
+  if(!force&&readyAt&&Date.now()-readyAt<15000)return true;
+  if(statusRequest)return statusRequest;
+  statusRequest=(async()=>{
+   try{
+    const d=await api('status',null,AbortSignal.timeout(8000));
+    if(d?.ready!==true)throw Error('Сервер ИИ пока не готов.');
+    readyAt=Date.now();return true;
+   }catch(e){readyAt=0;throw e}
+   finally{statusRequest=null}
+  })();
+  return statusRequest;
  }
  function checkSlides(d,count){
   if(!Array.isArray(d?.slides)||d.slides.length!==count)throw Error('Сервер не завершил все слайды.');
@@ -33,13 +43,13 @@
   const timer=setTimeout(()=>c.abort(),570000);
   try{
    progress('Проверяем доступность сервера…');
-   await status();if(!active()||c.signal.aborted)throw Error('Создание отменено.');
+   await status(false);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    progress('ИИ создаёт презентацию на сервере…');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    return {slides:checkSlides(data,r.count),warning:'Презентация создана серверной моделью. Проверьте факты и источники.',report:data.report||null};
-  }catch(e){if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
+  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }
  window.PresentationHostedAI={enabled,status,generate,checkSlides,cancel:()=>controller?.abort()};

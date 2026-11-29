@@ -263,8 +263,9 @@ function filterSlideList(){
  let count=0;const th=$('thumbs');
  for(const b of th.querySelectorAll('.thumb')){
   const i=Number(b.dataset.slideIndex),s=project.slides[i];
-  const hay=[s.heading,s.kicker,s.body,s.notes,s.source,s.imageAlt,...(s.elements||[]).filter(o=>!o.hidden).map(o=>[o.text,o.alt].filter(Boolean).join(' '))].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е');
-  const visible=q.every(word=>hay.includes(word));b.hidden=!visible;b.closest('.slide-batch-tile').hidden=!visible;if(visible)count++;
+  // The unfiltered view needs no search index or text normalization.
+  const hay=q.length?[s.heading,s.kicker,s.body,s.notes,s.source,s.imageAlt,...(s.elements||[]).filter(o=>!o.hidden).map(o=>[o.text,o.alt].filter(Boolean).join(' '))].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е'):'';
+  const visible=!q.length||q.every(word=>hay.includes(word));if(b.hidden===visible)b.hidden=!visible;const tile=b.closest('.slide-batch-tile');if(tile.hidden===visible)tile.hidden=!visible;if(visible)count++;
  }
  $('slideSearchCount').textContent=q.length?count+' из '+project.slides.length+' · найдено':project.slides.length+' слайдов';
  $('clearSlideSearch').hidden=!$('slideSearch').value;
@@ -426,7 +427,12 @@ for(const k of ['kicker','heading','body','source','notes']){
  const input=$(k);
  input.addEventListener('input',()=>{
   const s=slide();if(s.layout==='free'&&k!=='notes')return;
-  s[k]=input.value;updateStage();persist()
+  if(s[k]===input.value)return;
+  s[k]=input.value;
+  // Speaker notes are not visible slide objects. Preserve selection and the
+  // canvas DOM on every keystroke; refresh only an active search if needed.
+  if(k==='notes'){if($('slideSearch').value.trim())filterSlideList();persist();return}
+  updateStage();persist()
  });
  if(k!=='notes')input.addEventListener('change',()=>{
   const s=slide();if(s.layout!=='free')return;
