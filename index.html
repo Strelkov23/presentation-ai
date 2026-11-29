@@ -964,6 +964,11 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 .public-studio #gen #createSources input[type=file]{padding:10px;background:white}
 .public-studio #gen #createSources input[type=file]::file-selector-button{border:1px solid #d5cdf4;border-radius:7px;background:#f2effe;color:#503ab9;font-weight:650;padding:7px 10px;margin-right:8px;cursor:pointer}
 .public-studio #gen #createAdvanced .create-options{background:white}
+.public-studio #gen .system-live-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
+.public-studio #gen .system-live-preview[hidden]{display:none}
+.public-studio #gen .system-live-preview .mini{padding:0;display:block;position:relative;pointer-events:none}
+.public-studio #gen .system-live-preview .slide{width:100%;height:auto;box-shadow:none}
+.public-studio #gen .system-live-preview p{grid-column:1/-1;margin:0;font-size:11px}
 .public-studio #gen .system-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .public-studio #gen .system-choice{display:grid;gap:7px;min-width:0;padding:8px;text-align:left;background:white;color:#243044;border:1px solid #dfe2eb;border-radius:10px}
 .public-studio #gen .system-choice[aria-pressed=true]{border-color:#5b46d8;box-shadow:0 0 0 2px #e4dcff}
@@ -1033,7 +1038,24 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   input.addEventListener('change',()=>{if(input.files?.length&&!input.disabled)by(by('material').value.trim()?'docappend':'docreplace').click()});
 
   const top=document.createElement('div');top.className='create-toprow';top.append(count,quick);
-  const preview=document.createElement('div');preview.className='quick-preview';const previewLabel=document.createElement('span');previewLabel.className='muted';previewLabel.textContent='Предпросмотр цветов';preview.append(previewLabel,themePreview);
+  const preview=document.createElement('div');preview.className='quick-preview';const previewLabel=document.createElement('span');previewLabel.className='muted';previewLabel.textContent='Предпросмотр оформления';preview.append(previewLabel,themePreview);
+  const livePreview=E('div','system-live-preview');livePreview.id='systemLivePreview';preview.append(livePreview);
+  let liveKey='';
+  function refreshLivePreview(){
+   const t=generatedTheme(),system=String(t.family||'').startsWith('system-'),title=resolveTopic()||'Название презентации';
+   const key=JSON.stringify([t,title]);
+   if(key===liveKey)return;liveKey=key;
+   livePreview.replaceChildren();livePreview.hidden=!system;themePreview.hidden=system;
+   if(!system)return;
+   const examples=[
+    {...blank(),layout:'title',heading:title,body:'',theme:t},
+    {...blank(),layout:'body',heading:'Ключевые направления',body:'Первый тезис\nВторой тезис\nТретий тезис',theme:t}
+   ];
+   for(const [i,s] of examples.entries()){
+    const mini=E('div','mini');mini.append(renderSlide(window.systemComposition(s,t,i)||s,-1));livePreview.append(mini);
+   }
+   const caption=E('p','muted','Стиль: '+t.name+' · образцы макетов, не готовое содержание');livePreview.append(caption);
+  }
   const gallery=E('div','system-gallery');gallery.id='systemGallery';
   const galleryHint=E('p','muted','Примеры обложек и содержательных слайдов. Выбор изменяет оформление новой презентации, а не текущий проект.');
   const galleryPanel=details('Посмотреть авторские стили',[galleryHint,gallery],'createStyleGallery');
@@ -1042,7 +1064,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
    ['system-studio','Студия','Выразительный контраст'],
    ['system-academic','Монография','Научная композиция']
   ];
-  function refreshGallerySelection(){for(const b of gallery.querySelectorAll('button[data-system]'))b.setAttribute('aria-pressed',String(by('genTheme').value===b.dataset.system))}
+  function refreshGallerySelection(){for(const b of gallery.querySelectorAll('button[data-system]'))b.setAttribute('aria-pressed',String(by('genTheme').value===b.dataset.system));refreshLivePreview()}
   function populateGallery(){
    if(gallery.children.length){refreshGallerySelection();return}
    for(const [id,title,desc] of choices){
@@ -1081,7 +1103,10 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   // Prevent starting generation before asynchronous import finishes.
   dialog.addEventListener('click',e=>{if((e.target.closest('#makeai')||e.target.closest('#make'))&&input.disabled){e.preventDefault();e.stopImmediatePropagation();genmsg.textContent='Файл ещё загружается. Дождитесь появления текста в исходном материале.';sourceDetails.open=true}},true);
   by('generate').addEventListener('click',()=>{syncStyle();sourceSummary();refresh()});
-  refresh();syncStyle();sourceSummary();
+  refresh();syncStyle();sourceSummary();refreshLivePreview();
+  for(const id of ['topic','material'])by(id).addEventListener('input',refreshLivePreview);
+  for(const id of ['genTheme','genGenre','genmode','genGradient','genArt'])by(id).addEventListener('change',refreshLivePreview);
+  by('generate').addEventListener('click',refreshLivePreview);
   dialog.querySelector(':scope > p').textContent='Укажите тему, выберите количество слайдов и стиль. Остальное сделает ИИ.';
   by('runtimeOpen').textContent='Статус ИИ';
   if(innerWidth>=851){const focus=by('focusStudio'),notes=by('notesToggle');if(focus?.getAttribute('aria-pressed')!=='true')focus?.click();if(notes?.getAttribute('aria-expanded')==='true')notes.click()}
