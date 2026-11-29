@@ -88,11 +88,12 @@ if(s.layout==='body'&&!s.image&&s.body&&!lines(s.body).some(r=>r.includes('|')||
 }
 const after=[...new Set(parts.flatMap((p,j)=>repairIssues(p,i+j)))];if(!actions.length||after.length>=before.length||!after.every(x=>before.includes(x)))return null;return {i,before,after,actions,parts}}
 // A purpose-built cover with the original title, subtitle and source retained.
-// Three coordinated design systems, with editable, content-preserving compositions.
-function systemComposition(s,t,i){
+// Five coordinated design systems, with editable, content-preserving compositions.
+function systemComposition(s,t,i,requestedVariant=null){
  const family=t.family||t.id;
  if(!['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(family)||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
  const cover=s.layout==='title',rows=lines(s.body);
+ const choice=Number.isInteger(requestedVariant)&&requestedVariant>=0&&requestedVariant<(rows.length===1?3:4)?requestedVariant:null;
  if(!cover&&(s.layout!=='body'||!rows.length||rows.length>3||s.body.length>325||rows.some(v=>v.includes('|')||v.includes('→'))))return null;
  const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),soft=mix(t.bg,t.ac,.22),on=accessible(ac,t.bg),tintFg=accessible(tint,fg);
  const shape=(kind,x,y,w,h,color)=>a.push({kind,x,y,w,h,color});
@@ -104,7 +105,32 @@ function systemComposition(s,t,i){
   if(font<min)valid=false;
   a.push({kind:'text',text:v,x,y,w,h,font,bold,color,align});
  };
- if(family==='system-journal'){
+ // Additional asymmetric geometries retain the palette and all slide fields.
+ // No numbering or implied chronology for unrelated statements.
+ if(!cover&&rows.length>1&&choice!==null&&choice>=2){
+  const inset=family==='system-atlas'?7:6;
+  if(family==='system-brief'){rect(0,0,100,8,ac);tx(s.kicker,inset,1,88,6,13,false,on,10)}
+  else{if(family==='system-atlas')rect(0,0,2,100,ac);else rect(inset,5,88,.5,ac);tx(s.kicker,inset,7,88,7,13,false,fg,10)}
+  tx(s.heading,inset,15,88,17,36,true,fg,22);
+  const panel=(v,x,y,w,h,primary)=>{
+   const fill=primary&&family==='system-studio'?ac:tint;
+   rect(x,y,w,h,fill);rect(x,y,w,1.1,primary?ac:soft);
+   tx(v,x+3,y+4,w-6,h-8,primary?29:26,primary,accessible(fill,primary&&family==='system-studio'?on:fg),17);
+  };
+  if(choice===2){
+   panel(rows[0],inset,36,43,47,true);
+   const h=(47-(rows.length-2)*3)/(rows.length-1);
+   rows.slice(1).forEach((v,j)=>panel(v,inset+47,36+j*(h+3),41,h,false));
+  }else if(rows.length===3){
+   panel(rows[0],inset,36,88,22,true);
+   panel(rows[1],inset,61,42,22,false);panel(rows[2],inset+46,61,42,22,false);
+  }else{
+   panel(rows[0],inset,36,88,22,true);
+   tx(rows[1],inset+12,63,76,19,27,false,fg,17);
+   rect(inset,62,2,21,ac);
+  }
+  rect(inset,89,88,.35,ac);tx(s.source,inset,92,88,5,11,false,fg,9);
+ }else if(family==='system-journal'){
   if(cover){
    rect(5,7,90,.5,ac);rect(5,92,90,.5,ac);rect(70,13,25,73,tint);
    shape('ellipse',74,19,17,30,soft);shape('ellipse',78,26,9,16,ac);rect(77,59,11,.6,ac);
@@ -116,7 +142,7 @@ function systemComposition(s,t,i){
    rect(6,5,88,.6,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,36,true,fg,22);
    if(rows.length===1){
-    const variant=i%3;
+    const variant=choice??i%3;
     if(variant===0){
      rect(6,36,88,49,tint);rect(9,39,82,.6,ac);
      tx(rows[0],11,43,78,35,32,false,tintFg,20);
@@ -127,7 +153,7 @@ function systemComposition(s,t,i){
      tx(rows[0],30,37,64,47,30,false,fg,20);
     }
    }
-   else if(i%2===0){const w=(88-(rows.length-1)*4)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+4);rect(x,39,w,.6,ac);tx(v,x+1,43,w-2,39,26,false,fg,17)})}
+   else if((choice??i%2)===0){const w=(88-(rows.length-1)*4)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+4);rect(x,39,w,.6,ac);tx(v,x+1,43,w-2,39,26,false,fg,17)})}
    else{const h=49/rows.length;rows.forEach((v,j)=>{const y=36+j*h;rect(6,y,2,h-2,ac);tx(v,11,y+1,81,h-2,28,false,fg,17)})}
    rect(6,88,88,.4,ac);tx(s.source,6,92,88,5,11,false,fg,9);
   }
@@ -141,12 +167,12 @@ function systemComposition(s,t,i){
    rect(5,6,3,7,ac);tx(s.kicker,11,6,83,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,37,true,fg,22);
    if(rows.length===1){
-    const variant=i%3;
+    const variant=choice??i%3;
     if(variant===0){rect(6,37,88,45,ac);tx(rows[0],11,41,78,37,34,true,on,20)}
     else if(variant===1){rect(6,37,88,1.2,ac);tx(rows[0],7,43,86,38,34,true,fg,20)}
     else{rect(6,36,88,48,tint);rect(6,36,2,48,ac);tx(rows[0],12,40,78,40,32,false,tintFg,20)}
    }
-   else if(i%2===0){const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,j===0?ac:tint);tx(v,9,y+1,82,h-4,27,j===0,j===0?on:tintFg,17)})}
+   else if((choice??i%2)===0){const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,j===0?ac:tint);tx(v,9,y+1,82,h-4,27,j===0,j===0?on:tintFg,17)})}
    else{const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,37,w,47,j===0?ac:tint);tx(v,x+2,41,w-4,39,25,j===0,j===0?on:tintFg,17)})}
    tx(s.source,6,92,88,5,11,false,fg,9);
   }
@@ -162,11 +188,11 @@ function systemComposition(s,t,i){
    rect(0,0,100,8,ac);tx(s.kicker,6,1,88,6,13,false,on,10);
    tx(s.heading,6,14,88,18,36,true,fg,22);
    if(rows.length===1){
-    const variant=i%3;
+    const variant=choice??i%3;
     if(variant===0){rect(6,36,88,47,tint);tx(rows[0],10,40,80,39,32,false,tintFg,20)}
     else if(variant===1){tx(rows[0],6,36,88,40,34,true,fg,20);rect(6,80,88,1.3,ac)}
     else{rect(6,36,22,47,ac);rect(32,36,62,47,tint);tx(rows[0],35,40,56,39,30,false,tintFg,20)}
-   }else if(i%2===0){
+   }else if((choice??i%2)===0){
     const w=(88-(rows.length-1)*3)/rows.length;
     rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,36,w,48,tint);rect(x,36,w,1.8,ac);tx(v,x+2,43,w-4,38,26,false,tintFg,17)});
    }else{
@@ -188,11 +214,11 @@ function systemComposition(s,t,i){
    tx(s.kicker,7,5,87,7,13,false,fg,10);
    tx(s.heading,7,15,87,17,36,true,fg,22);
    if(rows.length===1){
-    const variant=i%3;
+    const variant=choice??i%3;
     if(variant===0){rect(7,36,87,48,tint);tx(rows[0],11,40,79,40,32,false,tintFg,20)}
     else if(variant===1){rect(7,36,87,.6,ac);tx(rows[0],9,41,83,38,32,false,fg,20,'center')}
     else{rect(7,36,87,48,ac);tx(rows[0],12,40,77,40,30,false,on,20)}
-   }else if(i%2===0){
+   }else if((choice??i%2)===0){
     const w=(87-(rows.length-1)*4)/rows.length;
     rows.forEach((v,j)=>{const x=7+j*(w+4);rect(x,37,w,46,j%2?tint:soft);tx(v,x+2,41,w-4,38,25,false,accessible(j%2?tint:soft,fg),17)});
    }else{
@@ -210,7 +236,7 @@ function systemComposition(s,t,i){
    rect(6,5,88,.5,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,35,true,fg,22);
    if(rows.length===1){
-    const variant=i%3;
+    const variant=choice??i%3;
     if(variant===0){rect(6,35,88,47,tint);rect(6,35,1,47,ac);tx(rows[0],11,39,78,39,32,false,tintFg,20)}
     else if(variant===1){rect(8,38,84,.45,ac);rect(8,81,84,.45,ac);tx(rows[0],10,42,80,35,30,false,fg,20,'center')}
     else{rect(6,35,25,1.1,ac);tx(rows[0],7,40,86,42,32,false,fg,20)}
@@ -402,6 +428,16 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
      const n=lines(part.body).length,art=part.theme.art,key=art+':'+(n===1?'single':'multi');
      function* candidates(){
       const system=systemComposition(part,part.theme,i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
+      // Try other layouts within the selected design family before leaving it.
+      // The iterator stays lazy: the common first-fit case renders only once.
+      if(['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(part.theme.family||part.theme.id)&&n>=1&&n<=3){
+       const preferred=n===1?i%3:i%2;
+       const variants=n===1?[0,1,2]:[2,3,0,1];
+       for(const variant of variants.filter(v=>v!==preferred)){
+        const next=systemComposition(part,part.theme,i,variant);
+        if(next&&!repairIssues(next,i).length&&(!system||textSilhouette(next)!==textSilhouette(system)))yield {slide:next,kind:'system'};
+       }
+      }
       if($('genIcons')?.checked&&window.autoIconCandidate){
        const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);
        if(candidate&&safeVisual(part,candidate.slide,i)&&!repairIssues(candidate.slide,i).length)yield {slide:candidate.slide,kind:'icon',id:candidate.id};
@@ -501,6 +537,10 @@ function compositionOptions(source,i,baseTheme){
    if(seen.has(key)||JSON.stringify(source.elements)===key)return;
    seen.add(key);result.push({label,slide:next});
   };
+  if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
+   const n=lines(base.body).length;
+   if(n>=1&&n<=3)for(const v of (n===1?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v));
+  }
   for(const [art,label] of styles){
    const t=validTheme({...baseTheme,art}),candidate={...base,theme:t};
    if(base.layout==='title')add(label+' · обложка',editorialCover(candidate,t,i));
