@@ -194,9 +194,8 @@ def generate(data, *, cancel_check=None, transport=None):
             completion_prompt=(pipeline.completion_instruction(missing)+' '+pipeline.topic_guidance(fragments,genre)+' '+pipeline.genre_guidance(genre)+'\n'+
                 json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
                     'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments),
-                    **pipeline.completion_context(slides,count)},ensure_ascii=False))
-            options=pipeline.generation_options(count,temperature=0.1,prompt_chars=len(completion_prompt))
-            options['num_predict']=max(2000,missing*600)
+                    **pipeline.completion_context(slides,count)},ensure_ascii=False,separators=(',',':')))
+            options=pipeline.generation_options(missing,temperature=0.1,prompt_chars=len(completion_prompt),continuation=True)
             raw=call('/api/generate',{'model':model,'prompt':completion_prompt,'stream':False,
                 'format':pipeline.generation_schema(missing),'options':options})
             if not isinstance(raw,dict):raise ValueError('Некорректный ответ модели')
@@ -221,7 +220,7 @@ def generate(data, *, cancel_check=None, transport=None):
                 'Для обычных тезисов layout=body; comparison только с разделителем ---; process только со строками Название | Описание. '
                 +pipeline.topic_guidance(fragments,genre)+' '+pipeline.genre_guidance(genre)+'\n'
                 +json.dumps({'topic':topic,'audience':audience,'genre':genre,'task':task,'fragments':fragments,
-                    'draft':draft,'warnings':warnings,'review_targets':pipeline.outline_review_context([],slides,count)['targets'],'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False))
+                    'draft':pipeline.compact_review_draft(draft,slides,fragments),'warnings':warnings,'review_targets':pipeline.outline_review_context([],slides,count)['targets'],'required_terms':terms,'missing_numeric_evidence':pipeline.missing_numeric_evidence(slides,material,fragments)},ensure_ascii=False,separators=(',',':')))
             options=pipeline.generation_options(count,temperature=0.1,prompt_chars=len(repair_prompt))
             repaired_raw=call('/api/generate',{'model':model,'prompt':repair_prompt,'stream':False,
                 'format':pipeline.generation_schema(count),'options':options})
