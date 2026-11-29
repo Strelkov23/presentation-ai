@@ -35,7 +35,7 @@ function compactAnswerComplete(text,prompt){
   // Wait for two complete sentences, rather than a JSON delimiter the small
   // model may never emit. The main thread checks the complete answer.
   if(s.length<70||s.length>350||/^[{[]/u.test(s)||!/[.!?…]["»”)]?$/u.test(s))return false;
-  if(/(?:формат ответа|формат, который|пример(?:ных|ные)? предложени[йя]|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(s))return false;
+  if(/(?:формат(?:а|ом|е|у)?\s+ответа|формат(?:а|ом|е|у)?\s*,\s*котор(?:ый|ого|ым|ом)|пример(?:ных|ные)? предложени[йя]|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(s))return false;
   const sentences=s.replace(/^(?:конечно[!.]\s*|ответ\s*:\s*)/iu,'');
   if(sentences.length<70)return false;
   return (sentences.match(/[.!?…](?=\s|$)/gu)||[]).length>=2;

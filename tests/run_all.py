@@ -100,7 +100,12 @@ def main():
         results.append(row)
         print(f"{status.upper():7} {path.name} ({row['seconds']} s)", flush=True)
         if status != 'pass':
-            print(log.decode('utf-8', errors='replace')[-2500:], flush=True)
+            detail = log.decode('utf-8', errors='replace')
+            # Keep the actual assertion or syntax error when a long embedded
+            # JS command in CalledProcessError would otherwise bury it.
+            if len(detail) > 5000:
+                detail = detail[:2500] + '\n… middle omitted; full log in artifacts …\n' + detail[-2500:]
+            print(detail, flush=True)
         (output/'summary.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
     passed = sum(r['status']=='pass' for r in results)
     print(f'{passed}/{len(results)} test files passed. Real model quality is not certified.')

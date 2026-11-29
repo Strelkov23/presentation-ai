@@ -409,7 +409,7 @@
   if(!value||/^[{[]/u.test(value)||/(?:^|\n)(?:ЗАГОЛОВОК|ТЕЗИСЫ|ЦИТАТА|ЗАМЕТКИ)\s*:/iu.test(value))throw Error('Ответ не является обычным текстом.');
   // A short conversational acknowledgement is safe to remove; outlines,
   // format descriptions and slide-writing instructions are not answers.
-  if(/(?:формат, который|формат ответа|пример(?:ных|ные)? предложени[йя]|вот (?:два|три|несколько) (?:пример|вариант)|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(value))throw Error('Модель повторила задание вместо ответа.');
+  if(/(?:формат(?:а|ом|е|у)?\s*,\s*котор(?:ый|ого|ым|ом)|формат(?:а|ом|е|у)?\s+ответа|пример(?:ных|ные)? предложени[йя]|вот (?:два|три|несколько) (?:пример|вариант)|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(value))throw Error('Модель повторила задание вместо ответа.');
   value=value.replace(/^(?:конечно[!.]\s*|ответ\s*:\s*|тезисы\s*:\s*)/iu,'').trim();
   const rows=value.split(/\r?\n/u).map(s=>s.trim().replace(/^[-•]\s+/u,'')).filter(Boolean);
   if(!rows.length||rows.length>6||rows.some(s=>/^(?:вопрос|формат|задание|инструкция|пример ответа|план презентации)\s*:/iu.test(s)))throw Error('Модель повторила задание вместо ответа.');
