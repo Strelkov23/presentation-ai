@@ -6,6 +6,8 @@ operator preloads a fixed model in local Ollama. Do not expose Ollama publicly.
 import json
 import os
 import re
+import select
+import socket
 import threading
 import time
 from collections import deque
@@ -30,8 +32,10 @@ class Admission:
     def _cooldown(self, now):
         return 0.0 if self.last_start is None else max(0.0, self.min_interval - (now-self.last_start))
 
-    def acquire(self):
+    def acquire(self, cancelled=lambda: False):
         with self.cv:
+            if cancelled():
+                return False
             now = time.monotonic()
             if not self.running and not self.waiters and self._cooldown(now) <= 0:
                 self.running = True
@@ -46,7 +50,7 @@ class Admission:
                 while True:
                     now = time.monotonic()
                     remaining = deadline-now
-                    if remaining <= 0:
+                    if remaining <= 0 or cancelled():
                         return False
                     cooldown = self._cooldown(now)
                     if self.waiters[0] is ticket and not self.running and cooldown <= 0:
@@ -55,7 +59,8 @@ class Admission:
                         self.last_start = now
                         return True
                     delay = min(remaining, cooldown) if cooldown > 0 else remaining
-                    self.cv.wait(delay)
+                    # Poll disconnects even if the running request never notifies.
+                    self.cv.wait(min(delay, 0.25))
             finally:
                 if ticket in self.waiters:
                     self.waiters.remove(ticket)
@@ -133,6 +138,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try: self.wfile.write(raw)
         except (BrokenPipeError, ConnectionResetError): pass
+    def disconnected(self):
+        # The reverse proxy closes the upstream socket when its client leaves.
+        # Peek without consuming data; an already buffered request is not EOF.
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
+        except (ConnectionResetError, BrokenPipeError):
+            return True
+        except OSError:
+            return False
     def do_GET(self):
         if self.path != '/api/public/status':
             return self.reply(404,{'error':'Не найдено.'})
@@ -164,11 +179,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(422,{'error':'Некорректное задание.'})
         except OSError:
             return self.reply(408,{'error':'Превышено время получения запроса.'})
-        if not ADMISSION.acquire():
+        if not ADMISSION.acquire(self.disconnected):
+            if self.disconnected():
+                return
             return self.reply(429,{'error':'Все места заняты. Повторите запрос немного позже.'})
         try:
             try:
-                result = checked_result(server.generate(request), request['count'])
+                result = checked_result(server.generate(request, cancel_check=self.disconnected), request['count'])
+                if self.disconnected():
+                    return
+            except server.GenerationCancelled:
+                return
             except (ValueError,KeyError,TypeError):
                 return self.reply(422,{'error':'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
             except Exception:

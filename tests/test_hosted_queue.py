@@ -64,3 +64,17 @@ assert q.acquire()
 assert time.monotonic()-before>=.055
 q.release()
 print('PASS: bounded FIFO queue, overflow, expiry, cooldown and reusable slot')
+
+# A disconnected waiter must not retain a scarce queue position.
+q=Admission(max_waiters=1,wait_seconds=5,min_interval=0)
+assert q.acquire()
+stop=threading.Event(); result=[]
+t=threading.Thread(target=lambda:result.append(q.acquire(stop.is_set)))
+t.start(); until(lambda:q.snapshot()==(True,1))
+stop.set(); t.join(1.5)
+assert not t.is_alive() and result==[False],result
+assert q.snapshot()==(True,0)
+q.release()
+assert not q.acquire(stop.is_set)
+assert q.snapshot()==(False,0)
+print('PASS: cancelled queued requests release their position without running')
