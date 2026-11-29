@@ -28,6 +28,30 @@ with sync_playwright() as pw:
     assert page.locator('#slideSearchEmpty').is_visible()
     page.fill('#slideSearch','')
     assert page.locator('#thumbs .thumb').count()==100
+    # Measure work, not wall-clock timing: a keystroke must not scan 100 previews.
+    work=page.evaluate("""()=>{
+      const key=thumbnailVisualKey,filter=filterSlideList;
+      let scans=0,searches=0;
+      thumbnailVisualKey=(...args)=>{scans++;return key(...args)};
+      filterSlideList=(...args)=>{searches++;return filter(...args)};
+      try{
+        const before=[...document.querySelectorAll('#thumbs .mini .slide')];
+        const input=document.getElementById('body');
+        input.value='Новый текст текущего слайда';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        const after=[...document.querySelectorAll('#thumbs .mini .slide')];
+        const direct={scans,searches,changed:after.filter((n,i)=>n!==before[i]).length};
+        document.getElementById('slideSearch').value='Новый текст';
+        scans=searches=0;
+        input.value='Ещё один тезис';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        const filtered={scans,searches,noMatches:!!document.getElementById('slideSearchEmpty')};
+        document.getElementById('slideSearch').value='';
+        filterSlideList();
+        return {direct,filtered};
+      }finally{thumbnailVisualKey=key;filterSlideList=filter}
+    }""")
+    assert work=={'direct':{'scans':1,'searches':0,'changed':1},'filtered':{'scans':1,'searches':1,'noMatches':True}},work
     assert not errors,errors
     browser.close()
     print('PASS: 100-slide thumbnail reuse, navigation, reorder, and empty search')
