@@ -1,0 +1,51 @@
+"""Serverless package, strict routes, model projection and global quota with mocked binding."""
+import json,subprocess,sys,tempfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'deployment'/'cloudflare'))
+from package_pilot import package
+with tempfile.TemporaryDirectory() as tmp:
+    target=package(Path(tmp)/'pilot','https://presentation-ai-pilot.example.workers.dev',3)
+    cfg=json.loads((target/'wrangler.json').read_text())
+    assert cfg['assets']['run_worker_first'] is True
+    assert cfg['vars']['DAILY_CALLS']=='3' and cfg['ai']['binding']=='AI'
+    assert 'enabled:true' in (target/'public'/'hosted-config.js').read_text()
+    assert not (target/'public'/'server.py').exists()
+    assert 'Disallow: /' in (target/'public'/'robots.txt').read_text()
+script=r"""
+import assert from 'node:assert/strict';
+import worker,{DailyQuota,MODEL,payload,checkedOutput} from './deployment/cloudflare/worker.mjs';
+import {webcrypto} from 'node:crypto';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const origin='https://presentation-ai-pilot.example.workers.dev';
+const password='private-test-password-123456789';
+const headers={Authorization:'Basic '+btoa('pilot:'+password),Origin:origin,'Content-Type':'application/json'};
+const memory=new Map();
+const storage={transaction:async fn=>fn({get:async k=>memory.get(k),put:async(k,v)=>memory.set(k,v)})};
+const counter=new DailyQuota({storage});
+let calls=0;
+const env={PILOT_PASSWORD:password,PUBLIC_ORIGIN:origin,DAILY_CALLS:'3',
+ QUOTA:{idFromName:n=>n,get:n=>({fetch:(url,opts)=>counter.fetch(new Request(url,opts))})},
+ ASSETS:{fetch:async r=>{assert(!r.headers.has('Authorization'));return new Response('asset')}},
+ AI:{run:async(model,p)=>{calls++;assert.equal(model,MODEL);const d=JSON.parse(p.messages[1].content);assert.equal(p.response_format.type,'json_schema');if(d.count)return {response:{slides:Array.from({length:d.count},(_,i)=>({heading:'Тема '+i,body:i?'Тезис '+i:'',notes:'',quote:i===1?'Выпуск 120 тонн.':'несуществующая цитата'}))}};if(d.question)return {response:{answer:'Ответ'}};return {response:{text:'Выпуск 999 тонн.'}}}}
+};
+const send=(path,body,h=headers)=>worker.fetch(new Request(origin+'/api/public/'+path,{method:body?'POST':'GET',headers:h,...(body?{body:JSON.stringify(body)}:{})}),env);
+assert.equal((await worker.fetch(new Request(origin),{...env,PILOT_PASSWORD:''})).status,503);
+assert.equal((await send('status',null,{})).status,401);
+assert.equal((await worker.fetch(new Request(origin,{headers}),env)).status,200);
+assert.equal((await send('status')).status,200);
+assert.equal((await send('generate',{topic:'Тема',count:5,model:'other'})).status,422);
+assert.equal((await send('generate',{topic:'Тема',count:5},{...headers,Origin:'https://other.example'})).status,403);
+assert.equal(calls,0);
+const first=await send('generate',{topic:'Тема',count:5,material:'Выпуск 120 тонн.'});
+assert.equal(first.status,200);
+const deck=await first.json();assert.equal(deck.slides.length,5);assert(deck.slides[1].source.includes('120 тонн'));assert.equal(deck.slides[2].source,'');
+assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})).status,200);
+assert.equal((await send('revise-text',{original:'Выпуск 120 тонн.',instruction:'Уточни',limit:100})).status,422);
+assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})).status,429);
+assert.equal(calls,3);
+assert.throws(()=>checkedOutput('chat',{}, {response:{answer:'Текст'},finish_reason:'length'}));
+assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
+console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
+"""
+subprocess.run(['node','--input-type=module','-e',script],cwd=ROOT,check=True)

@@ -1,0 +1,45 @@
+"""Build a private Workers AI pilot package without deploying or using credentials."""
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'deployment'))
+from build_public import build,checked_origin
+
+def package(output,origin,daily_calls=10):
+    origin=checked_origin(origin)
+    if type(daily_calls) is not int or not 1<=daily_calls<=100:
+        raise ValueError('Daily calls must be between 1 and 100')
+    target=Path(output).resolve()
+    if target.exists() or target==ROOT or target in ROOT.parents:
+        raise ValueError('Choose a new directory')
+    target.parent.mkdir(parents=True,exist_ok=True)
+    stage=Path(tempfile.mkdtemp(prefix='.cloud-pilot-',dir=target.parent))
+    try:
+        build(stage/'public',origin,enable_ai=True,root=ROOT)
+        (stage/'public'/'robots.txt').write_text('User-agent: *\nDisallow: /\n',encoding='utf-8')
+        shutil.copyfile(Path(__file__).with_name('worker.mjs'),stage/'worker.mjs')
+        config={'name':'presentation-ai-pilot','main':'worker.mjs','compatibility_date':'2026-06-01',
+            'workers_dev':True,'preview_urls':False,
+            'assets':{'directory':'./public','binding':'ASSETS','run_worker_first':True},
+            'ai':{'binding':'AI'},
+            'durable_objects':{'bindings':[{'name':'QUOTA','class_name':'DailyQuota'}]},
+            'migrations':[{'tag':'v1','new_sqlite_classes':['DailyQuota']}],
+            'vars':{'PUBLIC_ORIGIN':origin,'DAILY_CALLS':str(daily_calls)},
+            'observability':{'enabled':False}}
+        (stage/'wrangler.json').write_text(json.dumps(config,indent=2)+'\n',encoding='utf-8')
+        if target.exists():raise ValueError('Destination already exists')
+        stage.rename(target)
+    finally:
+        if stage.exists():shutil.rmtree(stage)
+    return target
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--origin',required=True)
+    p.add_argument('--output',required=True)
+    p.add_argument('--daily-calls',type=int,default=10)
+    a=p.parse_args()
+    print(package(a.output,a.origin,a.daily_calls))
