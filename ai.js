@@ -143,12 +143,20 @@ function mode(){
 }
 async function request(path, options={}){
  if(!local)throw Error('Откройте Presentation AI через локальный сервер: Start-Presentation.cmd на Windows или python start.py.');
- let r;
- try{r=await fetch(path,{...options,signal:AbortSignal.timeout(options.method==='POST'?570000:6000),cache:'no-store'});}
- catch(e){if(e.name==='TimeoutError'||e.name==='AbortError')throw Error('Превышено время ожидания. Проверьте работу локального сервера и модели.');throw Error('Нет связи с локальным сервером. Проверьте, запущены ли Presentation AI и Ollama.');}
- let d;try{d=await r.json()}catch{throw Error('Локальный сервер вернул некорректный ответ. Проверьте адрес и перезапустите сервер.')}
- if(!r.ok)throw Error(typeof d?.error==='string'?d.error:'Ошибка локального сервера (HTTP '+r.status+')');
- return d;
+ const {signal:external,...rest}=options,c=new AbortController();
+ if(external?.aborted)throw Error('Запрос отменён.');
+ const abort=()=>c.abort();
+ external?.addEventListener('abort',abort,{once:true});
+ const timer=setTimeout(abort,rest.method==='POST'?570000:6000);
+ try{
+  let r;
+  try{r=await fetch(path,{...rest,signal:c.signal,cache:'no-store'})}
+  catch(e){if(c.signal.aborted)throw Error(external?.aborted?'Запрос отменён.':'Превышено время ожидания. Проверьте работу локального сервера и модели.');throw Error('Нет связи с локальным сервером. Проверьте, запущены ли Presentation AI и Ollama.')}
+  let d;try{d=await r.json()}catch{if(c.signal.aborted)throw Error(external?.aborted?'Запрос отменён.':'Превышено время ожидания.');throw Error('Локальный сервер вернул некорректный ответ. Проверьте адрес и перезапустите сервер.')}
+  if(c.signal.aborted)throw Error(external?.aborted?'Запрос отменён.':'Превышено время ожидания.');
+  if(!r.ok)throw Error(typeof d?.error==='string'?d.error:'Ошибка локального сервера (HTTP '+r.status+')');
+  return d;
+ }finally{clearTimeout(timer);external?.removeEventListener('abort',abort)}
 }
 function modelNames(d){
  if(!Array.isArray(d?.models)||d.models.some(n=>typeof n!=='string'))throw Error('Сервер вернул некорректный список моделей.');
@@ -587,7 +595,7 @@ ui('reviseRun').onclick=async()=>{
  revisionBusy=true;ui('reviseModels').disabled=true;refreshRevisionRun();renderRevisionHistory();invalidateRevision();revStatus('ИИ готовит правку текущего текста…');
  try{
   const body={instruction:input.instruction,original:input.value,limit:target.limit};
-  const d=hosted?await window.PresentationHostedAI.revise(body,abort.signal):await request('/api/revise-text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:input.model,...body})});
+  const d=hosted?await window.PresentationHostedAI.revise(body,abort.signal):await request('/api/revise-text',{method:'POST',signal:abort.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({model:input.model,...body})});
   if(!reviseDialog.open||input.serial!==revisionSerial)return;
   if(!revisionRequestMatches(input,revisionInputs())){revStatus('Текст, проект или параметры изменились. Ответ модели не применён.');return}
   if(!revisedSlide(revisionState.slide,target,d.text))throw Error('Неподходящий текст модели');
@@ -691,7 +699,7 @@ ui('batchRevisionRun').onclick=async()=>{
  const controller=new AbortController();batchAbort=controller;batchBusy=true;batchInvalidate();batchSync();batchStatus('ИИ готовит правки…');
  try{
   const body={instruction,targets};
-  const result=hostedRevision()?await window.PresentationHostedAI.reviseBatch(body,controller.signal):await request('/api/revise-batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,...body})});
+  const result=hostedRevision()?await window.PresentationHostedAI.reviseBatch(body,controller.signal):await request('/api/revise-batch',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({model,...body})});
   if(controller.signal.aborted||batchState!==state||!batchDialog.open||JSON.stringify(project)!==state.snapshot)return;
   const rows=batchCandidates(state.deck,targets,field,result.revisions);
   const root=ui('batchRevisionPreview');
