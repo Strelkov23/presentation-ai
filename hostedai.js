@@ -45,6 +45,16 @@
   })();
   return statusRequest;
  }
+ // Cancel the consumer immediately, without cancelling a shared readiness
+ // request which may also be used by an explicit connection check.
+ function awaitReady(signal){
+  if(signal.aborted)return Promise.reject(Error('Запрос отменён.'));
+  return new Promise((resolve,reject)=>{
+   const abort=()=>{signal.removeEventListener('abort',abort);reject(Error('Запрос отменён.'))};
+   signal.addEventListener('abort',abort,{once:true});
+   status(false).then(value=>{signal.removeEventListener('abort',abort);resolve(value)},error=>{signal.removeEventListener('abort',abort);reject(error)});
+  });
+ }
  function checkSlides(d,count){
   if(!Array.isArray(d?.slides)||d.slides.length!==count)throw Error('Сервер не завершил все слайды.');
   const headings=new Set(),bodies=new Set();
@@ -64,13 +74,13 @@
   const timer=setTimeout(()=>c.abort(),570000);
   try{
    progress('Проверяем доступность ИИ…');
-   await status(false);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
+   await awaitReady(c.signal);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    progress('ИИ создаёт презентацию. Можно отменить запрос.');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    return {slides:checkSlides(data,r.count),warning:'Презентация создана с ИИ. Проверьте факты и источники.',report:data.report||null};
-  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
+  }catch(e){if(!c.signal.aborted)readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }
  async function revise(r,signal,batch=false){
@@ -82,13 +92,13 @@
   signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,220000);
   try{
-   await status(false);if(c.signal.aborted)throw Error('Правка отменена.');
+   await awaitReady(c.signal);if(c.signal.aborted)throw Error('Правка отменена.');
    const result=await api(batch?'revise-batch':'revise-text',batch?{instruction:r.instruction,targets:r.targets.map(t=>({id:t.id,original:t.original,limit:t.limit}))}:{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
    if(c.signal.aborted)throw Error('Правка отменена.');
    if(batch){if(!Array.isArray(result?.revisions))throw Error('Некорректный список правок.');return {revisions:result.revisions};}
    if(typeof result?.text!=='string'||!result.text.trim()||result.text.length>r.limit)throw Error('Некорректный текст модели.');
    return {text:result.text,limitations:'Проверьте факты и смысл предложенной правки.'};
-  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
+  }catch(e){if(!c.signal.aborted)readyAt=0;if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
  async function chat(r,signal){
@@ -98,11 +108,11 @@
   const abort=()=>c.abort();signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,220000);
   try{
-   await status(false);if(c.signal.aborted)throw Error('Диалог отменён.');
+   await awaitReady(c.signal);if(c.signal.aborted)throw Error('Диалог отменён.');
    const result=await api('chat',{question:r.question,context:r.context,history:r.history.map(t=>({question:t.question,answer:t.answer}))},c.signal);
    if(c.signal.aborted||typeof result?.answer!=='string'||!result.answer.trim()||result.answer.length>2500)throw Error('Ответ не завершён.');
    return {answer:result.answer};
-  }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Диалог отменён или превышено время ожидания.');throw e}
+  }catch(e){if(!c.signal.aborted)readyAt=0;if(c.signal.aborted)throw Error('Диалог отменён или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
  window.PresentationHostedAI={enabled,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
