@@ -93,8 +93,9 @@ function systemComposition(s,t,i,requestedVariant=null){
  const family=t.family||t.id;
  if(!['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(family)||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
  const cover=s.layout==='title',rows=lines(s.body);
- const choice=Number.isInteger(requestedVariant)&&requestedVariant>=0&&requestedVariant<(rows.length===1?3:4)?requestedVariant:null;
- if(!cover&&(s.layout!=='body'||!rows.length||rows.length>3||s.body.length>325||rows.some(v=>v.includes('|')||v.includes('→'))))return null;
+ const dense=rows.length>=4;
+ const choice=Number.isInteger(requestedVariant)&&requestedVariant>=0&&requestedVariant<(rows.length===1||dense?3:4)?requestedVariant:null;
+ if(!cover&&(s.layout!=='body'||!rows.length||rows.length>6||s.body.length>(dense?420:325)||rows.some(v=>v.includes('|')||v.includes('→')||dense&&/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v))))return null;
  const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),soft=mix(t.bg,t.ac,.22),on=accessible(ac,t.bg),tintFg=accessible(tint,fg);
  const shape=(kind,x,y,w,h,color)=>a.push({kind,x,y,w,h,color});
  const rect=(x,y,w,h,color)=>shape('rect',x,y,w,h,color);
@@ -107,7 +108,46 @@ function systemComposition(s,t,i,requestedVariant=null){
  };
  // Additional asymmetric geometries retain the palette and all slide fields.
  // No numbering or implied chronology for unrelated statements.
- if(!cover&&rows.length>1&&choice!==null&&choice>=2){
+ if(!cover&&dense){
+  // The text order is preserved left-to-right, top-to-bottom. No artificial
+  // numbering, links, or inferred importance is added to the source material.
+  const variant=choice??i%3,inset=6,span=88;
+  if(family==='system-brief'){rect(0,0,100,8,ac);tx(s.kicker,inset,1,span,6,13,false,on,10)}
+  else if(family==='system-studio'){rect(inset,5,3,7,ac);tx(s.kicker,11,5,83,7,13,false,fg,10)}
+  else if(family==='system-atlas'){rect(0,0,2,100,ac);tx(s.kicker,inset,5,span,7,13,false,fg,10)}
+  else{rect(inset,5,span,.45,ac);tx(s.kicker,inset,7,span,7,13,false,fg,10)}
+  tx(s.heading,inset,15,span,16,35,true,fg,22);
+  const area={x:inset,y:35,w:span,h:49},gap=3;
+  function card(v,x,y,w,h,mode){
+   if(mode==='filled'){rect(x,y,w,h,tint);rect(x,y,w,.7,ac)}
+   else if(mode==='rail'){rect(x,y,1.1,h,ac)}
+   else{rect(x,y,w,.45,ac);rect(x,y+h-.45,w,.45,soft)}
+   tx(v,x+3,y+1.5,w-6,h-3,24,false,mode==='filled'?tintFg:fg,17);
+  }
+  if(variant===0){
+   const columns=rows.length===4?2:3,levels=Math.ceil(rows.length/columns);
+   const h=(area.h-(levels-1)*gap)/levels;
+   for(let j=0;j<levels;j++){
+    const count=Math.min(columns,rows.length-j*columns),w=(area.w-(count-1)*gap)/count;
+    for(let k=0;k<count;k++)card(rows[j*columns+k],area.x+k*(w+gap),area.y+j*(h+gap),w,h,'filled');
+   }
+  }else if(variant===1){
+   const levels=Math.ceil(rows.length/2),h=(area.h-(levels-1)*gap)/levels,w=(area.w-gap)/2;
+   rows.forEach((v,j)=>card(v,area.x+(j%2)*(w+gap),area.y+Math.floor(j/2)*(h+gap),w,h,'rail'));
+  }else{
+   // Stagger the proportions without changing the order or emphasizing a
+   // particular claim using font weight. Odd rows occupy the full width.
+   const levels=Math.ceil(rows.length/2),h=(area.h-(levels-1)*gap)/levels;
+   for(let j=0;j<levels;j++){
+    const k=j*2,y=area.y+j*(h+gap);
+    if(k+1===rows.length){card(rows[k],area.x,y,area.w,h,'rule');continue}
+    const left=(area.w-gap)*(j%2?.58:.42);
+    card(rows[k],area.x,y,left,h,'rule');
+    card(rows[k+1],area.x+left+gap,y,area.w-left-gap,h,'rule');
+   }
+  }
+  rect(inset,89,span,.35,ac);tx(s.source,inset,92,span,5,11,false,fg,9);
+ }else if(!cover&&rows.length>1&&choice!==null&&choice>=2){
   const inset=family==='system-atlas'?7:6;
   if(family==='system-brief'){rect(0,0,100,8,ac);tx(s.kicker,inset,1,88,6,13,false,on,10)}
   else{if(family==='system-atlas')rect(0,0,2,100,ac);else rect(inset,5,88,.5,ac);tx(s.kicker,inset,7,88,7,13,false,fg,10)}
@@ -430,9 +470,9 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced'}={}){
       const system=systemComposition(part,part.theme,i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
       // Try other layouts within the selected design family before leaving it.
       // The iterator stays lazy: the common first-fit case renders only once.
-      if(['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(part.theme.family||part.theme.id)&&n>=1&&n<=3){
-       const preferred=n===1?i%3:i%2;
-       const variants=n===1?[0,1,2]:[2,3,0,1];
+      if(['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(part.theme.family||part.theme.id)&&n>=1&&n<=6){
+       const preferred=n===1||n>=4?i%3:i%2;
+       const variants=n===1||n>=4?[0,1,2]:[2,3,0,1];
        for(const variant of variants.filter(v=>v!==preferred)){
         const next=systemComposition(part,part.theme,i,variant);
         if(next&&!repairIssues(next,i).length&&(!system||textSilhouette(next)!==textSilhouette(system)))yield {slide:next,kind:'system'};
@@ -539,7 +579,7 @@ function compositionOptions(source,i,baseTheme){
   };
   if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
    const n=lines(base.body).length;
-   if(n>=1&&n<=3)for(const v of (n===1?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v));
+   if(n>=1&&n<=6)for(const v of (n===1||n>=4?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v));
   }
   for(const [art,label] of styles){
    const t=validTheme({...baseTheme,art}),candidate={...base,theme:t};
