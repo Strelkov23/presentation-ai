@@ -30,7 +30,7 @@ window.creationImageArtDirection=imageArtDirection;window.creationImageShape=ima
 let active=null;
 window.creationImagesBusy=false;
 const status=t=>by('creationImageStatus').textContent=t;
-function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked]);}
+function signature(){return JSON.stringify([project,...['topic','material','count','genTheme','genArt','genRhythm','genGradient','genmode','aimodel','audience','genGenre','genTask','genTerms','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition'].map(id=>by(id).value),by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,window.PresentationTemplateGeometry?.generationToken?.()||[]]);}
 function eligible(s){return ['body','image'].includes(s.layout)&&!s.image&&!s.theme&&!s.elements?.length&&s.heading.trim()&&s.body.trim()&&s.body.length<=260&&lines(s.body).length<=5&&!lines(s.body).some(r=>r.includes('|')||r==='---');}
 // Select separated positions first; keep all remaining candidates as fallbacks.
 function spacedOrder(entries,limit,mode){
@@ -48,6 +48,26 @@ function spacedOrder(entries,limit,mode){
  return chosen;
 }
 window.creationImageOrder=spacedOrder;
+// Reserve a shared asset for a clearly stronger, confident slide match.
+// Equal or ambiguous claims remain available for explicit human selection.
+// Scores are lexical metadata signals, not recognition or factual evidence.
+function libraryReservations(entries,assets,rank){
+ const byAsset=new Map(),initial=new Map(),owners=new Map();
+ if(entries.length>40||assets.length>60)return {owners,initial};
+ for(const {i,s} of entries){
+  const result=rank(s,assets);initial.set(i,result);
+  const primary=result?.choice,score=primary?.match?.n;
+  if(primary?.a?.id==null||!Number.isFinite(score)||score<=0)continue;
+  const list=byAsset.get(primary.a.id)||[];
+  list.push({i,score});byAsset.set(primary.a.id,list);
+ }
+ for(const [id,list] of byAsset){
+  list.sort((a,b)=>b.score-a.score||a.i-b.i);
+  if(list.length===1||list[0].score-list[1].score>=3)owners.set(id,list[0].i);
+ }
+ return {owners,initial};
+}
+window.creationLibraryReservations=libraryReservations;
 function fits(s,theme,i){
  const host=E('div','designMeasure'),art=renderSlide({...s,theme:s.theme||theme},i);
  host.append(art);document.body.append(host);
@@ -179,19 +199,34 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value,composition=by('creationImageComposition').value;
   const generated=new Set(generatedIndices);
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
-  for(const {i,s} of spacedOrder(entries,limit,distribution)){
+  const order=spacedOrder(entries,limit,distribution);
+  const planningAssets=assets.filter(a=>validImage(a.data)&&a.data.length<=BUDGET);
+  // Only reserve within the preferred positions; fallback slides must not
+  // consume the budget of the requested illustration distribution.
+  const plan=libraryReservations(order.slice(0,limit),planningAssets,window.creationLibraryRank);
+  for(const {i,s} of order){
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
    let next=null,caption='',imageChoices=[],nextOptions=[],assetId=null;
-   if(assets.length){const ranked=window.creationLibraryRank(s,assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET));
+   if(assets.length){
+    const available=assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET);
+    const reserved=available.filter(a=>plan.owners.has(a.id)&&plan.owners.get(a.id)!==i);
+    const remaining=available.filter(a=>!plan.owners.has(a.id)||plan.owners.get(a.id)===i);
+    const prior=plan.initial.get(i);
+    const ranked=window.creationLibraryRank(s,remaining);
+    // If reserving an image changes the original preferred match, offer the
+    // alternatives for review instead of silently lowering the relevance bar.
+    const changedByReservation=reserved.length>0&&!!ranked.choice&&!!prior&&
+     (!prior.choice||prior.choice.a?.id!==ranked.choice.a?.id);
+    for(const [id,owner] of plan.owners)if(owner===i)plan.owners.delete(id);
     const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)return null;
      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
      const options=alternatives(candidate,deck.theme,i);if(!options.length)return null;
      return {id:a.id,label:a.name,slide:candidate,options,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
     };
-    const primary=makeCandidate(ranked.choice);
+    const primary=changedByReservation?null:makeCandidate(ranked.choice);
     if(primary){next=primary.slide;nextOptions=primary.options;assetId=primary.id;used.add(primary.id);caption=primary.caption}
     else{
-     const pool=ranked.choice?ranked.alternatives:ranked.candidates;
+     const pool=changedByReservation?[ranked.choice,...(ranked.alternatives||[])]:ranked.choice?ranked.alternatives:ranked.candidates;
      imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(Boolean);
      if(imageChoices.length){
       // Unconfirmed alternatives must not reserve assets for later slides.
@@ -221,7 +256,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
     imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
     select.onchange=()=>{const v=imageChoices[Number(select.value)];row.assetId=v.id;setImage(v.slide,v.caption,v.options);check.checked=true;updateSelection()};
-    card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны или лучший вариант не помещается. Выберите изображение и отметьте слайд.'),select);
+    card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны, лучший вариант не помещается или подходит другому слайду. Выберите изображение и отметьте слайд.'),select);
    }
    layout.onchange=show;setImage(next,caption,nextOptions);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
