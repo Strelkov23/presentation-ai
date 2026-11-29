@@ -64,7 +64,32 @@ for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'element
  }
  items[elementIndex]=validElements([{...item,[key]:key==='bold'?$(id).checked:$(id).value}])[0];changed()};
 $('stage').addEventListener('pointerdown',e=>{const node=e.target.closest('[data-element]');if(!node||slide().layout!=='free'||e.button!==0)return;e.preventDefault();elementIndex=Number(node.dataset.element);syncFree();const target=slide(),item=freeItems()[elementIndex],r=node.parentElement.getBoundingClientRect(),startX=e.clientX,startY=e.clientY,x=item.x,y=item.y;node.setPointerCapture(e.pointerId);const move=ev=>{item.x=Math.round(clamp(x+(ev.clientX-startX)/r.width*100,0,100-item.w,x)*10)/10;item.y=Math.round(clamp(y+(ev.clientY-startY)/r.height*100,0,100-item.h,y)*10)/10;node.style.left=item.x+'%';node.style.top=item.y+'%';$('elementX').value=item.x;$('elementY').value=item.y};const end=()=>{node.removeEventListener('pointermove',move);node.removeEventListener('pointerup',end);node.removeEventListener('pointercancel',end);if(slide()===target&&(item.x!==x||item.y!==y))changed()};node.addEventListener('pointermove',move);node.addEventListener('pointerup',end);node.addEventListener('pointercancel',end)});
-function exportFree(p,ppt,s,t,warn=()=>{}){for(const o of s.elements||[]){if(o.hidden)continue;const geo={x:o.x*13.333333/100,y:o.y*7.5/100,w:o.w*13.333333/100,h:o.h*7.5/100},transparency=100-effectOpacity(o);if(o.kind==='text'){if(transparency<100&&o.text.trim()){const fitted=exportTextFit(o.text,geo.w,geo.h,o.font,o.fontFace||t.font,o.bold,o),estimate=fitted.size;if(!fitted.fits)warn('Свободный текстовый объект может не поместиться даже при 8 pt.');const role=o.y>=87?'footer':o.y<15&&o.font>=20?'heading':o.y<15?'label':'body';warn(exportFontWarning(o.text,estimate,o.font,role));}p.addText(o.text,{...geo,fontFace:o.fontFace||t.font,fontSize:o.font,color:col(o.color),transparency,bold:o.bold,italic:!!o.italic,underline:o.underline?{style:'sng'}:false,align:o.align||'left',margin:0,fit:'shrink',valign:o.verticalAlign||'mid',lineSpacingMultiple:(o.lineSpacing??115)/100,charSpacing:o.letterSpacing??0});}else if(o.kind==='photo')p.addImage({data:o.image,...imageFit(o.image,geo.x,geo.y,geo.w,geo.h),transparency,altText:o.alt||'Иллюстрация'});else p.addShape(ppt.ShapeType[o.kind]||ppt.ShapeType.rect,{...geo,fill:{color:col(o.color),transparency},line:{color:col(o.color),transparency:100},...(shadowSpec[o.shadow]?{shadow:{...shadowSpec[o.shadow]}}:{})})}}
+function exportFree(p,ppt,s,t,warn=()=>{}){
+ for(const o of s.elements||[]){
+  if(o.hidden)continue;
+  const geo={x:o.x*13.333333/100,y:o.y*7.5/100,w:o.w*13.333333/100,h:o.h*7.5/100},transparency=100-effectOpacity(o);
+  if(o.kind==='text'){
+   const font=o.fontFace||t.font;
+   let actual=o.font;
+   if(transparency<100&&o.text.trim()){
+    const fitted=exportTextFit(o.text,geo.w,geo.h,o.font,font,o.bold,o);
+    // Write the measured size into the actual native text run. Relying on
+    // viewer-specific automatic shrinking produces inconsistent results.
+    actual=Math.min(o.font,fitted.size);
+    if(!fitted.fits)warn('Свободный текстовый объект может не поместиться даже при 8 pt.');
+    const role=o.y>=87?'footer':o.y<15&&o.font>=20?'heading':o.y<15?'label':'body';
+    const warning=exportFontWarning(o.text,actual,o.font,role);
+    if(warning)warn(warning);
+    else if(actual<o.font)warn('Размер шрифта свободного объекта при экспорте: '+o.font+' → '+actual+' pt.');
+   }
+   p.addText(o.text,{...geo,fontFace:font,fontSize:actual,color:col(o.color),transparency,bold:o.bold,italic:!!o.italic,underline:o.underline?{style:'sng'}:false,align:o.align||'left',margin:0,fit:'shrink',valign:o.verticalAlign||'mid',lineSpacingMultiple:(o.lineSpacing??115)/100,charSpacing:o.letterSpacing??0});
+  }else if(o.kind==='photo'){
+   p.addImage({data:o.image,...imageFit(o.image,geo.x,geo.y,geo.w,geo.h),transparency,altText:o.alt||'Иллюстрация'});
+  }else{
+   p.addShape(ppt.ShapeType[o.kind]||ppt.ShapeType.rect,{...geo,fill:{color:col(o.color),transparency},line:{color:col(o.color),transparency:100},...(shadowSpec[o.shadow]?{shadow:{...shadowSpec[o.shadow]}}:{})});
+  }
+ }
+}
 function syncEffects(o){$('elementOpacity').value=effectOpacity(o);$('elementOpacityValue').textContent=effectOpacity(o)+'%';$('elementItalic').checked=!!o.italic;$('elementUnderline').checked=!!o.underline;$('elementAlign').value=o.align||'left';$('elementFontFace').value=o.fontFace||'';$('elementLineSpacing').value=o.lineSpacing??115;$('elementLetterSpacing').value=o.letterSpacing??0;$('elementVerticalAlign').value=o.verticalAlign||'mid';$('elementShadow').value=o.shadow||'none';$('textEffects').hidden=o.kind!=='text';$('shapeEffects').hidden=o.kind==='text'||o.kind==='photo';$('photoEffects').hidden=o.kind!=='photo';$('photoAlt').value=o.alt||'';$('elementColor').disabled=o.kind==='photo';}
 for(const [key,id] of Object.entries({opacity:'elementOpacity',italic:'elementItalic',underline:'elementUnderline',align:'elementAlign',fontFace:'elementFontFace',lineSpacing:'elementLineSpacing',letterSpacing:'elementLetterSpacing',verticalAlign:'elementVerticalAlign',shadow:'elementShadow'}))$(id).onchange=()=>{const a=freeItems(),o=a[elementIndex];if(!o)return;const field=$(id);a[elementIndex]=validElements([{...o,[key]:field.type==='checkbox'?field.checked:field.value}])[0];changed()};
 $('elementOpacity').oninput=()=>{$('elementOpacityValue').textContent=$('elementOpacity').value+'%'};
