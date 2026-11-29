@@ -385,15 +385,94 @@ function revisedSlide(s,target,value){
 window.revisionTarget=revisionTarget;window.revisedSlide=revisedSlide;
 const reviseOpen=E('button','','Редактировать текст с предпросмотром');reviseOpen.id='reviseTextOpen';reviseOpen.type='button';ui('body').parentElement.after(reviseOpen);
 const reviseDialog=E('dialog');reviseDialog.id='reviseTextDialog';reviseDialog.setAttribute('aria-labelledby','reviseTextTitle');reviseDialog.style.cssText='width:min(980px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
-reviseDialog.innerHTML='<h2 id="reviseTextTitle">ИИ-редактор слайда</h2><p class="muted">Измените текст вручную или попросите ИИ. Композиция, изображения и заметки сохраняются. Цитаты и смысл необходимо проверить самостоятельно.</p><label for="reviseField">Что редактировать</label><select id="reviseField"></select><label for="reviseOriginal">Исходный текст</label><textarea id="reviseOriginal" readonly rows="4"></textarea><section id="revisionHistory" hidden aria-label="История правок" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0"><div class="actions" style="justify-content:space-between;align-items:center"><strong>Диалог правок</strong><button type="button" id="revisionHistoryClear">Очистить историю</button></div><div id="revisionHistoryList" role="log" aria-live="polite" style="max-height:300px;overflow:auto;display:grid;gap:8px;margin-top:8px"></div></section><label for="reviseInstruction">Задание ИИ</label><textarea id="reviseInstruction" maxlength="1000" rows="2" placeholder="Например: сделай формулировку яснее и короче"></textarea><div class="actions"><button type="button" id="reviseModels">Найти модели</button><select id="reviseModel" aria-label="Локальная модель"></select><button type="button" id="reviseRun">Предложить правку ИИ</button></div><label for="reviseNew">Новый текст (можно редактировать)</label><textarea id="reviseNew" rows="4"></textarea><div class="actions"><button type="button" id="revisePreview">Сравнить до / после</button><button type="button" id="reviseApply" class="primary" disabled>Применить правку</button><button type="button" id="reviseClose">Закрыть</button></div><p id="reviseStatus" role="status" aria-live="polite"></p><div id="revisePreviews" class="designPreviews"></div>';
+reviseDialog.innerHTML='<h2 id="reviseTextTitle">ИИ-редактор слайда</h2><p class="muted">Измените текст вручную или попросите ИИ. Композиция, изображения и заметки сохраняются. Цитаты и смысл необходимо проверить самостоятельно.</p><label for="reviseField">Что редактировать</label><select id="reviseField"></select><label for="reviseOriginal">Исходный текст</label><textarea id="reviseOriginal" readonly rows="4"></textarea><div style="margin:10px 0"><label><input id="revisionRemember" type="checkbox" style="width:auto"> Сохранять историю правок на этом устройстве</label><p id="revisionStorageStatus" class="muted" role="status"></p><button id="revisionClearAll" type="button">Очистить все диалоги</button></div><section id="revisionHistory" hidden aria-label="История правок" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0"><div class="actions" style="justify-content:space-between;align-items:center"><strong>Диалог правок</strong><button type="button" id="revisionHistoryClear">Очистить историю</button></div><div id="revisionHistoryList" role="log" aria-live="polite" style="max-height:300px;overflow:auto;display:grid;gap:8px;margin-top:8px"></div></section><label for="reviseInstruction">Задание ИИ</label><textarea id="reviseInstruction" maxlength="1000" rows="2" placeholder="Например: сделай формулировку яснее и короче"></textarea><div class="actions"><button type="button" id="reviseModels">Найти модели</button><select id="reviseModel" aria-label="Локальная модель"></select><button type="button" id="reviseRun">Предложить правку ИИ</button></div><label for="reviseNew">Новый текст (можно редактировать)</label><textarea id="reviseNew" rows="4"></textarea><div class="actions"><button type="button" id="revisePreview">Сравнить до / после</button><button type="button" id="reviseApply" class="primary" disabled>Применить правку</button><button type="button" id="reviseClose">Закрыть</button></div><p id="reviseStatus" role="status" aria-live="polite"></p><div id="revisePreviews" class="designPreviews"></div>';
 document.body.append(reviseDialog);
 let revisionState=null,revisionPreview=null,revisionSerial=0,revisionBusy=false,revisionAbort=null;
 const hostedRevision=()=>!local&&typeof window!=='undefined'&&window.PresentationHostedAI?.enabled===true;
 const revisionAvailable=()=>local||hostedRevision();
-// Private, bounded working history, scoped to this exact project snapshot,
-// slide and field. Never send earlier turns or retain text in persistent storage.
+// Private, bounded working history. Persistent storage is opt-in; only digests
+// and revision text are stored, never full project snapshots or model requests.
 const revisionThreads=new Map(),MAX_REVISION_THREADS=12,MAX_REVISION_TURNS=12;
 let revisionScope='';
+const REVISION_STORAGE='presentation-ai-revision-history-v1';
+let revisionStorageEpoch=0;
+function readRevisionStorage(){
+ try{
+  const raw=localStorage.getItem(REVISION_STORAGE);
+  if(!raw)return {enabled:false,threads:[]};
+  if(raw.length>900000)return {enabled:false,threads:[]};
+  const data=JSON.parse(raw);
+  if(data?.enabled!==true||!Array.isArray(data.threads))return {enabled:false,threads:[]};
+  const threads=data.threads.filter(t=>t&&typeof t.key==='string'&&/^[a-f0-9]{64}$/.test(t.key)&&Array.isArray(t.rows)).slice(-MAX_REVISION_THREADS).map(t=>({
+   key:t.key,rows:t.rows.filter(r=>r&&typeof r.instruction==='string'&&r.instruction.length<=1000&&typeof r.answer==='string'&&r.answer.length<=1500&&r.answer.trim()).slice(-MAX_REVISION_TURNS)
+  }));
+  return {enabled:true,threads};
+ }catch{return {enabled:false,threads:[]}}
+}
+const storageStatus=value=>ui('revisionStorageStatus').textContent=value;
+function writeRevisionStorage(data){
+ try{localStorage.setItem(REVISION_STORAGE,JSON.stringify(data));return true}
+ catch{storageStatus('Не удалось сохранить историю. Она доступна только в текущей вкладке.');return false}
+}
+async function revisionDigest(scope){
+ // Bound encoding cost on exceptionally large image-rich projects.
+ if(!scope||scope.length>16000000||typeof crypto==='undefined'||!crypto.subtle)return null;
+ try{
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope));
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+ }catch{return null}
+}
+function revisionStorageEnabled(){return !!ui('revisionRemember').checked}
+async function saveRevisionScope(scope,rows){
+ if(!revisionStorageEnabled()||!scope)return;
+ const epoch=revisionStorageEpoch,key=await revisionDigest(scope);
+ if(epoch!==revisionStorageEpoch||!revisionStorageEnabled())return;
+ if(!key){storageStatus('Для этого проекта постоянная история недоступна.');return}
+ const data=readRevisionStorage();
+ if(!data.enabled)return;
+ data.threads=data.threads.filter(t=>t.key!==key);
+ if(rows.length)data.threads.push({key,rows:rows.slice(-MAX_REVISION_TURNS)});
+ data.threads=data.threads.slice(-MAX_REVISION_THREADS);
+ if(writeRevisionStorage(data))storageStatus('История сохранена в этом браузере.');
+}
+async function restoreRevisionScope(scope){
+ if(!scope||!revisionStorageEnabled()||revisionThreads.has(scope))return;
+ const epoch=revisionStorageEpoch,serial=revisionSerial,initial=ui('reviseNew').value;
+ const key=await revisionDigest(scope);
+ if(epoch!==revisionStorageEpoch||scope!==revisionScope||serial!==revisionSerial||!revisionStorageEnabled()||revisionThreads.has(scope)||ui('reviseNew').value!==initial)return;
+ if(!key){storageStatus('Для этого проекта постоянная история недоступна.');return}
+ const rows=readRevisionStorage().threads.find(t=>t.key===key)?.rows||[];
+ const valid=rows.filter(r=>revisionState&&revisedSlide(revisionState.slide,revisionState.target,r.answer));
+ if(!valid.length)return;
+ revisionThreads.set(scope,valid);
+ while(revisionThreads.size>MAX_REVISION_THREADS)revisionThreads.delete(revisionThreads.keys().next().value);
+ ui('reviseNew').value=valid.at(-1).answer;
+ invalidateRevision();renderRevisionHistory();refreshRevisionRun();
+ storageStatus('История восстановлена из браузера.');
+}
+ui('revisionRemember').checked=readRevisionStorage().enabled;
+ui('revisionRemember').onchange=()=>{
+ revisionStorageEpoch++;
+ if(revisionStorageEnabled()){
+  if(!writeRevisionStorage({enabled:true,threads:readRevisionStorage().threads})){
+   ui('revisionRemember').checked=false;return
+  }
+  storageStatus('История будет сохраняться на этом устройстве.');
+  for(const [scope,rows] of revisionThreads)void saveRevisionScope(scope,rows);
+  void restoreRevisionScope(revisionScope);
+ }else{
+  try{localStorage.removeItem(REVISION_STORAGE);storageStatus('Сохранённая история удалена. Текущие диалоги доступны до закрытия вкладки.')}
+  catch{storageStatus('Не удалось удалить сохранённую историю. Очистите данные сайта в браузере.')}
+ }
+};
+ui('revisionClearAll').onclick=()=>{
+ if(revisionBusy)return;
+ revisionStorageEpoch++;revisionThreads.clear();
+ if(revisionStorageEnabled())writeRevisionStorage({enabled:true,threads:[]});
+ else try{localStorage.removeItem(REVISION_STORAGE)}catch{storageStatus('Не удалось очистить данные браузера.')}
+ renderRevisionHistory();
+ if(revisionState?.target){ui('reviseNew').value=revisionState.target.original;invalidateRevision();refreshRevisionRun()}
+};
 function revisionThread(){
  if(!revisionScope)return [];
  return revisionThreads.get(revisionScope)||[];
@@ -401,6 +480,8 @@ function revisionThread(){
 function renderRevisionHistory(){
  const list=ui('revisionHistoryList'),section=ui('revisionHistory'),rows=revisionThread();
  list.replaceChildren();section.hidden=!rows.length;
+ ui('revisionHistoryClear').disabled=ui('revisionClearAll').disabled=revisionBusy;
+ ui('revisionRemember').disabled=revisionBusy;
  for(const [i,row] of rows.entries()){
   const card=E('div','');card.style.cssText='border-top:1px solid var(--line);padding-top:8px;min-width:0;overflow-wrap:anywhere';
   const user=E('p','','Вы: '+row.instruction),assistant=E('p','','ИИ: '+row.answer);
@@ -419,9 +500,9 @@ function rememberRevision(input,answer){
  const rows=[...revisionThread(),{instruction:input.instruction,answer}].slice(-MAX_REVISION_TURNS);
  revisionThreads.delete(revisionScope);revisionThreads.set(revisionScope,rows);
  while(revisionThreads.size>MAX_REVISION_THREADS)revisionThreads.delete(revisionThreads.keys().next().value);
- renderRevisionHistory();
+ renderRevisionHistory();void saveRevisionScope(revisionScope,rows);
 }
-ui('revisionHistoryClear').onclick=()=>{if(revisionBusy)return;revisionThreads.delete(revisionScope);renderRevisionHistory()};
+ui('revisionHistoryClear').onclick=()=>{if(revisionBusy)return;revisionStorageEpoch++;revisionThreads.delete(revisionScope);void saveRevisionScope(revisionScope,[]);renderRevisionHistory();if(revisionState?.target){ui('reviseNew').value=revisionState.target.original;invalidateRevision();refreshRevisionRun()}};
 function revisionRequestMatches(before,after){return ['serial','snapshot','index','field','model','instruction','value'].every(k=>before[k]===after[k])}
 function revisionInputs(){return {serial:revisionSerial,snapshot:JSON.stringify(project),index:selected,field:ui('reviseField').value,model:ui('reviseModel').value||ui('aimodel').value,instruction:ui('reviseInstruction').value.trim(),value:ui('reviseNew').value}}
 function refreshRevisionRun(){ui('reviseRun').disabled=!revisionAvailable()||revisionBusy||revisionModelsBusy||!revisionState?.target||!ui('reviseNew').value.trim()||ui('reviseNew').value.length>revisionState.target.limit}
@@ -437,7 +518,7 @@ function resetRevisionTarget(){
  renderRevisionHistory();
  ui('reviseNew').maxLength=target?.limit||1;
  ui('revisePreview').disabled=!target;
- refreshRevisionRun();
+ refreshRevisionRun();void restoreRevisionScope(revisionScope);
  revStatus(target?((local?'Редактирование одного поля.':hostedRevision()?'ИИ предложит правку выбранного текста.':'Ручная правка доступна; ИИ сейчас не подключён.')+(target.mapping?.kind==='independent'?' Независимый объект: исходные поля не изменяются.':target.mapping?.kind==='label'?' Сохраните двоеточие в конце метки.':'')):'Выберите доступный текстовый объект. Неоднозначные совпадения защищены.');
 }
 reviseOpen.onclick=()=>{
