@@ -96,7 +96,8 @@ function createProjectStore(read,write,parse,serialize,initial){
 }
 const storage='presentation-ai-v1',projectStore=createProjectStore(()=>localStorage.getItem(storage),v=>localStorage.setItem(storage,v),v=>validate(JSON.parse(v)),JSON.stringify,initial());
 let project=projectStore.project,selected=0,shown=0;
-const history=[],future=[];let lastState=JSON.stringify(project),lastSelected=selected,scope='deck';
+const history=[],future=[];let lastState=JSON.stringify(project),lastSelected=selected,scope='deck',typingSession=null;
+const endTyping=()=>{typingSession=null};
 function notice(s){$('notice').textContent=s}
 function historyButtons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length}
 const storageAlert=E('section','notice'),storageMessage=E('p'),storageBackup=E('button','','Скачать сохранённую версию'),storageReplace=E('button','','Заменить сохранённую версию'),storageCurrent=E('button','','Скачать текущий проект'),storageRetry=E('button','','Повторить автосохранение'),storageOpen=E('button','','Открыть сохранённую версию');
@@ -134,8 +135,22 @@ function saveLocal(snapshot=JSON.stringify(project)){
 window.addEventListener('storage',e=>{if(e.key===storage||e.key===null){projectStore.externalChanged();updateStorageAlert()}});
 window.addEventListener('beforeunload',e=>{if(projectStore.dirty(JSON.stringify(project))){e.preventDefault();e.returnValue=''}});
 updateStorageAlert();
-function persist(save=true){const next=JSON.stringify(project);if(next!==lastState){history.push({data:lastState,selected:lastSelected});while(history.length>25||history.length>1&&history.reduce((sum,h)=>sum+h.data.length,0)>16000000)history.shift();future.length=0;lastState=next}lastSelected=selected;historyButtons();if(save)saveLocal(next)}
-function restore(from,to){if(!from.length)return;to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal()}
+function persist(save=true,typingField=null){
+ const next=JSON.stringify(project),now=performance.now(),current=project.slides[selected];
+ const merge=typingField!==null&&typingSession?.slide===current&&typingSession.field===typingField&&now-typingSession.at<=750&&lastSelected===selected&&history.length>0;
+ if(typingField===null)endTyping();
+ if(next!==lastState){
+  if(!merge){
+   history.push({data:lastState,selected:lastSelected});
+   let total=history.reduce((sum,h)=>sum+h.data.length,0);
+   while(history.length>25||history.length>1&&total>16000000)total-=history.shift().data.length;
+  }
+  typingSession=typingField!==null?{slide:current,field:typingField,at:now}:null;
+  future.length=0;lastState=next;
+ }
+ lastSelected=selected;historyButtons();if(save)saveLocal(next)
+}
+function restore(from,to){endTyping();if(!from.length)return;to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal()}
 $('undo').onclick=()=>restore(history,future);$('redo').onclick=()=>restore(future,history);
 function activeTheme(){return scope==='slide'?themeOf(slide()):project.theme}
 function applyTheme(t){if(scope==='slide')slide().theme={...t};else project.theme={...t};refresh();persist()}
@@ -301,7 +316,7 @@ function createThumbnail(s){
  const tile=E('div','slide-batch-tile'),button=E('button','thumb'),mini=E('div','mini'),caption=E('small'),label=E('label','slide-batch-check'),check=E('input');
  button.type='button';check.type='checkbox';button.draggable=true;
  const index=()=>project.slides.indexOf(s);
- button.onclick=()=>{const i=index();if(i<0)return;selected=i;lastSelected=i;refresh()};
+ button.onclick=()=>{const i=index();if(i<0)return;endTyping();selected=i;lastSelected=i;refresh()};
  button.ondragstart=e=>{const i=index();if(i<0){e.preventDefault();return}e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move'};
  button.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move'};
  button.ondrop=e=>{e.preventDefault();const raw=e.dataTransfer.getData('text/plain'),i=index();if(!/^\d+$/.test(raw)||i<0)return;const from=Number(raw);if(from<0||from>=project.slides.length||from===i)return;const [moved]=project.slides.splice(from,1);project.slides.splice(i,0,moved);selected=i;changed()};
@@ -450,18 +465,19 @@ function hint(){const l=slide().layout;$('bodylabel').textContent=l==='chart'?'�
 function refresh(){
  // Navigation without a document edit must update the undo anchor. A refresh
  // following a mutation must keep the previous anchor until persist records it.
- if(selected!==lastSelected&&JSON.stringify(project)===lastState)lastSelected=selected;
+ if(selected!==lastSelected){endTyping();if(JSON.stringify(project)===lastState)lastSelected=selected;}
  $('size').value=validSize(slide().size);$('imageSide').value=slide().imageSide||'left';$('imageAlt').value=slide().imageAlt||'';$('clearImage').disabled=!slide().image;for(const k of ['layout','kicker','heading','body','source','notes'])$(k).value=slide()[k];hint();themePanel();updateStage()}
 for(const k of ['kicker','heading','body','source','notes']){
  const input=$(k);
+ input.addEventListener('blur',endTyping);
  input.addEventListener('input',()=>{
   const s=slide();if(s.layout==='free'&&k!=='notes')return;
   if(s[k]===input.value)return;
   s[k]=input.value;
   // Speaker notes are not visible slide objects. Preserve selection and the
   // canvas DOM on every keystroke; refresh only an active search if needed.
-  if(k==='notes'){if($('slideSearch').value.trim())filterSlideList();persist();return}
-  updateStage(true);persist()
+  if(k==='notes'){if($('slideSearch').value.trim())filterSlideList();persist(true,k);return}
+  updateStage(true);persist(true,k)
  });
  if(k!=='notes')input.addEventListener('change',()=>{
   const s=slide();if(s.layout!=='free')return;
