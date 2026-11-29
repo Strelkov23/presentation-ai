@@ -317,6 +317,8 @@
   if(!candidates.length||!active())return {deck,added:false};
   const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length);
   const limit=illustrationLimit(deck.slides.length),usedSlots=new Set(),usedImages=new Set(),slides=deck.slides.slice();
+  // Include pre-existing image objects as well as ordinary image slides.
+  const usedBitmaps=new Set(deck.slides.flatMap(s=>[s.image,...(s.elements||[]).filter(o=>o.kind==='photo').map(o=>o.image)]).filter(v=>v&&validImage(v)));
   const sections=await loadImageSections(article,candidates);
   if(!active())return {deck,added:false,count:0};
   imageDiagnostic('image-section-context',{matchedFiles:sections.size});
@@ -333,6 +335,7 @@
     if(!active())break;
     image=await encodeLocalPhoto(blob,960,700000);
     if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
+    if(usedBitmaps.has(image.data)){imageDiagnostic('duplicate-image-skipped',{title:info.title});continue}
     imageDiagnostic('image-downloaded',{title:info.title,width:image.width,height:image.height});
    }catch(e){imageDiagnostic('image-download-failed',{title:info.title,message:String(e.message||e)});continue}
    const relevance=slot=>imageRelevance(info,slot,article,sections);
@@ -341,14 +344,17 @@
     const match=relevance({s,i});
     const relation=match.kind==='section'?'Изображение размещено в соответствующем разделе исходной статьи.':match.kind==='metadata'?'Подобрано по совпадениям в названии и описании; проверьте соответствие тезису.':'Общая иллюстрация к теме статьи, не к конкретному утверждению.';
     const credit=relation+'\nИллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
-    const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
-    const candidate={...s,layout:'image',image:image.data,imageAlt:((match.kind==='general'?'Общая иллюстрация к теме: ':'Иллюстрация к разделу статьи: ')+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
+    const notes=[s.notes,credit].filter(Boolean).join('\n\n');
+    // Keep the text source intact; the full image credit belongs in notes.
+    // If attribution would overflow the project schema, decline this slot.
+    if(notes.length>10000)continue;
+    const candidate={...s,layout:'image',image:image.data,imageAlt:((match.kind==='general'?'Общая иллюстрация к теме: ':'Иллюстрация к разделу статьи: ')+info.title).slice(0,200),notes};
     const options=window.creationImageAlternatives?.(candidate,theme,i)||[];
     if(!options.length){imageDiagnostic('layout-rejected',{slide:i+1,bodyLength:s.body.length});continue}
     const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
     const next=options[preferred]?.slide||options[0].slide;
     imageDiagnostic('illustration-embedded',{slide:i+1,title:info.title,layout:next.layout,relation:match.kind});
-    slides[i]=next;usedSlots.add(i);usedImages.add(key(info.title));break;
+    slides[i]=next;usedSlots.add(i);usedImages.add(key(info.title));usedBitmaps.add(image.data);break;
    }
   }
   if(!active())return {deck,added:false,count:0};
