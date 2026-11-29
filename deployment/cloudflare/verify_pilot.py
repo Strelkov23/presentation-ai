@@ -27,28 +27,36 @@ def verify(origin,password,opener=None):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code,error.headers,error.read(200001)
-    for path in ('/','/about.html','/api/public/status','/hosted-config.js'):
+    for path in ('/','/about','/about.html','/api/public/status','/hosted-config.js'):
         status,headers,_=get(path,False)
         if status!=401 or not headers.get('WWW-Authenticate','').startswith('Basic '):
-            raise RuntimeError('Pilot access is not protected: '+path)
+            raise RuntimeError(f'Unauthenticated {path}: HTTP {status}, expected Basic 401.')
     status,headers,raw=get('/api/public/status',True)
-    if status!=200 or json.loads(raw)!={'ready':True}:
-        raise RuntimeError('Pilot configuration is not ready.')
-    status,headers,raw=get('/hosted-config.js',True)
-    if status!=200 or b'enabled:true' not in raw or 'noindex' not in headers.get('X-Robots-Tag',''):
-        raise RuntimeError('Pilot frontend configuration is not ready.')
-    # Check the protection of HTML and the public-facing asset itself.
-    # This never invokes inference and sends no user material.
-    for path in ('/','/about.html','/hosted-config.js'):
+    if status!=200:
+        raise RuntimeError(f'Authenticated API status: HTTP {status}, expected 200.')
+    if json.loads(raw)!={'ready':True}:
+        raise RuntimeError('Authenticated API did not report readiness.')
+    # Cloudflare's default HTML handling serves about.html at /about
+    # and redirects /about.html. Verify the canonical URL directly, without
+    # following redirects or forwarding credentials to a different origin.
+    for path in ('/','/about','/hosted-config.js'):
         status,headers,raw=get(path,True)
-        if (status!=200 or 'noindex' not in headers.get('X-Robots-Tag','').lower()
-                or 'no-store' not in headers.get('Cache-Control','').lower()
-                or headers.get('X-Frame-Options','').upper()!='DENY'
-                or headers.get('X-Content-Type-Options','').lower()!='nosniff'
-                or headers.get('Referrer-Policy','').lower()!='no-referrer'):
-            raise RuntimeError('Pilot asset protection is incomplete: '+path)
-        if path in ('/','/about.html') and b'name="robots" content="noindex, nofollow"' not in raw:
+        if status!=200:
+            raise RuntimeError(f'Authenticated {path}: HTTP {status}, expected 200.')
+        checks={
+            'X-Robots-Tag':'noindex' in headers.get('X-Robots-Tag','').lower(),
+            'Cache-Control':'no-store' in headers.get('Cache-Control','').lower(),
+            'X-Frame-Options':headers.get('X-Frame-Options','').upper()=='DENY',
+            'X-Content-Type-Options':headers.get('X-Content-Type-Options','').lower()=='nosniff',
+            'Referrer-Policy':headers.get('Referrer-Policy','').lower()=='no-referrer',
+        }
+        missing=[name for name,ok in checks.items() if not ok]
+        if missing:
+            raise RuntimeError('Pilot asset protection is incomplete: '+path+'; '+', '.join(missing))
+        if path in ('/','/about') and b'name="robots" content="noindex, nofollow"' not in raw:
             raise RuntimeError('Pilot HTML indexing policy is incorrect: '+path)
+        if path=='/hosted-config.js' and b'enabled:true' not in raw:
+            raise RuntimeError('Pilot frontend configuration is not ready.')
     return True
 
 if __name__=='__main__':
@@ -59,7 +67,10 @@ if __name__=='__main__':
             verify(origin,password)
             print('PASS: protected site, configured API and enabled frontend (no inference calls).')
             break
-        except (RuntimeError,urllib.error.URLError,TimeoutError,json.JSONDecodeError):
+        except (RuntimeError,urllib.error.URLError,TimeoutError,json.JSONDecodeError) as error:
+            # Only our fixed path/status/header diagnostics are printed.
+            detail=str(error) if isinstance(error,RuntimeError) else type(error).__name__
+            print(f'Attempt {attempt+1}/5: {detail}',flush=True)
             if attempt==4:
-                raise SystemExit('Pilot verification failed; check deployment and access settings.')
+                raise SystemExit('Pilot verification failed: '+detail) from None
             time.sleep(5)
