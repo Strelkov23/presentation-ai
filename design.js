@@ -584,27 +584,27 @@ function compositionBase(s,i=0){
  return {...s,layout:s.cover===true||legacyCover?'title':'body',elements:[]};
 }
 window.compositionBase=compositionBase;
-function compositionOptions(source,i,baseTheme){
+function compositionOptions(source,i,baseTheme,{catalog=false}={}){
  const base=compositionBase(source,i);if(!base)return [];
  const previous=measurementCache;measurementCache=new Map();
  try{
   const result=[],seen=new Set(),styles=[['editorial','Редакционный'],['minimal','Минималистичный'],['bold','Контрастный']];
-  const add=(label,next)=>{
+  const add=(label,next,category='editorial')=>{
    if(!next||!safeVisual(source,next,i)||!visibleTextComplete(base,next)||repairIssues(next,i).some(w=>/контраст|обрез|наложен|не помеща|скрыт/iu.test(w)))return;
    const key=JSON.stringify(next.elements);
    if(seen.has(key)||JSON.stringify(source.elements)===key)return;
-   seen.add(key);result.push({label,slide:next});
+   seen.add(key);result.push({label,slide:next,category});
   };
   if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
    const n=lines(base.body).length;
-   if(n>=1&&n<=6)for(const v of (n===1||n>=4?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v));
+   if(n>=1&&n<=6)for(const v of (n===1||n>=4?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v),'system');
   }
   if(base.layout==='body'){
    const api=window.PresentationTemplateGeometry;
    let count=0;
    for(const option of api?.candidates({...base,theme:baseTheme},baseTheme,api.builtInLayouts(),i)||[]){
-    const before=result.length;add(option.label,option.next);
-    if(result.length>before&&++count>=4)break;
+    const before=result.length;add(option.label,option.next,'geometry');
+    if(result.length>before&&++count>=(catalog?12:4))break;
    }
   }
   for(const [art,label] of styles){
@@ -614,42 +614,78 @@ function compositionOptions(source,i,baseTheme){
    else{
     const variants=editorialVariantOrder(candidate,art);
     let count=0;
-    for(const v of variants){const before=result.length;add(label+' · композиция '+(count+1),window.editorialCandidate?.(candidate,t,v));if(result.length>before&&++count>=2)break}
+    for(const v of variants){const before=result.length;add(label+' · композиция '+(count+1),window.editorialCandidate?.(candidate,t,v));if(result.length>before&&++count>=(catalog?4:2))break}
    }
   }
-  if(base.layout==='body')for(const v of window.autoVisualOptions?.({...base,theme:baseTheme},baseTheme)||[])add('Инфографика · '+v.label,v.slide);
-  return result.slice(0,9);
+  if(base.layout==='body')for(const v of window.autoVisualOptions?.({...base,theme:baseTheme},baseTheme)||[])add('Инфографика · '+v.label,v.slide,'infographic');
+  return result.slice(0,catalog?36:9);
  }finally{measurementCache=previous}
 }
 window.slideCompositionOptions=compositionOptions;
 const compositionOpen=E('button','','Изменить композицию слайда');compositionOpen.id='compositionOpen';compositionOpen.type='button';
 $('body').parentElement.after(compositionOpen);
 const compositionDialog=E('dialog');compositionDialog.id='compositionDialog';compositionDialog.setAttribute('aria-labelledby','compositionTitle');compositionDialog.style.cssText='width:min(1100px,96vw);max-height:92vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
-compositionDialog.innerHTML='<h2 id="compositionTitle">Композиция текущего слайда</h2><p class="muted">Сравните разные макеты на одном содержании. Применяется только выбранный вариант. Ручные фигуры и их оформление могут быть заменены; текст, источники и заметки сохраняются. Слайды с фотографиями, защищёнными объектами и анимацией объектов не перестраиваются.</p><div id="compositionOriginal" style="max-width:520px;container-type:inline-size"></div><p id="compositionStatus" role="status"></p><div id="compositionChoices" class="designPreviews"></div><div class="actions"><button type="button" id="compositionCancel">Закрыть</button><button type="button" id="compositionApply" class="primary" disabled>Применить выбранный макет</button></div>';
+compositionDialog.innerHTML='<h2 id="compositionTitle">Композиция текущего слайда</h2><p class="muted">Сравните разные макеты на одном содержании. Применяется только выбранный вариант. Ручные фигуры и их оформление могут быть заменены; текст, источники и заметки сохраняются. Слайды с фотографиями, защищёнными объектами и анимацией объектов не перестраиваются.</p><div id="compositionOriginal" style="max-width:520px;container-type:inline-size"></div><div class="actions" style="align-items:center;margin-top:12px"><label for="compositionCategory">Категория</label><select id="compositionCategory" style="width:auto;max-width:100%"></select><label for="compositionSearch">Поиск макета</label><input id="compositionSearch" type="search" placeholder="Например, боковой заголовок" maxlength="80" style="flex:1;min-width:120px"></div><p id="compositionStatus" role="status" aria-live="polite"></p><div id="compositionChoices" class="designPreviews"></div><div class="actions" style="align-items:center"><button type="button" id="compositionPrev">Назад</button><span id="compositionPage" role="status"></span><button type="button" id="compositionNext">Далее</button></div><div class="actions"><button type="button" id="compositionCancel">Закрыть</button><button type="button" id="compositionApply" class="primary" disabled>Применить выбранный макет</button></div>';
 document.body.append(compositionDialog);
 let compositionState=null;
-compositionOpen.onclick=()=>{
- const source=slide(),index=selected,options=compositionOptions(source,index,themeOf(source));
- compositionState={snapshot:JSON.stringify(project),index,options,choice:-1,free:source.layout==='free'};
- $('compositionOriginal').replaceChildren(E('strong','','Исходный слайд'),renderSlide(source,-1));
- const root=$('compositionChoices');root.replaceChildren();$('compositionApply').disabled=true;
- $('compositionStatus').textContent=options.length?'Доступно вариантов: '+options.length+'. Выберите один.':'Не найдено безопасных вариантов. Возможные причины: ручные объекты, несовпадение видимого текста с исходными полями, длинный текст или ограничения макета.';
- for(const [j,o] of options.entries()){
-  const b=E('button','designPreviewCard');b.type='button';b.dataset.compositionIndex=String(j);b.setAttribute('aria-pressed','false');
+const compositionCategories={all:'Все макеты',system:'Фирменные',geometry:'Геометрические',editorial:'Редакционные',infographic:'Инфографика'};
+const compositionPageSize=6;
+function renderCompositionCatalog(){
+ const st=compositionState;if(!st)return;
+ const root=$('compositionChoices'),category=$('compositionCategory').value;
+ const words=$('compositionSearch').value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim().split(/\s+/u).filter(Boolean);
+ const matches=st.options.map((o,index)=>({o,index})).filter(({o})=>{
+  const label=o.label.toLocaleLowerCase('ru').replace(/ё/g,'е');
+  return (category==='all'||category===o.category)&&words.every(w=>label.includes(w));
+ });
+ const pages=Math.max(1,Math.ceil(matches.length/compositionPageSize));
+ st.page=Math.max(0,Math.min(pages-1,st.page));
+ const visible=matches.slice(st.page*compositionPageSize,(st.page+1)*compositionPageSize);
+ if(!matches.some(v=>v.index===st.choice))st.choice=-1;
+ root.replaceChildren();
+ $('compositionApply').disabled=st.choice<0;
+ $('compositionStatus').textContent=st.options.length?(matches.length?'Найдено: '+matches.length+' из '+st.options.length+' совместимых макетов.':'По фильтру ничего не найдено.'):'Не найдено безопасных вариантов. Возможные причины: ручные объекты, несовпадение видимого текста с исходными полями, длинный текст или ограничения макета.';
+ $('compositionPage').textContent=(st.page+1)+' / '+pages;
+ $('compositionPrev').disabled=st.page===0;$('compositionNext').disabled=st.page+1>=pages;
+ for(const {o,index} of visible){
+  const b=E('button','designPreviewCard');b.type='button';b.dataset.compositionIndex=String(index);
+  const mark=()=>{const active=st.choice===index;b.setAttribute('aria-pressed',String(active));b.style.outline=active?'2px solid #7651cf':''};
+  mark();
   b.append(E('strong','',o.label),renderSlide(o.slide,-1));b.onclick=()=>{
-   compositionState.choice=j;for(const btn of root.querySelectorAll('button[data-composition-index]')){const active=btn===b;btn.setAttribute('aria-pressed',String(active));btn.style.outline=active?'2px solid #7651cf':''}
+   if(compositionState!==st)return;st.choice=index;
+   for(const btn of root.querySelectorAll('button[data-composition-index]')){
+    const active=Number(btn.dataset.compositionIndex)===index;
+    btn.setAttribute('aria-pressed',String(active));btn.style.outline=active?'2px solid #7651cf':'';
+   }
    $('compositionApply').disabled=false;
   };root.append(b);
  }
- compositionDialog.showModal();
+}
+compositionOpen.onclick=()=>{
+ if(compositionDialog.open)return;
+ const source=slide(),index=selected,options=compositionOptions(source,index,themeOf(source),{catalog:true});
+ compositionState={snapshot:JSON.stringify(project),index,options,choice:-1,page:0,free:source.layout==='free'};
+ $('compositionOriginal').replaceChildren(E('strong','','Исходный слайд'),renderSlide(source,-1));
+ const filter=$('compositionCategory');filter.replaceChildren();
+ for(const [key,label] of Object.entries(compositionCategories)){
+  if(key!=='all'&&!options.some(o=>o.category===key))continue;
+  filter.append(new Option(label,key));
+ }
+ filter.value='all';$('compositionSearch').value='';
+ renderCompositionCatalog();compositionDialog.showModal();
 };
+$('compositionCategory').onchange=$('compositionSearch').oninput=()=>{
+ if(!compositionState)return;compositionState.page=0;compositionState.choice=-1;renderCompositionCatalog();
+};
+$('compositionPrev').onclick=()=>{if(compositionState){compositionState.page--;renderCompositionCatalog()}};
+$('compositionNext').onclick=()=>{if(compositionState){compositionState.page++;renderCompositionCatalog()}};
 $('compositionCancel').onclick=()=>compositionDialog.close();
 $('compositionApply').onclick=()=>{
  const st=compositionState;if(!st||st.choice<0||selected!==st.index||JSON.stringify(project)!==st.snapshot){notice('Проект изменился. Откройте подбор заново.');compositionDialog.close();return}
  if(st.free&&!confirm('Заменить фигуры и оформление текущего свободного слайда? Текст сохраняется.'))return;
  project.slides[st.index]=st.options[st.choice].slide;compositionDialog.close();changed();notice('Композиция изменена. Отмена — одним действием.');
 };
-compositionDialog.addEventListener('close',()=>{compositionState=null;$('compositionChoices').replaceChildren();$('compositionOriginal').replaceChildren()});
+compositionDialog.addEventListener('close',()=>{if(compositionDialog.open)return;compositionState=null;$('compositionChoices').replaceChildren();$('compositionOriginal').replaceChildren()});
 
 function reviewWarnings(s,i){const out=[...inspect(s),...structural(s),...visibleIssues(s,i)];
  const visibleText=s.layout==='free'?(s.elements||[]).filter(o=>!o.hidden&&o.kind==='text'&&(o.opacity??100)>0).map(o=>o.text).join('\n'):[s.kicker,s.heading,s.body].join('\n');
