@@ -165,15 +165,39 @@ function recommendImageLayout(s,options,i){
 }
 window.recommendCreationImageLayout=recommendImageLayout;
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
-function selectedImageConflicts(rows){
- const first=new Map(),pairs=[];
- for(const row of rows.filter(r=>r.check.checked).sort((a,b)=>a.i-b.i)){
-  if(row.assetId==null)continue;
-  if(first.has(row.assetId))pairs.push([first.get(row.assetId)+1,row.i+1]);
-  else first.set(row.assetId,row.i);
- }
- return pairs;
+// Embedded bitmaps may have multiple library IDs or Commons file names.
+// Compare complete encoded image values, never partial hashes or names.
+// Exact duplicates only: resized or visually similar files may differ.
+function embeddedImages(s){
+ const result=[];
+ if(validImage(s?.image))result.push(s.image);
+ for(const o of s?.elements||[])if(o.kind==='photo'&&validImage(o.image))result.push(o.image);
+ return [...new Set(result)];
 }
+function existingImageIndex(deck){
+ const images=new Map();
+ for(const [i,s] of deck.slides.entries())for(const data of embeddedImages(s)){
+  if(!images.has(data))images.set(data,i);
+ }
+ return images;
+}
+function selectedImageConflicts(rows,existing=new Map()){
+ const ids=new Map(),images=new Map(existing),pairs=new Map();
+ const pair=(a,b)=>{if(a!==b){const p=[Math.min(a,b)+1,Math.max(a,b)+1];pairs.set(p.join(':'),p)}};
+ for(const row of rows.filter(r=>r.check.checked).sort((a,b)=>a.i-b.i)){
+  if(row.assetId!=null){
+   if(ids.has(row.assetId))pair(ids.get(row.assetId),row.i);
+   else ids.set(row.assetId,row.i);
+  }
+  for(const image of embeddedImages(row.next)){
+   if(images.has(image))pair(images.get(image),row.i);
+   else images.set(image,row.i);
+  }
+ }
+ return [...pairs.values()];
+}
+window.creationImageConflicts=selectedImageConflicts;
+window.creationExistingImageIndex=existingImageIndex;
 function cancel(){if(active){active.cancel=true;active.stop=true;active.resolve?.(null);}}
 by('cancelgen').addEventListener('click',cancel);by('generate').addEventListener('click',cancel);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)cancel()});
 by('creationImageStop').onclick=()=>{if(active){active.stop=true;by('creationImageStop').disabled=true;status('Остановка после текущего изображения…')}};
@@ -184,10 +208,11 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
  const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
+ const existing=existingImageIndex(deck);
  let chars=0,assets=[],ready=false,attempts=0,onlineSearches=0,onlineDownloads=0,reviewReady=false,reviewStatus='';
  const updateSelection=()=>{
   if(!reviewReady)return;
-  const conflicts=selectedImageConflicts(rows);
+  const conflicts=selectedImageConflicts(rows,existing);
   accept.disabled=!rows.length||conflicts.length>0;
   status(reviewStatus+(conflicts.length?'\nОдна фотография выбрана для нескольких слайдов: '+conflicts.map(pair=>pair.join(' и ')).join('; ')+'. Выберите другие изображения или снимите отметку.':''));
  };
@@ -195,13 +220,13 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(mode==='library'||mode==='both'){try{assets=await window.creationLibraryAssets();}catch(e){errors.push('Локальная библиотека недоступна: '+(e.message||'ошибка хранения'));}}
   if(!current())return null;
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
-  const used=new Set();
+  const used=new Set(),usedBitmaps=new Set(existing.keys());
   const onlineCache=new Map();
   const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value,composition=by('creationImageComposition').value;
   const generated=new Set(generatedIndices);
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
   const order=spacedOrder(entries,limit,distribution);
-  const planningAssets=assets.filter(a=>validImage(a.data)&&a.data.length<=BUDGET);
+  const planningAssets=assets.filter(a=>validImage(a.data)&&!usedBitmaps.has(a.data)&&a.data.length<=BUDGET);
   // Only reserve within the preferred positions; fallback slides must not
   // consume the budget of the requested illustration distribution.
   const plan=libraryReservations(order.slice(0,limit),planningAssets,window.creationLibraryRank);
@@ -209,7 +234,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
    if(!current()||session.stop||rows.length>=limit||chars>=BUDGET)break;
    let next=null,caption='',imageChoices=[],nextOptions=[],assetId=null;
    if(assets.length){
-    const available=assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&chars+a.data.length<=BUDGET);
+    const available=assets.filter(a=>!used.has(a.id)&&validImage(a.data)&&!usedBitmaps.has(a.data)&&chars+a.data.length<=BUDGET);
     const reserved=available.filter(a=>plan.owners.has(a.id)&&plan.owners.get(a.id)!==i);
     const remaining=available.filter(a=>!plan.owners.has(a.id)||plan.owners.get(a.id)===i);
     const prior=plan.initial.get(i);
@@ -219,16 +244,17 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const changedByReservation=reserved.length>0&&!!ranked.choice&&!!prior&&
      (!prior.choice||prior.choice.a?.id!==ranked.choice.a?.id);
     for(const [id,owner] of plan.owners)if(owner===i)plan.owners.delete(id);
-    const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||chars+a.data.length>BUDGET)return null;
+    const makeCandidate=item=>{const a=item?.a;if(!a||used.has(a.id)||!validImage(a.data)||usedBitmaps.has(a.data)||chars+a.data.length>BUDGET)return null;
      const candidate={...s,layout:'image',image:a.data,imageAlt:clean(a.name+(a.credit?' · '+a.credit:''),200)};
      const options=alternatives(candidate,deck.theme,i);if(!options.length)return null;
      return {id:a.id,label:a.name,slide:candidate,options,caption:(a.credit||'Локальная библиотека · источник не указан')+' · Совпадения в метаданных: '+(item.match?.words||[]).join(', ')+'.'};
     };
     const primary=changedByReservation?null:makeCandidate(ranked.choice);
-    if(primary){next=primary.slide;nextOptions=primary.options;assetId=primary.id;used.add(primary.id);caption=primary.caption}
+    if(primary){next=primary.slide;nextOptions=primary.options;assetId=primary.id;used.add(primary.id);usedBitmaps.add(primary.slide.image);caption=primary.caption}
     else{
      const pool=changedByReservation?[ranked.choice,...(ranked.alternatives||[])]:ranked.choice?ranked.alternatives:ranked.candidates;
-     imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(Boolean);
+     const seenImages=new Set();
+     imageChoices=(pool||[]).slice(0,3).map(makeCandidate).filter(v=>{if(!v||seenImages.has(v.slide.image))return false;seenImages.add(v.slide.image);return true});
      if(imageChoices.length){
       // Unconfirmed alternatives must not reserve assets for later slides.
       assetId=imageChoices[0].id;
@@ -260,7 +286,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
         if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
         if(onlineCache.size<8&&[...onlineCache.values()].reduce((n,v)=>n+v.data.length,0)+image.data.length<=BUDGET)onlineCache.set(id,image);
        }
-       if(chars+image.data.length>BUDGET)continue;
+       if(chars+image.data.length>BUDGET||usedBitmaps.has(image.data)||imageChoices.some(v=>v.slide.image===image.data))continue;
        // Preserve the text source separately from the image attribution.
        // Do not truncate notes: refuse if the full license record will not fit.
        const attribution='Иллюстрация Wikimedia Commons: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения. Подбор по метаданным; не доказательство утверждения.';
@@ -282,7 +308,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const out=await api('/api/image/generate',{prompt:direction.prompt,shape:direction.shape,steps:20,seed:null});
     if(!current())return null;
     if(!validImage(out.image)||!Number.isInteger(out.width)||!Number.isInteger(out.height)||out.width<1||out.height<1||!Number.isInteger(out.seed)||out.seed<0||out.seed>=2**32)throw Error('Некорректное изображение');
-    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(chars+out.image.length>BUDGET)throw Error('Превышен лимит данных изображений');const options=alternatives(candidate,deck.theme,i);if(!options.length)throw Error('Ни одна композиция не прошла проверку размещения');next=candidate;nextOptions=options;caption=candidate.imageAlt+' · '+direction.label;
+    const candidate={...s,layout:'image',image:out.image,imageAlt:'Синтетическая иллюстрация · локальная модель · seed '+out.seed};if(usedBitmaps.has(out.image))throw Error('Модель вернула уже использованное изображение.');if(chars+out.image.length>BUDGET)throw Error('Превышен лимит данных изображений');const options=alternatives(candidate,deck.theme,i);if(!options.length)throw Error('Ни одна композиция не прошла проверку размещения');next=candidate;nextOptions=options;usedBitmaps.add(out.image);caption=candidate.imageAlt+' · '+direction.label;
    }catch(e){errors.push(`Слайд ${i+1}: ${e.message||'ошибка генерации'}`);}}
    if(!next||!nextOptions.length)continue;
    chars+=imageChoices.length?Math.max(...imageChoices.map(v=>v.slide.image.length)):next.image.length;
@@ -306,7 +332,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   // Generation order may differ from presentation order. Review always follows the deck.
   [...list.children].sort((a,b)=>Number(a.dataset.slideIndex)-Number(b.dataset.slideIndex)).forEach(card=>list.append(card));
   stopButton.disabled=true;skip.disabled=false;reviewStatus=[`Предложено иллюстраций: ${rows.length} из ${limit}; подходящих слайдов: ${entries.length}. Общий лимит данных изображений: 2 МБ. ${session.stop?'Очередь остановлена. ':''}Проверьте изображения; исходный проект ещё не изменён.`,...errors].join('\n');reviewReady=true;updateSelection();
-  return await new Promise(resolve=>{session.resolve=resolve;const finish=use=>{if(use&&selectedImageConflicts(rows).length){updateSelection();return;}if(!current()){by('genmsg').textContent='Настройки или проект изменились. Повторите создание.';resolve(null);return;}const selected=use?rows.filter(r=>r.check.checked):[];const result=validate({...deck,slides:deck.slides.map((s,i)=>selected.find(r=>r.i===i)?.next||s)});resolve({deck:result,report:`Иллюстрации: добавлено ${selected.length}, замечаний ${errors.length}. Синтетические изображения не подтверждают факты.`});};accept.onclick=()=>finish(true);skip.onclick=()=>finish(false);});
+  return await new Promise(resolve=>{session.resolve=resolve;const finish=use=>{if(use&&selectedImageConflicts(rows,existing).length){updateSelection();return;}if(!current()){by('genmsg').textContent='Настройки или проект изменились. Повторите создание.';resolve(null);return;}const selected=use?rows.filter(r=>r.check.checked):[];const result=validate({...deck,slides:deck.slides.map((s,i)=>selected.find(r=>r.i===i)?.next||s)});resolve({deck:result,report:`Иллюстрации: добавлено ${selected.length}, замечаний ${errors.length}. Синтетические изображения не подтверждают факты.`});};accept.onclick=()=>finish(true);skip.onclick=()=>finish(false);});
  }finally{active=null;window.creationImagesBusy=false;for(const [el,value] of disabled)el.disabled=value;panel.hidden=true;list.replaceChildren();accept.onclick=skip.onclick=null;accept.disabled=skip.disabled=stopButton.disabled=true;}
 };
 })();
