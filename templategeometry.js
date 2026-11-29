@@ -205,31 +205,45 @@
    const elements=[],fg=contrast(theme.bg,theme.fg)>=4.5?theme.fg:contrast(theme.bg,'#000000')>=4.5?'#000000':'#ffffff';
    let failed=false;
    function text(value,box,preferred,minimum,bold=false,align='left'){
-    if(!value)return;
+    if(!value)return null;
     const font=exportTextSize(value,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
-    if(font<minimum||value.length>500){failed=true;return}
-    elements.push({kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align});
+    if(font<minimum||value.length>500){failed=true;return null}
+    const element={kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align};
+    elements.push(element);return element;
    }
    // Source metadata stays visible and is not placed inside imported fields.
    if(source.kicker)text(source.kicker,{x:6,y:2,w:88,h:5},14,10);
-   text(source.heading,template.heading,Math.max(22,template.heading.font),22,true,template.heading.align);
+   const heading=text(source.heading,template.heading,Math.max(22,template.heading.font),22,true,template.heading.align);
+   const bodyText=[],featured=template.builtin&&template.label.startsWith('Главный тезис и детали · ');
    selected.forEach((v,i)=>{
     if(!template.builtin){text(values[i],v,Math.max(17,v.font),16,v.bold,v.align);return}
     const accent=theme.ac,mode=template.decoration;
-    // Keep decorations outside text rectangles or as a low-contrast background.
+    const lead=featured&&i===0,bold=lead||v.bold;
+    // Maintain hierarchy without shrinking any text below the readable floor.
+    const preferred=Math.min(Math.max(17,v.font),Math.max(16,(heading?.font||22)-(lead?2:4)));
+    let area=v;
     if(mode==='card'){
-     const fill=mix(theme.bg,accent,.09),fgOn=contrast(fill,fg)>=4.5;
+     const fill=mix(theme.bg,accent,lead ? .15 : .07),fgOn=contrast(fill,fg)>=4.5;
      if(fgOn)elements.push({kind:'roundRect',x:v.x,y:v.y,w:v.w,h:v.h,color:fill});
-     elements.push({kind:'rect',x:v.x,y:v.y,w:v.w,h:.5,color:accent});
-     text(values[i],{x:v.x+2,y:v.y+1.6,w:v.w-4,h:v.h-3.2},Math.max(17,v.font),16,v.bold,v.align);
+     elements.push({kind:'rect',x:v.x,y:v.y,w:v.w,h:lead ? .7 : .45,color:accent});
+     area={x:v.x+2,y:v.y+1.6,w:v.w-4,h:v.h-3.2};
     }else if(mode==='rail'){
      elements.push({kind:'rect',x:v.x-2,y:v.y,w:.6,h:v.h,color:accent});
-     text(values[i],v,Math.max(17,v.font),16,v.bold,v.align);
     }else{
-     elements.push({kind:'rect',x:v.x,y:v.y-.6,w:v.w,h:.35,color:accent});
-     text(values[i],{...v,y:v.y+.8,h:v.h-.8},Math.max(17,v.font),16,v.bold,v.align);
+     elements.push({kind:'rect',x:v.x,y:v.y-.6,w:v.w,h:lead ? .65 : .35,color:accent});
+     area={...v,y:v.y+.8,h:v.h-.8};
     }
+    const element=text(values[i],area,preferred,16,bold,v.align);
+    if(element)bodyText.push(element);
    });
+   // Peer statements must have the same type scale, especially comparisons:
+   // a shorter sentence must not look more important just because it fits.
+   // Featured compositions intentionally keep the first statement distinct.
+   if(template.builtin&&bodyText.length>1){
+    const peers=featured?bodyText.slice(1):bodyText;
+    const peerSize=Math.min(...peers.map(v=>v.font),featured?Math.max(16,bodyText[0].font-2):Infinity);
+    for(const element of peers)element.font=peerSize;
+   }
    if(source.source)text(source.source,{x:6,y:91,w:88,h:6},12,10);
    if(failed)continue;
    // A local accent is added only in genuinely unused space, not over text.
