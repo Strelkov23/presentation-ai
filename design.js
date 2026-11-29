@@ -512,7 +512,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
       // Keep specialized and icon-based compositions ahead of general cards.
       if(n>=2&&n<=6){
        const api=window.PresentationTemplateGeometry;
-       for(const option of api?.candidates(part,part.theme,api.builtInLayouts(),i)||[]){
+       for(const option of api?.candidates(part,part.theme,api.rankedBuiltInLayouts(part),i)||[]){
         if(safeVisual(part,option.next,i)&&!repairIssues(option.next,i).length)yield {slide:option.next,kind:'builtin'};
        }
       }
