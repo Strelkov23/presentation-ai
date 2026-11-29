@@ -79,7 +79,7 @@ const wordList=v=>norm(v).match(/[\p{L}\p{N}]+/gu)||[];
 const normalizedRow=v=>norm(v).replace(/^[-•]\s+/u,'').replace(/[.!?…]+$/u,'').trim();
 const substantial=v=>v.length>=25&&wordList(v).length>=4;
 const containsTerm=(value,term)=>{
- const escaped=norm(term).replace(/[.*+?^$\{\}()|[\]\\]/g,'\\export function checkedOutput(route,data,raw){');
+ const escaped=norm(term).replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\ const escaped=norm(term).replace(/[.*+?^$\{\}()|[\]\\]/g,'\\export function checkedOutput(route,data,raw){');');
  return new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','u').test(norm(value));
 };
 export function diagnoseDeck(slides,required=''){
@@ -216,11 +216,14 @@ export class DailyQuota{
   const day=new Date().toISOString().slice(0,10);
   const granted=await this.ctx.storage.transaction(async txn=>{
    const old=await txn.get('daily');
+   // Fail closed on malformed or future records instead of granting a new budget.
+   // An absent record is valid only for a newly initialized counter.
+   if(old!==undefined&&(!isObject(old)||typeof old.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(old.day)||old.day>day||!Number.isSafeInteger(old.used)||old.used<0))return 'invalid';
    const used=old?.day===day?old.used:0;
-   if(!Number.isSafeInteger(used)||used<0||used>=limit)return false;
-   await txn.put('daily',{day,used:used+1});return true;
+   if(used>=limit)return 'limit';
+   await txn.put('daily',{day,used:used+1});return 'granted';
   });
-  return new Response(null,{status:granted?204:429});
+  return new Response(null,{status:granted==='granted'?204:granted==='limit'?429:503});
  }
 }
 export default {async fetch(req,env){
@@ -241,6 +244,7 @@ export default {async fetch(req,env){
  if(req.method!=='POST')return error(405,'Метод недоступен.');
  if(req.headers.get('Origin')!==env.PUBLIC_ORIGIN)return error(403,'Запрещённый источник.');
  let data;try{data=payload(route,await boundedJSON(req))}catch(e){return error(422,e instanceof Bad?e.message:'Некорректное задание.')}
+ if(req.signal.aborted)return error(408,'Запрос отменён.');
  try{
   const quota=env.QUOTA.get(env.QUOTA.idFromName('global-daily-v1'));
   const reserved=await quota.fetch('https://quota.internal/reserve',{method:'POST',body:env.DAILY_CALLS});
