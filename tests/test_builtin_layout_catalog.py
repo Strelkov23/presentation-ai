@@ -80,6 +80,25 @@ with sync_playwright() as pw:
                      'detailed':'Редакционный список','key':'Главный тезис и детали',
                      'dense':'Редакционный список','neutral':'Карточная сетка',
                      'unchanged':True,'numbered':0,'total':30},semantic
+    typography=page.evaluate(r"""()=>{
+      const api=PresentationTemplateGeometry,t=themes[0],bank=api.builtInLayouts();
+      const make=(heading,body)=>({...blank(),heading,body,notes:'Заметки',source:'Источник'});
+      const compare=make('Сравнение методов','Метод A\nМетод B: более подробное описание');
+      const featured=make('Ключевой вывод','Главное наблюдение\nПодтверждающий факт\nДополнительный факт');
+      const choose=(s,label)=>api.candidates(s,t,bank.filter(v=>v.label===label))[0]?.next;
+      const peers=choose(compare,'Карточная сетка · 2');
+      const lead=choose(featured,'Главный тезис и детали · 3');
+      const text=(s,v)=>s?.elements.find(e=>e.kind==='text'&&e.text===v);
+      const body=(s,src)=>src.body.split('\n').map(v=>text(s,v));
+      const p=body(peers,compare),f=body(lead,featured);
+      const valid=(s,src)=>!!s&&isSafeVisualTransformation(src,s)&&s.source===src.source&&s.notes===src.notes;
+      return {
+        comparison:valid(peers,compare)&&p.every(Boolean)&&p[0].font===p[1].font&&p.every(e=>!e.bold&&e.font>=16),
+        hierarchy:valid(lead,featured)&&f.every(Boolean)&&f[0].bold&&!f[1].bold&&!f[2].bold&&f[1].font===f[2].font&&f[0].font>=f[1].font,
+        heading:!!peers&&!!lead&&text(peers,compare.heading).bold&&text(lead,featured.heading).bold&&p.every(e=>e.font<text(peers,compare.heading).font)
+      };
+    }""")
+    assert typography=={'comparison':True,'hierarchy':True,'heading':True},typography
     slides=result['all']
     page.evaluate('(slides)=>{project=validate({theme:themes[0],slides});selected=0;changed()}',slides)
     ppt=Presentation(io.BytesIO(base64.b64decode(page.evaluate('async()=>await makePptx().write({outputType:"base64"})'))))
