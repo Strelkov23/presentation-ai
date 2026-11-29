@@ -1,0 +1,46 @@
+'use strict';
+(()=>{
+ const enabled=window.PRESENTATION_HOSTED_CONFIG?.enabled===true && location.protocol==='https:';
+ let controller=null;
+ const api=async(path,body,signal)=>{
+  const response=await fetch('/api/public/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+  let result;try{result=await response.json()}catch{throw Error('Сервер вернул некорректный ответ.')}
+  if(!response.ok)throw Error(typeof result.error==='string'?result.error:'Сервер временно недоступен.');
+  return result;
+ };
+ async function status(){
+  if(!enabled)throw Error('Серверный режим ещё не подключён.');
+  const d=await api('status',null,AbortSignal.timeout(8000));
+  if(d?.ready!==true)throw Error('Сервер ИИ пока не готов.');
+  return true;
+ }
+ function checkSlides(d,count){
+  if(!Array.isArray(d?.slides)||d.slides.length!==count)throw Error('Сервер не завершил все слайды.');
+  const headings=new Set(),bodies=new Set();
+  for(let i=0;i<d.slides.length;i++){
+   const s=d.slides[i];
+   if(!s||typeof s.heading!=='string'||!s.heading.trim()||s.heading.length>180||typeof s.body!=='string'||s.body.length>1500||(i>0&&!s.body.trim()))throw Error('Сервер вернул незаполненный слайд.');
+   const h=s.heading.trim().toLocaleLowerCase('ru'),b=s.body.trim().toLocaleLowerCase('ru').replace(/\s+/gu,' ');
+   if(headings.has(h)||i>0&&bodies.has(b))throw Error('Сервер вернул повторяющиеся слайды.');
+   headings.add(h);if(i>0)bodies.add(b);
+  }
+  return d.slides;
+ }
+ async function generate(r,progress=()=>{},active=()=>true){
+  if(!enabled)throw Error('Серверный режим ещё не подключён.');
+  if(controller)throw Error('Запрос уже выполняется.');
+  const c=new AbortController();controller=c;
+  const timer=setTimeout(()=>c.abort(),570000);
+  try{
+   progress('Проверяем доступность сервера…');
+   await status();if(!active()||c.signal.aborted)throw Error('Создание отменено.');
+   progress('ИИ создаёт презентацию на сервере…');
+   // Allowlisted fields only: no project history, settings, or model selection.
+   const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
+   if(!active()||c.signal.aborted)throw Error('Создание отменено.');
+   return {slides:checkSlides(data,r.count),warning:'Презентация создана серверной моделью. Проверьте факты и источники.',report:data.report||null};
+  }catch(e){if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
+  finally{clearTimeout(timer);if(controller===c)controller=null}
+ }
+ window.PresentationHostedAI={enabled,status,generate,checkSlides,cancel:()=>controller?.abort()};
+})();

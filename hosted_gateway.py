@@ -1,0 +1,121 @@
+"""Restricted same-origin generation gateway, separate from the local editor API.
+
+Bind to loopback. Run behind a TLS reverse proxy with IP rate limits. The
+operator preloads a fixed model in local Ollama. Do not expose Ollama publicly.
+"""
+import json
+import os
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import server
+
+MAX_BODY = 100_000
+ALLOWED = {'topic', 'count', 'material', 'audience', 'task', 'required_terms', 'genre'}
+MODEL = os.environ.get('PRESENTATION_HOSTED_MODEL', '')
+PUBLIC_ORIGIN = os.environ.get('PRESENTATION_PUBLIC_ORIGIN', '')
+LOCK = threading.BoundedSemaphore(1)
+LAST_START = 0.0
+MIN_INTERVAL = 5.0
+
+def payload(data, model):
+    if not isinstance(data, dict) or set(data) - ALLOWED:
+        raise ValueError('Некорректные поля запроса.')
+    if not model or re.search('cloud', model, re.I):
+        raise ValueError('Серверная модель не настроена.')
+    if type(data.get('count')) is not int or data['count'] not in (5,10,15,20):
+        raise ValueError('Выберите 5, 10, 15 или 20 слайдов.')
+    out = {'count': data['count'], 'model': model, 'mode': 'refine'}
+    for key, limit in {'topic':180,'material':20000,'audience':160,'task':1200,'required_terms':600,'genre':30}.items():
+        value = data.get(key, 'auto' if key == 'genre' else '')
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError('Некорректное поле: '+key)
+        out[key] = value.strip()
+    if not out['topic'] or out['genre'] not in server.pipeline.GENRES:
+        raise ValueError('Укажите тему и допустимый жанр.')
+    return out
+
+def checked_result(result, count):
+    slides = result.get('slides') if isinstance(result, dict) else None
+    if not isinstance(slides, list) or len(slides) != count:
+        raise ValueError('Модель не завершила все слайды.')
+    seen_h, seen_b = set(), set()
+    for i, s in enumerate(slides):
+        if not isinstance(s, dict):
+            raise ValueError('Некорректный слайд.')
+        h, b = s.get('heading'), s.get('body')
+        if not isinstance(h,str) or not h.strip() or len(h)>180 or not isinstance(b,str) or len(b)>1500 or (i and not b.strip()):
+            raise ValueError('Модель вернула незаполненный слайд.')
+        hk, bk = h.strip().casefold(), ' '.join(b.casefold().split())
+        if hk in seen_h or (i and bk in seen_b):
+            raise ValueError('Модель вернула повторяющиеся слайды.')
+        seen_h.add(hk)
+        if i: seen_b.add(bk)
+    report = result.get('report') or {}
+    if report.get('generation_result', {}).get('response_status') == 'incomplete':
+        raise ValueError('Модель сообщила о незавершённом ответе.')
+    # The full local report may contain source excerpts and implementation
+    # diagnostics. Return only relevant coverage fields.
+    return {'slides':slides,'report':{'term_coverage':report.get('term_coverage')}}
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        # Never log request bodies, prompts, model output or document excerpts.
+        pass
+    def reply(self, status, data):
+        raw = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Content-Length',str(len(raw)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.end_headers()
+        try: self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError): pass
+    def do_GET(self):
+        if self.path != '/api/public/status':
+            return self.reply(404,{'error':'Не найдено.'})
+        try:
+            ready = bool(MODEL and MODEL in server.models())
+        except Exception:
+            ready = False
+        return self.reply(200,{'ready':ready})
+    def do_POST(self):
+        global LAST_START
+        if self.path != '/api/public/generate':
+            return self.reply(404,{'error':'Не найдено.'})
+        if not PUBLIC_ORIGIN or self.headers.get('Origin') != PUBLIC_ORIGIN:
+            return self.reply(403,{'error':'Запрещённый источник.'})
+        if self.headers.get('Content-Type','').split(';')[0] != 'application/json':
+            return self.reply(415,{'error':'Ожидается JSON.'})
+        try: size = int(self.headers.get('Content-Length','0'))
+        except ValueError: size = 0
+        if not 0 < size <= MAX_BODY:
+            return self.reply(413,{'error':'Недопустимый размер запроса.'})
+        if not LOCK.acquire(False):
+            return self.reply(429,{'error':'Сервер занят. Повторите позже.'})
+        try:
+            self.connection.settimeout(10)
+            try:
+                request = payload(json.loads(self.rfile.read(size)), MODEL)
+            except (ValueError,TypeError):
+                return self.reply(422,{'error':'Некорректное задание.'})
+            now = time.monotonic()
+            if now-LAST_START < MIN_INTERVAL:
+                return self.reply(429,{'error':'Слишком частые запросы. Повторите позже.'})
+            LAST_START = now
+            try:
+                result = checked_result(server.generate(request), request['count'])
+            except (ValueError,KeyError,TypeError):
+                return self.reply(422,{'error':'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
+            except Exception:
+                return self.reply(503,{'error':'Серверная нейросеть временно недоступна.'})
+            return self.reply(200,result)
+        finally:
+            LOCK.release()
+
+if __name__ == '__main__':
+    if not MODEL or not re.fullmatch(r'https://[^/?#]+', PUBLIC_ORIGIN):
+        raise SystemExit('Configure PRESENTATION_HOSTED_MODEL and PRESENTATION_PUBLIC_ORIGIN (HTTPS).')
+    ThreadingHTTPServer(('127.0.0.1',8766),Handler).serve_forever()
