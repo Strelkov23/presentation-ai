@@ -115,7 +115,18 @@ function systemComposition(s,t,i){
   }else{
    rect(6,5,88,.6,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,36,true,fg,22);
-   if(rows.length===1){rect(6,36,1.3,49,ac);rect(74,38,20,45,tint);shape('ellipse',78,48,12,22,soft);tx(rows[0],10,40,59,41,33,true,fg,20)}
+   if(rows.length===1){
+    const variant=i%3;
+    if(variant===0){
+     rect(6,36,88,49,tint);rect(9,39,82,.6,ac);
+     tx(rows[0],11,43,78,35,32,false,tintFg,20);
+    }else if(variant===1){
+     rect(6,36,1.2,49,ac);tx(rows[0],11,39,80,43,34,true,fg,20);
+    }else{
+     rect(6,36,20,1.2,ac);rect(6,40,20,44,tint);
+     tx(rows[0],30,37,64,47,30,false,fg,20);
+    }
+   }
    else if(i%2===0){const w=(88-(rows.length-1)*4)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+4);rect(x,39,w,.6,ac);tx(v,x+1,43,w-2,39,26,false,fg,17)})}
    else{const h=49/rows.length;rows.forEach((v,j)=>{const y=36+j*h;rect(6,y,2,h-2,ac);tx(v,11,y+1,81,h-2,28,false,fg,17)})}
    rect(6,88,88,.4,ac);tx(s.source,6,92,88,5,11,false,fg,9);
@@ -129,7 +140,12 @@ function systemComposition(s,t,i){
   }else{
    rect(5,6,3,7,ac);tx(s.kicker,11,6,83,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,37,true,fg,22);
-   if(rows.length===1){rect(6,37,88,45,ac);tx(rows[0],11,41,78,37,34,true,on,20)}
+   if(rows.length===1){
+    const variant=i%3;
+    if(variant===0){rect(6,37,88,45,ac);tx(rows[0],11,41,78,37,34,true,on,20)}
+    else if(variant===1){rect(6,37,88,1.2,ac);tx(rows[0],7,43,86,38,34,true,fg,20)}
+    else{rect(6,36,88,48,tint);rect(6,36,2,48,ac);tx(rows[0],12,40,78,40,32,false,tintFg,20)}
+   }
    else if(i%2===0){const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,h-2,j===0?ac:tint);tx(v,9,y+1,82,h-4,27,j===0,j===0?on:tintFg,17)})}
    else{const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,j)=>{const x=6+j*(w+3);rect(x,37,w,47,j===0?ac:tint);tx(v,x+2,41,w-4,39,25,j===0,j===0?on:tintFg,17)})}
    tx(s.source,6,92,88,5,11,false,fg,9);
@@ -143,7 +159,12 @@ function systemComposition(s,t,i){
   }else{
    rect(6,5,88,.5,ac);tx(s.kicker,6,7,88,7,13,false,fg,10);
    tx(s.heading,6,15,88,17,35,true,fg,22);
-   if(rows.length===1){rect(6,35,88,47,tint);rect(6,35,1,47,ac);tx(rows[0],11,39,78,39,32,false,tintFg,20)}
+   if(rows.length===1){
+    const variant=i%3;
+    if(variant===0){rect(6,35,88,47,tint);rect(6,35,1,47,ac);tx(rows[0],11,39,78,39,32,false,tintFg,20)}
+    else if(variant===1){rect(8,38,84,.45,ac);rect(8,81,84,.45,ac);tx(rows[0],10,42,80,35,30,false,fg,20,'center')}
+    else{rect(6,35,25,1.1,ac);tx(rows[0],7,40,86,42,32,false,fg,20)}
+   }
    else{const h=50/rows.length;rows.forEach((v,j)=>{const y=35+j*h;rect(6,y,88,.35,ac);tx(v,8,y+1,84,h-3,26,false,fg,17)})}
    rect(6,88,88,.4,ac);tx(s.source,6,92,88,5,11,false,fg,9);
   }

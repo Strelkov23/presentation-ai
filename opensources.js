@@ -219,7 +219,13 @@
  }
  const COMMON_IMAGE_WORDS=new Set(['image','photo','picture','photograph','file','commons','wikimedia','cropped','view','jpg','jpeg','png','webp','фото','изображение','фотография','вид','файл','слайд','тема','раздел','часть','история','описание','общий','основной','краткий','введение','выводы','это','который']);
  function imageWords(value){
-  return new Set(key(value).split(' ').filter(w=>w.length>=4&&!COMMON_IMAGE_WORDS.has(w)&&!/^\d+$/u.test(w)).map(w=>w.length>=7?w.slice(0,w.length-2):w));
+  return new Set(key(value).split(' ').filter(w=>w.length>=4&&!COMMON_IMAGE_WORDS.has(w)&&!/^\d+$/u.test(w)));
+ }
+ function matchesImageWord(word,set){
+  if(set.has(word))return true;
+  if(!/^[а-яё]{5,}$/iu.test(word))return false;
+  for(const candidate of set){if(!/^[а-яё]{5,}$/iu.test(candidate))continue;const shorter=word.length<candidate.length?word:candidate,longer=word.length<candidate.length?candidate:word;if(longer.length-shorter.length<=2&&longer.startsWith(shorter))return true}
+  return false;
  }
  function imageRelevance(info,slot,article,sections){
   const heading=key(slot.s.heading).replace(/\s+\d+$/u,'');
@@ -228,8 +234,8 @@
   if(explicit)return {score:120,kind:'section',words:[]};
   const base=imageWords(article.title),img=imageWords(info.title+' '+(info.description||''));
   const head=imageWords(slot.s.heading),body=imageWords(slot.s.body);
-  const hits=[...img].filter(w=>!base.has(w)&&(head.has(w)||body.has(w)));
-  const headingHits=hits.filter(w=>head.has(w));
+  const hits=[...img].filter(w=>!matchesImageWord(w,base)&&(matchesImageWord(w,head)||matchesImageWord(w,body)));
+  const headingHits=hits.filter(w=>matchesImageWord(w,head));
   const strong=headingHits.length>=1&&hits.length>=2||hits.length>=3;
   return {score:strong?Math.min(90,35+headingHits.length*15+hits.length*5):0,kind:strong?'metadata':'general',words:strong?hits:[]};
  }
