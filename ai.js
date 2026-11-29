@@ -261,7 +261,8 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
  if(busy||window.creationImagesBusy||ui('gen').hidden)return;
  const topic=ui('topic').value.trim(),count=Number(ui('count').value);
  if(!topic){message('Введите тему в поле названия. Документы не отправляются в поиск.');return}
- if(!confirm('Найти материалы по названию «'+topic+'» в русской Википедии? Только эта тема будет отправлена в поиск. Загруженные документы и настройки не передаются. Получится конспект по источнику, без нейросети.'))return;
+ const withPicture=!!ui('sourceArticleImage')?.checked;
+ if(!confirm('Найти материалы по названию «'+topic+'» в русской Википедии? Только эта тема будет отправлена в поиск. Загруженные документы и настройки не передаются. Получится конспект по источнику, без нейросети.'+(withPicture?' Также проверим свободную иллюстрацию из найденной статьи на Wikimedia Commons.':'')))return;
  const initial=snapshot(),dialogRun=runId,theme=generatedTheme(),autoFinish=ui('autoFinish').checked;
  const active=()=>dialogRun===runId&&!ui('gen').hidden&&snapshot()===initial;
  busy=true;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=true;
@@ -272,8 +273,17 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
   if(window.PresentationOpenSources.key(article.title)!==window.PresentationOpenSources.key(topic)&&!confirm('Найдена статья «'+article.title+'». Использовать именно её?')){message('Поиск отменён. Исходный проект сохранён.');return}
   if(!active())return;
   const result=window.PresentationOpenSources.buildDeck(topic,article,count);
-  const warning='Конспект из русской Википедии, без нейросети. '+result.slides.length+' из '+count+' слайдов. '+(result.slides.length<count?'Недостаточно самостоятельных фрагментов; пустые слайды не добавлены. ':'')+'Источник: '+article.title+'. Проверьте актуальность и точность материала.';
-  if(await commitGenerated(validate({theme,slides:result.slides}),count,warning,autoFinish))clearPartialBrowserDeck();
+  let draft=validate({theme,slides:result.slides}),illustration='';
+  if(withPicture){
+   message('Проверяем свободную иллюстрацию из статьи…');
+   try{
+    const visual=await window.PresentationOpenSources.illustrateDeck(draft,article,theme,active);
+    draft=visual.deck;illustration=visual.added?' Добавлена иллюстрация из статьи с указанием авторства и лицензии.':' Подходящая свободная иллюстрация не найдена или не поместилась.';
+   }catch{illustration=' Иллюстрация недоступна; текст сохранён.'}
+  }
+  if(!active())return;
+  const warning='Конспект из русской Википедии, без нейросети. '+result.slides.length+' из '+count+' слайдов. '+(result.slides.length<count?'Недостаточно самостоятельных фрагментов; пустые слайды не добавлены. ':'')+'Источник: '+article.title+'. Проверьте актуальность и точность материала.'+illustration;
+  if(await commitGenerated(draft,count,warning,autoFinish))clearPartialBrowserDeck();
   else if(active())message('Конспект не применён.');
  }catch(e){if(active())message('Не удалось собрать конспект: '+e.message)}
  finally{busy=false;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=false}

@@ -3,8 +3,8 @@
  const endpoint='https://ru.wikipedia.org/w/api.php';
  const LICENSE='CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0/';
  const key=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
- async function query(params,fetcher){
-  const u=new URL(endpoint);
+ async function query(params,fetcher,commons=false){
+  const u=new URL(commons?'https://commons.wikimedia.org/w/api.php':endpoint);
   for(const [k,v] of Object.entries({action:'query',format:'json',formatversion:2,origin:'*',...params}))u.searchParams.set(k,String(v));
   let response;try{response=await fetcher(u.href,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)})}catch{throw Error('Нет доступа к Википедии. Проверьте интернет или используйте собственный материал.')}
   if(!response.ok)throw Error('Источник временно недоступен.');
@@ -19,10 +19,10 @@
   const rows=(search.search||[]).filter(s=>Number.isSafeInteger(s.pageid)&&s.pageid>0&&typeof s.title==='string');
   if(!rows.length)throw Error('По теме не найдено статей.');
   const exact=rows.find(s=>key(s.title)===key(text)),chosen=exact||rows[0];
-  const info=await query({pageids:chosen.pageid,prop:'extracts|pageprops|info',explaintext:1,exsectionformat:'wiki',inprop:'url',exlimit:1},fetcher);
+  const info=await query({pageids:chosen.pageid,prop:'extracts|pageprops|info|pageimages',explaintext:1,exsectionformat:'wiki',inprop:'url',exlimit:1,piprop:'name',pilicense:'free'},fetcher);
   const p=info.pages?.[0];
   if(!p||p.missing||p.pageid!==chosen.pageid||Object.hasOwn(p.pageprops||{},'disambiguation')||typeof p.extract!=='string'||p.extract.trim().length<80)throw Error('Статья неоднозначна или не содержит достаточно текста. Уточните тему.');
-  return {id:p.pageid,title:p.title,extract:p.extract,url:'https://ru.wikipedia.org/?curid='+p.pageid,accessed:new Date().toISOString().slice(0,10)};
+  return {id:p.pageid,title:p.title,extract:p.extract,url:'https://ru.wikipedia.org/?curid='+p.pageid,accessed:new Date().toISOString().slice(0,10),imageName:typeof p.pageimage==='string'?p.pageimage:''};
  }
  function excerpts(extract){
   const sections=[];let current={heading:'',paragraphs:[]};
@@ -78,5 +78,81 @@
   }
   return {slides,available:material.length};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key};
+ // Use only the lead image selected by the source article, and only Commons
+ // files with explicit, supported licensing. No arbitrary image URLs.
+ function metadataText(value){
+  const s=String(value||'');
+  if(typeof DOMParser==='function'){
+   const doc=new DOMParser().parseFromString(s,'text/html');
+   for(const node of doc.querySelectorAll('script,style'))node.remove();
+   return (doc.body.textContent||'').replace(/\s+/gu,' ').trim();
+  }
+  return s.replace(/<[^>]*>/gu,' ').replace(/\s+/gu,' ').trim();
+ }
+ function imageMetadata(page,requested){
+  const info=page?.imageinfo?.[0],m=info?.extmetadata||{};
+  if(!info||page.missing||!page.title?.startsWith('File:')||key(page.title.slice(5))!==key(requested))return null;
+  const license=metadataText(m.LicenseShortName?.value),author=metadataText(m.Artist?.value);
+  if(!['CC BY 4.0','CC BY-SA 4.0','CC BY 3.0','CC BY-SA 3.0','CC0 1.0','Public domain'].includes(license)||!author||author.length>600)return null;
+  if(metadataText(m.Restrictions?.value))return null;
+  const expected={
+   'CC BY 4.0':'https://creativecommons.org/licenses/by/4.0/',
+   'CC BY-SA 4.0':'https://creativecommons.org/licenses/by-sa/4.0/',
+   'CC BY 3.0':'https://creativecommons.org/licenses/by/3.0/',
+   'CC BY-SA 3.0':'https://creativecommons.org/licenses/by-sa/3.0/',
+   'CC0 1.0':'https://creativecommons.org/publicdomain/zero/1.0/',
+   'Public domain':'https://creativecommons.org/publicdomain/mark/1.0/'
+  }[license];
+  let supplied=String(m.LicenseUrl?.value||'').replace(/^http:/u,'https:').replace(/\/?$/u,'/');
+  if(supplied!==expected&&!(license==='Public domain'&&!supplied.replace(/\//gu,'')))return null;
+  if(!['image/jpeg','image/png','image/webp'].includes(info.mime))return null;
+  let u;try{u=new URL(info.thumburl||info.url)}catch{return null}
+  if(u.origin!=='https://upload.wikimedia.org'||!u.pathname.startsWith('/wikipedia/commons/')||u.username||u.password||u.search||u.hash)return null;
+  const title=page.title.slice(5);
+  return {title,author,license,licenseUrl:expected,url:u.href,fileUrl:'https://commons.wikimedia.org/wiki/'+encodeURIComponent('File:'+title.replace(/ /gu,'_'))};
+ }
+ async function findIllustration(article,fetcher=globalThis.fetch){
+  const name=String(article?.imageName||'');
+  if(!name||name.length>240||/[\r\n|]/u.test(name))return null;
+  const data=await query({titles:'File:'+name,prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:960},fetcher,true);
+  return imageMetadata(data.pages?.[0],name);
+ }
+ async function downloadIllustration(info,fetcher=globalThis.fetch){
+  const u=new URL(info.url);
+  if(u.origin!=='https://upload.wikimedia.org'||!u.pathname.startsWith('/wikipedia/commons/'))throw Error('Недопустимый адрес иллюстрации.');
+  const response=await fetcher(u.href,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error('Изображение недоступно.');
+  const type=(response.headers.get('content-type')||'').split(';')[0].trim();
+  const max=8_000_000;
+  if(!['image/jpeg','image/png','image/webp'].includes(type)||Number(response.headers.get('content-length'))>max)throw Error('Файл иллюстрации не подходит.');
+  const reader=response.body?.getReader();
+  if(!reader)throw Error('Не удалось прочитать изображение.');
+  const chunks=[];let total=0;
+  try{
+   while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max){await reader.cancel();throw Error('Изображение слишком большое.')}chunks.push(value)}
+  }finally{reader.releaseLock()}
+  if(!total)throw Error('Пустое изображение.');
+  return new Blob(chunks,{type});
+ }
+ async function illustrateDeck(deck,article,theme,active=()=>true){
+  const info=await findIllustration(article);
+  if(!info||!active())return {deck,added:false};
+  const blob=await downloadIllustration(info);
+  if(!active())return {deck,added:false};
+  const image=await encodeLocalPhoto(blob,960,700000);
+  if(!active()||!validImage(image.data))return {deck,added:false};
+  for(let i=1;i<Math.min(deck.slides.length,4);i++){
+   const s=deck.slides[i];if(s.layout!=='body'||s.body.length>280||s.image||s.elements?.length)continue;
+   const credit='Иллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
+   const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
+   const candidate={...s,layout:'image',image:image.data,imageAlt:('Иллюстрация к статье: '+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
+   const options=window.creationImageAlternatives?.(candidate,theme,i)||[];
+   if(!options.length)continue;
+   const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
+   const next=options[preferred]?.slide||options[0].slide;
+   return {deck:{...deck,slides:deck.slides.map((v,j)=>j===i?next:v)},added:true};
+  }
+  return {deck,added:false};
+ }
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,imageMetadata,findIllustration,downloadIllustration,illustrateDeck};
 })();

@@ -1036,7 +1036,10 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   publicSearch.type='button';publicSearch.id='sourceDeckNow';
   publicSearch.title='Без загрузки нейросети; только введённая тема отправляется в Википедию';
   publicSearch.onclick=()=>by('openSourceDeck')?.click();
-  material.append(publicSearch);
+  const pictureLabel=E('label','');pictureLabel.style.cssText='display:flex;align-items:center;gap:7px';
+  const picture=E('input');picture.type='checkbox';picture.id='sourceArticleImage';picture.checked=true;picture.style.width='auto';
+  pictureLabel.append(picture,document.createTextNode('Добавить свободную иллюстрацию из статьи, если доступна'));
+  material.append(pictureLabel,publicSearch);
   const sourceTitle=sourceDetails.querySelector('summary');
   const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Добавить текст, документ или найти статью'};
   materialInput.addEventListener('input',sourceSummary);

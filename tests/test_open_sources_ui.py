@@ -12,6 +12,7 @@ with sync_playwright() as pw:
     p.select_option('#count','5')
     p.locator('#createSources > summary').click()
     p.fill('#material','Личный текст, который нельзя отправлять в сеть')
+    p.uncheck('#sourceArticleImage')
     p.evaluate("""()=>{
       window.searchQueries=[];
       PresentationOpenSources.findArticle=async function(topic){
