@@ -13,20 +13,20 @@ const ai=PresentationBrowserAI;
  const data=[],progress=[];
  const request={topic:'Госплан',count:5,required_terms:'межотраслевой баланс',material:'Проверяемый фрагмент материала.'};
  const deck=await ai.buildCompactDeck(request,async(prompt,max)=>{
-  assert.equal(max,360);
-  const context=JSON.parse(prompt.slice(prompt.lastIndexOf('\n')+1));data.push(context);
+  assert.equal(max,220);
+  data.push(prompt);
   const i=data.length-1;
   return 'ЗАГОЛОВОК: '+titles[i]+'\nТЕЗИСЫ: '+bodies[i]+'\nЦИТАТА: вымышленная выдержка\nКОНЕЦ';
  },s=>progress.push(s));
  assert.equal(deck.slides.length,5);
  assert.equal(data.length,4);
  assert.deepEqual(deck.slides.slice(1).map(s=>s.heading),titles);
- assert.deepEqual(data[0].remaining_terms,['межотраслевой баланс']);
- assert.deepEqual(data[2].remaining_terms,[]);
+ assert.ok(data[0].includes('Подходящие понятия: межотраслевой баланс'));
+ assert.ok(!data[2].includes('Подходящие понятия:'))
  assert.equal(deck.report.term_coverage.visible.length,1);
  assert.ok(deck.slides.every(s=>!s.source));
  assert.ok(progress[0].includes('2 из 5'));
- assert.equal(data[3].previous.length,3);
+ assert.ok(data[3].includes('Назначение; Координация; Ограничения'));
  let n=0;
  try{
   await ai.buildCompactDeck(request,async()=>++n===1?'ЗАГОЛОВОК: '+titles[0]+'\nТЕЗИСЫ: '+bodies[0]+'\nКОНЕЦ':'некорректный ответ');

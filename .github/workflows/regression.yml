@@ -37,6 +37,7 @@ jobs:
           python tests/run_all.py --pattern test_cpu_stream_adapter.py --output preflight-cpu-adapter
           python tests/run_all.py --pattern test_compact_browser_deck.py --output preflight-compact-browser
           python tests/run_all.py --pattern test_cpu_stop_marker.py --output preflight-cpu-stop
+          python tests/run_all.py --pattern test_browser_compact_prose.py --output preflight-compact-prose
       - name: Install test dependencies
         id: dependencies
         run: |

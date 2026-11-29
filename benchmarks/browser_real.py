@@ -43,6 +43,7 @@ with sync_playwright() as pw:
         p.locator('#browserModel').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change",{bubbles:true}))}',model)
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
+        p.evaluate("window.testInferenceResponses=[];PresentationBrowserAI.onDiagnostic=d=>window.testInferenceResponses.push(d)")
         p.click('#makeai')
         deadline=time.monotonic()+1800
         previous=None
@@ -75,6 +76,7 @@ with sync_playwright() as pw:
         print(f'PASS: genuine browser inference ({model}), five distinct slides and PowerPoint export')
     finally:
         try:
+            (OUT/'model-responses.json').write_text(json.dumps(p.evaluate('window.testInferenceResponses||[]'),ensure_ascii=False,indent=2),encoding='utf-8')
             p.screenshot(path=str(OUT/'final.png'))
             (OUT/'status.txt').write_text(p.locator('#aimsg').text_content() or '',encoding='utf-8')
         except Exception as e:

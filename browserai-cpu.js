@@ -30,8 +30,14 @@ async function initialize(){
 // Stop on a complete, explicitly requested answer only. The main thread
 // still validates every slide, source quote, and duplicate before accepting it.
 function compactAnswerComplete(text,prompt){
- if(!/Напиши ОДИН содержательный слайд/u.test(prompt))return false;
  const s=String(text||'').trim();
+ if(/Ответь на вопрос для слайда\./u.test(prompt)){
+  // Wait for two complete sentences, rather than a JSON delimiter the small
+  // model may never emit. The main thread checks the complete answer.
+  if(s.length<70||s.length>350||/^[{[]/u.test(s)||!/[.!?…]["»”)]?$/u.test(s))return false;
+  return (s.match(/[.!?…](?=\s|$)/gu)||[]).length>=2;
+ }
+ if(!/Напиши ОДИН содержательный слайд/u.test(prompt))return false;
  if(/(?:^|\n)ЗАГОЛОВОК:\s*\S/u.test(s)&&/(?:^|\n)ТЕЗИСЫ:\s*\S/u.test(s)&&/(?:^|\n)КОНЕЦ\s*$/u.test(s))return true;
  const json=s.replace(/^\x60\x60\x60(?:json)?\s*/iu,'').replace(/\s*\x60\x60\x60$/u,'');
  try{
