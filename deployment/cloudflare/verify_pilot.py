@@ -8,6 +8,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+USER_AGENT='PresentationAI-PilotCheck/1.0 (+https://github.com/Strelkov23/presentation-ai)'
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
@@ -20,7 +22,8 @@ def verify(origin,password,opener=None):
     opener=opener or urllib.request.build_opener(NoRedirect())
     auth='Basic '+base64.b64encode(('pilot:'+password).encode('ascii')).decode('ascii')
     def get(path,authorized):
-        headers={'Authorization':auth} if authorized else {}
+        headers={'User-Agent':USER_AGENT}
+        if authorized:headers['Authorization']=auth
         try:
             with opener.open(urllib.request.Request(origin+path,headers=headers),timeout=15) as response:
                 return response.status,response.headers,response.read(200001)
