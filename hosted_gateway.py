@@ -185,11 +185,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429,{'error':'Все места заняты. Повторите запрос немного позже.'})
         try:
             try:
-                result = checked_result(server.generate(request, cancel_check=self.disconnected), request['count'])
+                result = checked_result(server.generate(request, cancel_check=self.disconnected,
+                    transport=lambda path, body: server.hosted_model_call(path, body, self.disconnected)), request['count'])
                 if self.disconnected():
                     return
             except server.GenerationCancelled:
                 return
+            except server.GenerationDeadline:
+                return self.reply(504,{'error':'Превышено время генерации. Попробуйте уменьшить число слайдов или повторить позже.'})
             except (ValueError,KeyError,TypeError):
                 return self.reply(422,{'error':'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
             except Exception:

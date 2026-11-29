@@ -12,7 +12,7 @@ h.PUBLIC_ORIGIN='https://slides.example.org'
 h.ADMISSION=h.Admission(max_waiters=0,min_interval=0)
 h.server.models=lambda:['operator-model']
 seen=[]
-def fake(data, *, cancel_check=None):
+def fake(data, *, cancel_check=None, transport=None):
     seen.append(data)
     return {'slides':[{'heading':f'Слайд {i}','body':f'Тезис {i}' if i else ''} for i in range(data['count'])]}
 h.server.generate=fake
@@ -44,6 +44,11 @@ try:
     assert request('POST','/api/knowledge/list',payload,headers)[0]==404
     h.server.generate=lambda _, **kwargs: {'slides':[]}
     assert request('POST','/api/public/generate',payload,headers)[0]==422
+    def deadline(_, **kwargs):
+        raise h.server.GenerationDeadline()
+    h.server.generate=deadline
+    assert request('POST','/api/public/generate',payload,headers)[0]==504
+    assert h.ADMISSION.snapshot()==(False,0)
     print('PASS: real HTTP boundary, 403/413/415/422/429, fixed model, valid response')
 finally:
     server.shutdown();server.server_close();thread.join(timeout=3)

@@ -1,5 +1,6 @@
 """Loopback-only Presentation AI server; no third-party API or Python dependency."""
 import json, os, re, threading, urllib.request, urllib.error
+import http.client, socket, time
 import diagrams, pipeline, documents, knowledge, semantic, imagegen, base64, binascii, sqlite3
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,20 +46,87 @@ class GenerationCancelled(RuntimeError):
     """Cooperative cancellation; never treated as a retryable model error."""
 
 
-def generation_call(cancel_check=None):
+class GenerationDeadline(RuntimeError):
+    """The hosted transport exceeded its wall-clock budget."""
+
+
+def hosted_model_call(path, payload, cancel_check, *, timeout=180, port=11434):
+    """Interrupt a blocking loopback HTTP request, without a detached inference worker.
+
+    A watchdog shuts down a duplicate socket descriptor on disconnect/deadline.
+    The calling thread owns the response and closes it before returning its slot.
+    This guarantees transport cancellation, not Ollama runner/GPU cancellation.
+    """
+    if path != '/api/generate' or not isinstance(payload, dict):
+        raise ValueError('Недопустимый запрос к модели.')
+    deadline = time.monotonic() + timeout
+    stopped = threading.Event()
+    interrupted = threading.Event()
+    def check():
+        if cancel_check():
+            raise GenerationCancelled('Создание отменено.')
+        if interrupted.is_set() or time.monotonic() >= deadline:
+            raise GenerationDeadline('Превышено время генерации.')
+    check()
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=min(4, timeout))
+    response = monitor = duplicate = None
+    try:
+        connection.connect()
+        check()
+        connection.sock.settimeout(timeout)
+        duplicate = connection.sock.dup()
+        def watch():
+            while not stopped.wait(.1):
+                if cancel_check() or time.monotonic() >= deadline:
+                    interrupted.set()
+                    try:
+                        duplicate.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    return
+        monitor = threading.Thread(target=watch, daemon=True)
+        monitor.start()
+        connection.request('POST', path, body=json.dumps(payload).encode('utf-8'),
+                           headers={'Content-Type':'application/json','Connection':'close'})
+        response = connection.getresponse()
+        check()
+        if response.status != 200:
+            raise urllib.error.HTTPError(MODEL_URL+path,response.status,response.reason,{},None)
+        raw = response.read(MAX_RESPONSE+1)
+        check()
+        if len(raw)>MAX_RESPONSE:
+            raise ValueError('Ответ модели слишком большой')
+        return json.loads(raw)
+    except (OSError, http.client.HTTPException) as exc:
+        check()
+        if isinstance(exc, http.client.HTTPException):
+            raise OSError('Некорректный ответ локальной модели') from exc
+        raise
+    finally:
+        stopped.set()
+        if monitor is not None:
+            monitor.join()
+        if duplicate is not None:
+            duplicate.close()
+        if response is not None:
+            response.close()
+        connection.close()
+
+
+def generation_call(cancel_check=None, transport=None):
     def check():
         if cancel_check is not None and cancel_check():
             raise GenerationCancelled('Создание отменено.')
     def call(path, payload=None):
         check()
-        result = local_api(path, payload)
+        result = (transport or local_api)(path, payload)
         check()
         return result
     return check, call
 
 
-def generate(data, *, cancel_check=None):
-    check_cancel, call = generation_call(cancel_check)
+def generate(data, *, cancel_check=None, transport=None):
+    check_cancel, call = generation_call(cancel_check, transport)
     check_cancel()
     if not isinstance(data,dict): raise ValueError('Ожидается объект JSON')
     topic=text(data.get('topic'),180,'тема',True); material=text(data.get('material',''),20000,'материал'); audience=text(data.get('audience',''),160,'аудитория'); model=text(data.get('model'),200,'модель',True)

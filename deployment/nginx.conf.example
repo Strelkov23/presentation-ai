@@ -41,6 +41,7 @@ server {
         proxy_read_timeout 600s;
         proxy_send_timeout 15s;
         proxy_request_buffering on;
+        proxy_ignore_client_abort off;
         access_log off;
     }
     location ^~ /api/ { return 404; }
