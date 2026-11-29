@@ -3,12 +3,17 @@
 const by=id=>document.getElementById(id), local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname), status=by('kbStatus');
 if(!status)return;
 let busy=false,results=[],chosen=new Set();
-const controls=['kbAdd','kbList','kbTopic','kbSearch','kbIndex'];
+const controls=['kbAdd','kbList','kbTopic','kbSearch','kbIndex','kbScope'];
+const scopeIds=()=>[...by('kbScope').selectedOptions].map(o=>o.value).filter(Boolean).sort();
+const scopeRequest=()=>{const ids=scopeIds();return ids.length?{doc_ids:ids}:{}};
 const msg=t=>status.textContent=t;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 async function call(path,payload){if(!local)throw Error('Запустите локальный сервер server.py');const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
 async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');updateSelection()}}
-async function list(){const d=await call('list'),root=by('kbDocs');root.replaceChildren();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
+async function list(){const d=await call('list'),root=by('kbDocs'),scope=by('kbScope'),selected=new Set(scopeIds());root.replaceChildren();
+ scope.replaceChildren(new Option('Вся база знаний',''));
+ for(const {id,label} of sourceOptions(d.documents.map(f=>({doc_id:f.id,name:f.name})))){const opt=new Option(label,id);opt.selected=selected.has(id);scope.append(opt)}
+ if(!scopeIds().length)scope.options[0].selected=true;for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
 const b64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(Error('Не удалось прочитать файл'));r.readAsDataURL(file)});
 by('kbList').onclick=()=>run(async()=>{await list();msg('Список документов обновлён.')});
 by('kbAdd').onclick=()=>run(async()=>{const files=Array.from(by('docfiles').files||[]);if(!files.length||files.length>10)throw Error('Выберите от 1 до 10 файлов в поле импорта');const logs=[];for(const f of files){try{if(!f.size||f.size>8*1024*1024)throw Error('Допустимый размер — до 8 МБ');const d=await call('add',{name:f.name,base64:await b64(f)});logs.push(f.name+': '+(d.duplicate?'уже в базе':`${d.characters} символов добавлено`)+(d.truncated?' (не весь документ)':'')+'\n'+d.warnings.join('\n'))}catch(e){logs.push(f.name+': '+e.message)}msg(logs.join('\n\n'))}await list()});
@@ -58,14 +63,15 @@ function renderResults(){
  updateSelection();
 }
 by('kbDocumentFilter').onchange=renderResults;
+by('kbScope').onchange=()=>{if(scopeIds().length)by('kbScope').options[0].selected=false;else by('kbScope').options[0].selected=true;resetResults();msg('Область поиска изменена. Выполните поиск заново.')};
 by('kbSelectVisible').onclick=()=>{const filter=by('kbDocumentFilter').value;results.forEach((f,i)=>{if(!filter||f.doc_id===filter)chosen.add(i)});renderResults()};
 by('kbClearSelection').onclick=()=>{chosen.clear();renderResults()};
 by('material').addEventListener('input',updateSelection);
 async function search(){
  resetResults();const query=by('kbQuery').value.trim();
- const expanded=by('kbExpanded').checked,semantic=by('kbSemantic').checked;
- const d=await call('search',{query,expanded,semantic});
- if(by('kbQuery').value.trim()!==query||by('kbExpanded').checked!==expanded||by('kbSemantic').checked!==semantic){msg('Запрос изменился. Повторите поиск.');return}
+ const expanded=by('kbExpanded').checked,semantic=by('kbSemantic').checked,scope=JSON.stringify(scopeIds());
+ const d=await call('search',{query,expanded,semantic,...scopeRequest()});
+ if(by('kbQuery').value.trim()!==query||by('kbExpanded').checked!==expanded||by('kbSemantic').checked!==semantic||JSON.stringify(scopeIds())!==scope){msg('Запрос изменился. Повторите поиск.');return}
  results=d.results;
  for(const {id,label} of sourceOptions(results))by('kbDocumentFilter').append(new Option(label,id));
  results.slice(0,5).forEach((_,i)=>chosen.add(i));
@@ -101,11 +107,11 @@ for(const id of ['make','makeai']){
   if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или локальный ИИ.';return}
   const query=resolveTopic(),material=by('material'),before=material.value;
   if(!query){autoStatus.textContent='Введите тему или исходный текст.';return}
-  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genTerms').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('creationImageStyle').value,by('creationImageShape').value,by('creationImageComposition').value,by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,project]);
+  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genTerms').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('creationImageStyle').value,by('creationImageShape').value,by('creationImageComposition').value,by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,scopeIds(),project]);
   const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в локальной базе…';
   let proceed=false;
   try{
-   const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked});
+   const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked,...scopeRequest()});
    if(by('gen').hidden||state()!==snapshot){autoStatus.textContent='Настройки изменились. Повторите создание.';return}
    if(!d.sources.length){
     const reason=d.found?'Новые фрагменты не добавлены: повторы или лимит.':'В базе нет совпадений.';

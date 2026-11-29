@@ -88,13 +88,25 @@ def terms(query,expanded=True):
         out.append((w,stem))
     return out
 
-def search(query,expanded=True):
+def document_scope(doc_ids):
+    """None means all documents; an explicit list must be nonempty and valid."""
+    if doc_ids is None:return None
+    if not isinstance(doc_ids,list) or not 1<=len(doc_ids)<=MAX_DOCS or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{64}',i) for i in doc_ids):
+        raise ValueError('Некорректный выбор документов')
+    return list(dict.fromkeys(doc_ids))
+
+def scope_condition(doc_ids, column='f.doc_id'):
+    # Column names are chosen by callers, never by request data.
+    return (' AND '+column+' IN ('+','.join('?' for _ in doc_ids)+')',doc_ids) if doc_ids else ('',[])
+
+def search(query,expanded=True,doc_ids=None):
     if type(expanded) is not bool:raise ValueError('Некорректный режим поиска')
     pairs=terms(query,expanded)
     # All words are tokenized, quoted and never interpreted as FTS operators.
     match=' OR '.join('"'+w+'"'+('*' if expanded and len(w)>=4 else '') for w in dict.fromkeys(stem for _,stem in pairs))
+    scope,args=scope_condition(document_scope(doc_ids))
     with connect() as db:
-        rows=list(db.execute('SELECT d.name,f.doc_id,f.position,f.location,f.body,bm25(fragments) AS rank FROM fragments f JOIN docs d ON d.id=f.doc_id WHERE fragments MATCH ? ORDER BY rank, d.name, f.position LIMIT 150',(match,)))
+        rows=list(db.execute('SELECT d.name,f.doc_id,f.position,f.location,f.body,bm25(fragments) AS rank FROM fragments f JOIN docs d ON d.id=f.doc_id WHERE fragments MATCH ?'+scope+' ORDER BY rank, d.name, f.position LIMIT 150',(match,*args)))
     scored=[]
     for r in rows:
         r=dict(r);tokens=set(re.findall(r'[^\W_]+',r['body'].lower(),re.UNICODE))

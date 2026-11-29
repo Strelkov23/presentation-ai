@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     raw=base64.b64decode(page.evaluate('async()=>await makePptx().write({outputType:"base64"})'))
     ppt=Presentation(io.BytesIO(raw))
     assert len(ppt.slides)==12
-    for exported in ppt.slides[1:9]:
+    for exported in list(ppt.slides)[1:9]:
         assert sum(bool(getattr(sh,'text','').strip()) for sh in exported.shapes)>=5
     browser.close()
     print('PASS: sixteen catalog templates, categories, keyword search, cached preview, native PPTX')

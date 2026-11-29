@@ -51,16 +51,23 @@ def index(api):
             db.executemany('INSERT OR REPLACE INTO embeddings VALUES (?,?,?,?)',[(r['doc_id'],r['position'],key,struct.pack('<%df'%len(v),*v)) for r,v in zip(rows,vec)])
         return {'model':name,**stats(db,key)}
 
-def search(api,query,expanded=True):
+def search(api,query,expanded=True,doc_ids=None):
     pairs=knowledge.terms(query,expanded)
+    selected=knowledge.document_scope(doc_ids)
+    scope,args=knowledge.scope_condition(selected)
     name,key=model_info(api)
     with knowledge.connect() as db:
-        schema(db);s=stats(db,key)
+        schema(db)
+        if selected is None:s=stats(db,key)
+        else:
+            total=db.execute('SELECT count(*) FROM fragments f WHERE 1=1'+scope,args).fetchone()[0]
+            indexed=db.execute('SELECT count(*) FROM embeddings e JOIN fragments f ON f.doc_id=e.doc_id AND f.position=e.position WHERE e.model=?'+scope,(key,*args)).fetchone()[0]
+            s={'total':total,'indexed':indexed,'complete':total==indexed}
         if not s['complete']:raise ValueError(f"Сначала обновите смысловой индекс: {s['indexed']} из {s['total']} фрагментов")
         if not s['total']:return []
         q=vectors(api,name,[query])[0]
         if model_info(api)[1]!=key:raise ValueError('Модель изменилась во время поиска. Обновите индекс.')
-        rows=db.execute('SELECT d.name,f.doc_id,f.position,f.location,f.body,e.vector FROM embeddings e JOIN fragments f ON f.doc_id=e.doc_id AND f.position=e.position JOIN docs d ON d.id=f.doc_id WHERE e.model=?',(key,))
+        rows=db.execute('SELECT d.name,f.doc_id,f.position,f.location,f.body,e.vector FROM embeddings e JOIN fragments f ON f.doc_id=e.doc_id AND f.position=e.position JOIN docs d ON d.id=f.doc_id WHERE e.model=?'+scope,(key,*args))
         # Scan bounded database, keep vectors out of returned source data.
         semantic=[]
         for row in rows:
@@ -70,7 +77,7 @@ def search(api,query,expanded=True):
             if score>=0.45:
                 r=dict(row);del r['vector'];r['semantic_score']=round(min(1.,score),4);semantic.append(r)
     semantic.sort(key=lambda r:(-r['semantic_score'],r['name'],r['position']))
-    lexical=knowledge.search(query,expanded)
+    lexical=knowledge.search(query,expanded,selected)
     by={};rank={}
     # Reciprocal rank fusion: lexical evidence and vector similarity both contribute.
     for source in (semantic[:60],lexical):
