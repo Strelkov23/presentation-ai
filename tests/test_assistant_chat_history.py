@@ -19,7 +19,7 @@ with sync_playwright() as pw:
         p.wait_for_function("!document.getElementById('assistantChatSend').disabled")
     def ask(p,q):
         p.fill('#assistantChatQuestion',q);p.click('#assistantChatSend')
-        p.wait_for_function("(q)=>document.getElementById('assistantChatLog').textContent.includes('Ответ '+q)",q)
+        p.wait_for_function("(q)=>document.getElementById('assistantChatLog').textContent.includes('Ответ '+q)",arg=q)
     open_chat(page)
     ask(page,'Первый вопрос')
     assert page.evaluate('(k)=>localStorage.getItem(k)',key) is None
