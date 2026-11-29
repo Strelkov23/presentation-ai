@@ -198,13 +198,63 @@ def plan_alignment(slides, fragments, outline):
             'unmatched_slides':[i for i in planned if i not in aligned],
             'planned_fragments':len(set().union(*planned.values()))}
 
+def normalized_prose(value):
+    """Conservative equality; preserve punctuation, signs and units."""
+    return ' '.join(value.casefold().replace('ё','е').split())
+
+
+def duplicate_body_pairs(slides):
+    """Exact nonempty body repeats, including short theses; ignore the cover."""
+    first = {}
+    pairs = []
+    for i, slide in enumerate(slides[1:], 2):
+        key = normalized_prose(slide['body'])
+        if not key:
+            continue
+        if key in first:
+            pairs.append((first[key], i))
+        else:
+            first[key] = i
+    return pairs
+
+
+def repeated_thesis_rows(slides):
+    """Detect substantial verbatim rows, not common short labels or headings.
+
+    Keep structural field names, numbers and punctuation intact. A row is
+    flagged only when a substantial part of a later slide repeats earlier rows.
+    This is lexical evidence, not proof of semantic redundancy.
+    """
+    seen = {}
+    duplicates = {}
+    for i, slide in enumerate(slides[1:], 2):
+        if slide['layout'] != 'body':
+            continue
+        rows = list(dict.fromkeys(normalized_prose(row) for row in slide['body'].splitlines()
+                                 if row.strip()))
+        substantial = [row for row in rows
+                       if len(row) >= 55 and len(re.findall(r'[^\W\d_]+', row)) >= 8]
+        if not substantial:
+            continue
+        matches = [(seen[row], row) for row in substantial if row in seen]
+        # A single shared sentence in a multi-thesis slide is not enough.
+        # Flag when every substantial row is repeated, or two or more
+        # substantial rows constitute at least half the visible text.
+        if matches and (len(matches) == len(rows) or
+                        (len(matches) >= 2 and
+                         sum(len(row) for _, row in matches)*2 >= sum(map(len,rows)))):
+            duplicates[i] = sorted({j for j, _ in matches})
+        for row in substantial:
+            seen.setdefault(row, i)
+    return duplicates
+
+
 def content_defects(slides):
     """Observable content defects, not a score for factual or semantic quality."""
     out={k:[] for k in ('empty_body','repeated_heading','generic_heading','title_only',
-                        'copied_notes','invalid_structure','markup')}
+                        'copied_notes','invalid_structure','markup','repeated_body','repeated_theses')}
     seen=set()
-    def norm(value):
-        return ' '.join(value.casefold().replace('ё','е').split())
+    norm = normalized_prose
     for i,slide in enumerate(slides,1):
         heading,body,notes=slide['heading'],slide['body'],slide['notes']
         h,b,n=map(norm,(heading,body,notes))
@@ -225,13 +275,19 @@ def content_defects(slides):
             rows=[r.strip() for r in body.splitlines() if r.strip()]
             if not 1<=len(rows)<=4 or any(len(r.split('|'))!=2 or not all(v.strip() for v in r.split('|')) for r in rows):
                 out['invalid_structure'].append(i)
+    out['repeated_body'] = [i for _,i in duplicate_body_pairs(slides)]
+    exact = set(out['repeated_body'])
+    out['repeated_theses'] = [i for i in repeated_thesis_rows(slides) if i not in exact]
     return out
 
 
 def content_regressions(draft,revised):
     """A lower total warning count must not hide a new type of content defect."""
     before,after=content_defects(draft),content_defects(revised)
-    return [k for k in before if len(after[k])>len(before[k])]
+    # A newly duplicated slide is a regression even when an older duplicate
+    # disappeared. Keep the existing count-based policy for other categories.
+    return [k for k in before if len(after[k])>len(before[k]) or
+            (k in ('repeated_body','repeated_theses') and set(after[k])-set(before[k]))]
 
 
 def outline_content_report(outline,slides,count):
@@ -276,6 +332,12 @@ def outline_review_context(outline, slides, count):
     missing=set(range(len(slides)+1,count+1))
     indices=sorted(set(alignment['unmatched_slides']) | missing |
                    {i for positions in defects.values() for i in positions})
+    repeated = dict((second,[first]) for first,second in duplicate_body_pairs(slides))
+    for second, sources in repeated_thesis_rows(slides).items():
+        repeated[second] = sorted(set(repeated.get(second,[])) | set(sources))
+    for first,second in repetitive_slide_pairs(slides):
+        repeated[second] = sorted(set(repeated.get(second,[])) | {first})
+    indices = sorted(set(indices) | set(repeated))
     targets=[]
     for i in indices:
         if i<2:continue
@@ -284,6 +346,7 @@ def outline_review_context(outline, slides, count):
             row['planned_heading']=outline[i-1]['heading']
             row['planned_purpose']=outline[i-1].get('purpose','')
         if i<=len(slides):row['current_heading']=slides[i-1]['heading']
+        if i in repeated:row['repeats_slides']=repeated[i]
         if i in missing:row['missing']=True
         if i>len(outline):row['unplanned']=True
         if i in alignment['unmatched_slides']:row['weak_lexical_match']=True
@@ -293,7 +356,7 @@ def outline_review_context(outline, slides, count):
 
 def revision_safe(draft, revised, material, fragments, count):
     if abs(len(revised)-count)>abs(len(draft)-count):return False
-    if len(repetitive_slide_pairs(revised))>len(repetitive_slide_pairs(draft)):return False
+    if set(repetitive_slide_pairs(revised))-set(repetitive_slide_pairs(draft)):return False
     if content_regressions(draft,revised):return False
     if unsupported_number_locations(revised,material,fragments)-unsupported_number_locations(draft,material,fragments):return False
     before_ids={f['id'] for _,_,f,_ in matched_sources(draft,fragments)}
@@ -408,7 +471,7 @@ def repetitive_slide_pairs(slides):
 
 
 def audit(slides, material, count):
-    warnings=[]; seen=set(); bodies=set(); nums=material_numbers(material)
+    warnings=[]; seen=set(); nums=material_numbers(material)
     def warn(i,msg): warnings.append({'slide':i,'message':msg})
     if len(slides)!=count:warn(0,f'Запрошено {count}, получено {len(slides)} слайдов.')
     fragments = chunks(material)
@@ -420,10 +483,6 @@ def audit(slides, material, count):
         h=s['heading'].casefold().strip(); body=s['body']
         if h in seen:warn(i,'Повтор заголовка.')
         seen.add(h)
-        normalized=' '.join(body.casefold().split())
-        if i>1 and normalized:
-            if normalized in bodies:warn(i,'Повтор основного текста слайда.')
-            bodies.add(normalized)
         if len(s['heading'])>100:warn(i,'Длинный заголовок.')
         if i>1 and re.fullmatch(r'(?:слайд|ключевые фрагменты|основные тезисы|информация)(?:\s*[·:–—-]?\s*\d+)?',h):warn(i,'Обобщённый заголовок не объясняет содержание слайда.')
         if re.search(r'(?m)^\s*#{1,6}\s|\*\*[^*]+\*\*',s['heading']+'\n'+body):warn(i,'Остались служебные символы Markdown.')
@@ -441,10 +500,13 @@ def audit(slides, material, count):
         unmatched=sorted(number_tokens(text)-nums)
         if unmatched:warn(i,'Числа, не найденные в исходном материале: '+', '.join(unmatched)[:140]+'. Проверьте контекст.')
     defects=content_defects(slides)
+    for first,second in duplicate_body_pairs(slides):warn(second,f'Повтор основного текста слайда {first}.')
+    for i,sources in repeated_thesis_rows(slides).items():
+        if i not in defects['repeated_body']:warn(i,'Повтор существенных тезисов слайдов '+', '.join(map(str,sources))+'. Раскройте отдельную мысль.')
     for i in defects['title_only']:warn(i,'Основной текст повторяет заголовок без пояснения.')
     for i in defects['copied_notes']:warn(i,'Заметки докладчика дословно повторяют основной текст.')
     for first,second in repetitive_slide_pairs(slides):
-        if ' '.join(slides[first-1]['body'].casefold().split())!=' '.join(slides[second-1]['body'].casefold().split()):
+        if second not in defects['repeated_body'] and second not in defects['repeated_theses']:
             warn(second,f'Возможный лексический повтор слайда {first}: уточните самостоятельную мысль.')
     for i,ref,missing in fragment_number_gaps(slides,fragments):
         warn(i,'Числа не найдены в цитируемом фрагменте '+ref+': '+', '.join(sorted(missing))[:140]+'. Возможно, нужен другой источник.')
@@ -739,7 +801,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     elif not retried:
         try:
             review_context=outline_review_context(items,slides,count)
-            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
+            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Поле repeats_slides показывает ранее раскрытые тезисы: сформулируй самостоятельную мысль на основе материала, сохраняя значимые факты, а не просто заменяя слова синонимами. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
             revised=evidence(review.get('slides',[]),validate(review,count),fragments)
             after=audit(revised,material,count)+term_warnings(revised,terms)
             # Do not silently adopt a worse result on measurable checks.
