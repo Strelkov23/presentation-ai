@@ -47,6 +47,11 @@
 .public-studio .compact-properties{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 .public-studio .compact-properties>summary{cursor:pointer;font-weight:650;font-size:12px;padding:7px 0}
 .public-studio .compact-properties .objecttools{gap:4px}
+.public-studio #designPane .themegrid{max-height:min(480px,52vh);overflow-y:auto}
+.public-studio #designPane #customDesignDetails .control{margin-top:8px}
+.public-studio #freePanel #selectionInfo{margin:8px 0}
+.public-studio #freePanel #elementFields{padding-top:5px}
+.public-studio #thumbs .thumb:focus-visible{outline-offset:-2px}
 .public-studio .compact-pages-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .public-studio .compact-pages-head>.eyebrow{margin:0;letter-spacing:.6px}
 .public-studio .compact-pages-head>.actions{margin:0!important;flex-wrap:nowrap}
@@ -71,7 +76,7 @@
 }
 @media screen and (max-width:850px){
  .public-studio .compact-pages-head .slideSearchTools{flex-basis:100%}
- .public-studio .compact-menu-panel{right:auto;left:0;max-width:85vw}
+ .public-studio .compact-menu-panel{position:fixed;right:12px;left:12px;top:auto;max-width:none;min-width:0}
  .public-studio #thumbs{min-height:105px}
 }
 </style>
@@ -1364,7 +1369,16 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   advanced.id='objectArrangeDetails';advanced.className='compact-properties';sum.textContent='Расположение и группы';
   multi.before(advanced);advanced.append(sum,multi);fields.before(advanced);
   const panel=by('freePanel');panel.append(advanced);
-  const props=workspace.querySelector('.right'),toggle=by('toggleProps');
+  fields.before(by('selectionInfo'));
+  // Keep the visual catalog up front. Custom typography, gradients and
+  // saved palettes are still available but don't occupy the browsing area.
+  const palette=by('themes'),custom=document.createElement('details'),customTitle=document.createElement('summary');
+  custom.id='customDesignDetails';custom.className='compact-properties';customTitle.textContent='Настроить цвета и шрифты';
+  const save=by('saveTheme').parentElement,colors=by('bg').closest('.colors'),
+   fonts=by('font').closest('.control'),gradient=by('gradientMode').closest('.control');
+  palette.after(custom);custom.append(customTitle,colors,fonts,gradient,save);
+  by('studioPaletteOpen').textContent='Цвета';by('studioTemplateOpen').textContent='Шаблоны';
+  const toggle=by('toggleProps');
   const sync=()=>toggle.setAttribute('aria-expanded',String(!workspace.classList.contains('props-closed')&&!workspace.classList.contains('studio-mode')));
   new MutationObserver(sync).observe(workspace,{attributes:true,attributeFilter:['class']});sync();
  }
