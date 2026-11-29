@@ -59,6 +59,27 @@ with sync_playwright() as pw:
     }""")
     assert rhythm=={'balanced':'D','varied':'D','calm':'A','fallback':'A',
                    'noOptions':True,'inspected':12,'bounded':'0'},rhythm
+    semantic=page.evaluate(r"""()=>{
+      const api=PresentationTemplateGeometry,t=themes[0];
+      const slide=(heading,body)=>({...blank(),heading,body,notes:'Заметки',source:'Источник'});
+      const comparison=slide('Сравнение методов','Первый подход\nВторой подход');
+      const detailed=slide('Comparison of models','Краткая характеристика\n'+('Подробное объяснение метода '.repeat(5)).trim());
+      const key=slide('Ключевой вывод','Главное наблюдение\nПодтверждающий факт');
+      const dense=slide('Обзор','Краткое описание\n'+('Развёрнутое описание явления '.repeat(5)).trim());
+      const neutral=slide('Общие сведения','Первый факт\nВторой факт');
+      const numbered=slide('Сравнение этапов','1. Первый\n2. Второй');
+      const ranks=s=>api.rankedBuiltInLayouts(s).map(v=>v.label.split(' · ')[0]);
+      const applied=api.candidates(comparison,t,api.rankedBuiltInLayouts(comparison));
+      return {comparison:ranks(comparison),detailed:ranks(detailed)[0],
+        key:ranks(key)[0],dense:ranks(dense)[0],neutral:ranks(neutral)[0],
+        unchanged:applied.length>0&&applied.every(v=>isSafeVisualTransformation(comparison,v.next)&&v.next.body===comparison.body&&v.next.notes===comparison.notes&&v.next.source===comparison.source),
+        numbered:api.candidates(numbered,t,api.rankedBuiltInLayouts(numbered)).length,
+        total:api.builtInLayouts().length};
+    }""")
+    assert semantic=={'comparison':['Карточная сетка','Редакционный список','Боковой заголовок'],
+                     'detailed':'Редакционный список','key':'Главный тезис и детали',
+                     'dense':'Редакционный список','neutral':'Карточная сетка',
+                     'unchanged':True,'numbered':0,'total':30},semantic
     slides=result['all']
     page.evaluate('(slides)=>{project=validate({theme:themes[0],slides});selected=0;changed()}',slides)
     ppt=Presentation(io.BytesIO(base64.b64decode(page.evaluate('async()=>await makePptx().write({outputType:"base64"})'))))
