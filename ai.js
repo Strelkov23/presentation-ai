@@ -394,6 +394,22 @@ function revisedSlide(s,target,value){
  return next;
 }
 window.revisionTarget=revisionTarget;window.revisedSlide=revisedSlide;
+// Literal integrity review: not a fact checker. Preserve signs, units,
+// decimal spelling and repeated occurrences. Treat a changed quote as a risk.
+function revisionIntegrity(before,after){
+ const collect=(text,pattern)=>{const counts=new Map();for(const m of String(text||'').matchAll(pattern)){const token=m[0].trim().replace(/\s+/gu,' ');counts.set(token,(counts.get(token)||0)+1)}return counts};
+ const delta=(a,b)=>{const out=[];for(const [v,n] of a){const diff=n-(b.get(v)||0);if(diff>0)out.push(v+(diff>1?' (×'+diff+')':''))}return out};
+ const numeric=/(?<![\p{L}\p{N}_])[+−-]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)(?:[.,]\d+)?(?:[ \t\u00a0\u202f]*(?:%|‰|п\.\s*п\.|процентн[а-яё]*\s+пункт[а-яё]*|процент(?:а|ов|ы)?|тыс\.?|млн\.?|млрд\.?|трлн\.?|руб\.?|₽|€|\$|кг|тонн?[а-яё]*|км²?|м²|чел\.?|шт\.?|USD|EUR|RUB)(?!\p{L})){0,2}/giu;
+ const quotes=/«[^»\n]+»|“[^”\n]+”|"[^"\n]+"/gu;
+ const a=collect(before,numeric),b=collect(after,numeric),q=collect(before,quotes),r=collect(after,quotes);
+ return {removed:delta(a,b),added:delta(b,a),removedQuotes:delta(q,r),addedQuotes:delta(r,q)};
+}
+window.presentationRevisionIntegrity=revisionIntegrity;
+function revisionIntegrityWarnings(before,after){
+ const d=revisionIntegrity(before,after),show=a=>a.slice(0,8).join('; ')+(a.length>8?' …':'');
+ return [d.removed.length?'Удалены или изменены числа: '+show(d.removed):'',d.added.length?'Добавлены или изменены числа: '+show(d.added):'',d.removedQuotes.length?'Удалены или изменены цитаты: '+show(d.removedQuotes):'',d.addedQuotes.length?'Добавлены или изменены цитаты: '+show(d.addedQuotes):''].filter(Boolean);
+}
+
 const reviseOpen=E('button','','Редактировать текст с предпросмотром');reviseOpen.id='reviseTextOpen';reviseOpen.type='button';ui('body').parentElement.after(reviseOpen);
 const reviseDialog=E('dialog');reviseDialog.id='reviseTextDialog';reviseDialog.setAttribute('aria-labelledby','reviseTextTitle');reviseDialog.style.cssText='width:min(980px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
 reviseDialog.innerHTML='<h2 id="reviseTextTitle">ИИ-редактор слайда</h2><p class="muted">Измените текст вручную или попросите ИИ. Композиция, изображения и заметки сохраняются. Цитаты и смысл необходимо проверить самостоятельно.</p><label for="reviseField">Что редактировать</label><select id="reviseField"></select><label for="reviseOriginal">Исходный текст</label><textarea id="reviseOriginal" readonly rows="4"></textarea><div style="margin:10px 0"><label><input id="revisionRemember" type="checkbox" style="width:auto"> Сохранять историю правок на этом устройстве</label><p id="revisionStorageStatus" class="muted" role="status"></p><button id="revisionClearAll" type="button">Очистить все диалоги</button></div><section id="revisionHistory" hidden aria-label="История правок" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0"><div class="actions" style="justify-content:space-between;align-items:center"><strong>Диалог правок</strong><button type="button" id="revisionHistoryClear">Очистить историю</button></div><div id="revisionHistoryList" role="log" aria-live="polite" style="max-height:300px;overflow:auto;display:grid;gap:8px;margin-top:8px"></div></section><label for="reviseInstruction">Задание ИИ</label><textarea id="reviseInstruction" maxlength="1000" rows="2" placeholder="Например: сделай формулировку яснее и короче"></textarea><div class="actions"><button type="button" id="reviseModels">Найти модели</button><select id="reviseModel" aria-label="Локальная модель"></select><button type="button" id="reviseRun">Предложить правку ИИ</button></div><label for="reviseNew">Новый текст (можно редактировать)</label><textarea id="reviseNew" rows="4"></textarea><div class="actions"><button type="button" id="revisePreview">Сравнить до / после</button><button type="button" id="reviseApply" class="primary" disabled>Применить правку</button><button type="button" id="reviseClose">Закрыть</button></div><p id="reviseStatus" role="status" aria-live="polite"></p><div id="revisePreviews" class="designPreviews"></div>';
@@ -587,11 +603,14 @@ ui('revisePreview').onclick=()=>{
  const root=ui('revisePreviews'),before=revisionState.slide;
  for(const [label,s] of [['До',before],['После',next]]){const card=E('section','designPreviewCard');card.append(E('strong','',label),renderSlide(s,-1));root.append(card)}
  const quality=window.presentationQualityReport?.({theme:project.theme,slides:[next]});const warnings=quality?.slides?.[0]?.warnings||[];
- revisionPreview={value,next,warnings};ui('reviseApply').disabled=value===revisionState.target.original;
- revStatus((warnings.length?'Замечания макета: '+warnings.join('; ')+'. ':'')+'Сравните текст и проверьте факты. Источники не меняются.');
+ const integrity=revisionIntegrityWarnings(revisionState.target.original,value);
+ revisionPreview={value,next,warnings,integrity};ui('reviseApply').disabled=value===revisionState.target.original;
+ if(integrity.length)root.prepend(E('p','warn',integrity.join('\n')));
+ revStatus((warnings.length?'Замечания макета: '+warnings.join('; ')+'. ':'')+(integrity.length?'Изменены числа или цитаты. Требуется отдельное подтверждение. ':'')+'Сравните текст и проверьте факты. Источники не меняются.');
 };
 ui('reviseApply').onclick=()=>{
  if(!revisionPreview||!revisionState||selected!==revisionState.index||JSON.stringify(project)!==revisionState.snapshot||ui('reviseNew').value!==revisionPreview.value){invalidateRevision();revStatus('Предпросмотр устарел. Повторите сравнение.');return}
+ if(revisionPreview.integrity.length&&!confirm(revisionPreview.integrity.join('\n')+'\n\nПодтвердить изменение чисел или цитат?'))return;
  if(revisionPreview.warnings.length&&!confirm('В новом макете есть замечания. Всё равно применить?'))return;
  project.slides[selected]=revisionPreview.next;reviseDialog.close();changed();notice('Текст слайда изменён. Отмена — одним действием.');
 };
@@ -621,7 +640,7 @@ function batchCandidates(deck,targets,field,result){
   if(!target||target.original!==t.original)throw Error('Исходный текст изменился.');
   const next=revisedSlide(old,target,row.text);
   if(!next)throw Error('Не удалось подготовить правку.');
-  if(row.text!==t.original)out.push({index:t.id-1,next});
+  if(row.text!==t.original)out.push({index:t.id-1,next,integrity:revisionIntegrityWarnings(t.original,row.text)});
  }
  return out.sort((x,y)=>x.index-y.index);
 }
@@ -683,6 +702,7 @@ ui('batchRevisionRun').onclick=async()=>{
    const q=window.presentationQualityReport?.({theme:state.deck.theme,slides:[row.next]});
    const warnings=q?.slides?.[0]?.warnings||[];
    if(warnings.length){check.checked=false;box.append(E('p','muted','Проверьте макет: '+warnings.join('; ')))}
+   if(row.integrity.length){check.checked=false;box.append(E('p','warn',row.integrity.join('\n')))}
    row.check=check;check.onchange=()=>{ui('batchRevisionApply').disabled=!batchPreview.some(r=>r.check.checked)};root.append(box);
   }
   batchPreview=rows;ui('batchRevisionApply').disabled=!rows.some(r=>r.check.checked);
@@ -693,6 +713,7 @@ ui('batchRevisionRun').onclick=async()=>{
 ui('batchRevisionApply').onclick=()=>{
  if(batchBusy||!batchState||JSON.stringify(project)!==batchState.snapshot){batchInvalidate();batchStatus('Проект изменился. Откройте диалог заново.');return}
  const rows=batchPreview.filter(r=>r.check.checked);if(!rows.length)return;
+ if(rows.some(r=>r.integrity.length)&&!confirm('Выбранные правки изменяют числа или цитаты. Подтвердить после проверки?'))return;
  rows.forEach(r=>{project.slides[r.index]=r.next});batchDialog.close();changed();notice('Применено правок: '+rows.length+'. Отмена — одним действием.');
 };
 ui('batchRevisionClose').onclick=()=>batchDialog.close();
