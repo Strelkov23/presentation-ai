@@ -1029,9 +1029,41 @@ restyle.addEventListener('toggle',showRestyle);
 let cache='';function showGallery(force=false){if(gallery.hidden)return;showRestyle();const key=JSON.stringify([useTheme.checked,useTheme.checked?themeOf(slide()):null,project.slides.length>=100,search.value,category.value,favoriteOnly.checked,[...favorites]]);if(!force&&key===cache)return;cache=key;grid.replaceChildren();const norm=v=>v.toLocaleLowerCase('ru').replace(/ё/g,'е');const words=norm(search.value.trim()).split(/\s+/).filter(Boolean);const filtered=catalog.filter(c=>(!category.value||c[2]===category.value)&&(!favoriteOnly.checked||favorites.has(c[0]))&&words.every(w=>norm(c[1]+' '+c[2]+' '+(c[7]||'')).includes(w)));count.textContent=filtered.length+' из '+catalog.length+' композиций';if(!filtered.length)grid.append(E('p','muted','Нет подходящих макетов'));for(const c of filtered){const b=E('button','studio-template');b.type='button';b.dataset.studioTemplate=c[0];b.disabled=project.slides.length>=100;b.append(renderSlide(build(c),-1),E('strong','',c[1]),E('small','',c[2]));b.onclick=()=>{if(project.slides.length>=100)return;const next=build(c);project.slides.splice(++selected,0,next);changed();notice('Добавлен редактируемый макет: '+c[1])};const tile=E('div','studio-template-tile'),label=E('label','studio-favorite'),star=E('input');star.type='checkbox';star.checked=favorites.has(c[0]);star.dataset.favoriteTemplate=c[0];star.setAttribute('aria-label','Избранное: '+c[1]);star.onchange=()=>{if(star.checked)favorites.add(c[0]);else favorites.delete(c[0]);try{localStorage.setItem(favoriteKey,JSON.stringify([...favorites]))}catch{}if(favoriteOnly.checked)showGallery(true)};label.append(star,document.createTextNode('В избранное'));tile.append(b,label);grid.append(tile)}}
 function tab(on){gallery.hidden=!on;palette.hidden=on;paletteBtn.setAttribute('aria-pressed',String(!on));templatesBtn.setAttribute('aria-pressed',String(on));showGallery(true)}paletteBtn.onclick=()=>tab(false);templatesBtn.onclick=()=>tab(true);useTheme.onchange=()=>showGallery(true);const oldRefresh=refresh;refresh=function(){oldRefresh();showGallery()};
 const workspace=document.querySelector('.workspace'),focus=E('button','','Фокус');focus.type='button';focus.id='focusStudio';focus.setAttribute('aria-pressed','false');focus.title='Скрыть боковые панели';$('toggleProps').after(focus);focus.onclick=()=>{const on=workspace.classList.toggle('studio-mode');focus.setAttribute('aria-pressed',String(on));focus.textContent=on?'Выйти из фокуса':'Фокус'};for(const b of document.querySelectorAll('[data-tool],#toggleProps'))b.addEventListener('click',()=>{if(workspace.classList.contains('studio-mode'))focus.click()});
+
+ // Compact navigation on phones: jump directly between the three work areas.
+ const narrow=()=>matchMedia('(max-width:850px)').matches;
+ const mobileNav=E('nav','mobile-editor-nav');mobileNav.setAttribute('aria-label','Разделы редактора');
+ const canvas=workspace.querySelector('main'),slides=workspace.querySelector('.left'),tools=workspace.querySelector('.toolpanel'),props=workspace.querySelector('.right');
+ function jump(panel){if(narrow())panel.scrollIntoView({block:'start',behavior:'auto'})}
+ function navButton(label,id,action){const b=E('button','',label);b.type='button';b.id=id;b.onclick=action;return b}
+ mobileNav.append(navButton('Холст','mobileCanvas',()=>jump(canvas)),navButton('Слайды','mobileSlides',()=>jump(slides)),navButton('Свойства','mobileProps',()=>{
+  workspace.classList.remove('props-closed','studio-mode');jump(props);
+ }),navButton('Дизайн','mobileDesign',()=>{
+  workspace.classList.remove('studio-mode');document.querySelector('[data-tool="design"]').click();jump(tools);
+ }));
+ canvas.prepend(mobileNav);
+ for(const [panel,id] of [[slides,'mobileBackSlides'],[tools,'mobileBackTools'],[props,'mobileBackProps']]){
+  const back=navButton('← К холсту',id,()=>jump(canvas));back.className='mobile-editor-back';panel.prepend(back);
+ }
+ // Keep focus indicator synchronized when another tool reveals a side panel.
+ function syncFocusButton(){const on=workspace.classList.contains('studio-mode');focus.setAttribute('aria-pressed',String(on));focus.textContent=on?'Выйти из фокуса':'Фокус'}
+ new MutationObserver(syncFocusButton).observe(workspace,{attributes:true,attributeFilter:['class']});
+ for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>{if(['design','elements','text','upload'].includes(b.dataset.tool))jump(tools)});
+ $('toggleProps').addEventListener('click',()=>{if(!workspace.classList.contains('props-closed'))jump(props)});
+ for(const id of ['closeTools','closeProps'])$(id).addEventListener('click',()=>jump(canvas));
 const note=document.querySelector('.note'),head=E('div','studio-note-head'),noteLabel=note.querySelector('label'),noteBtn=E('button','','Свернуть');noteBtn.type='button';noteBtn.id='notesToggle';noteBtn.setAttribute('aria-expanded','true');noteBtn.setAttribute('aria-controls','notes');head.append(noteLabel,noteBtn);note.prepend(head);noteBtn.onclick=()=>{const closed=note.classList.toggle('studio-notes-closed');noteBtn.setAttribute('aria-expanded',String(!closed));noteBtn.textContent=closed?'Развернуть':'Свернуть'};
 })();
 </script>
+<style>
+.mobile-editor-nav,.mobile-editor-back{display:none}
+@media screen and (max-width:850px){
+ .mobile-editor-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 8px}
+ .mobile-editor-nav button,.mobile-editor-back{font-size:12px;min-height:38px;min-width:0;padding:5px;overflow-wrap:anywhere}
+ .mobile-editor-back{display:block;width:100%;margin-bottom:8px}
+ .workspace main,.workspace .left,.workspace .toolpanel,.workspace .right{scroll-margin-top:12px;min-width:0}
+}
+@media print{.mobile-editor-nav,.mobile-editor-back{display:none!important}}
+</style>
 <style id="studio32Style">
 #layerStudio{margin:0 0 12px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel)}#layerStudio summary{font-weight:700;cursor:pointer}#layerList{max-height:260px;overflow:auto;display:grid;gap:4px;margin:8px 0;overscroll-behavior:contain}.layerRow{display:flex;align-items:center;text-align:left;gap:8px;width:100%;min-width:0;padding:7px}.layerRow[aria-pressed=true]{background:#eee7fc;border-color:#9b81dd;color:#5030a0}.layerSwatch{width:24px;height:20px;flex-shrink:0;border:1px solid #999;border-radius:4px;display:grid;place-items:center;font-size:12px}.layerName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.layerOrder{font-size:10px;color:var(--muted)}#layerStudio .actions button{font-size:11px;padding:5px 7px}#layerSearch{margin-top:8px}.layerRow[data-hidden=true]{opacity:.64}.stage .layer-locked{cursor:default}.layerFlags{font-size:10px;color:var(--muted)}.studio-template-grid .studio-template{min-height:0}
 </style>
