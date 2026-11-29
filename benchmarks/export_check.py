@@ -4,6 +4,9 @@ This verifies editable text, slide count, embedded pictures, notes and native
 chart caches. It cannot certify rendering in Microsoft PowerPoint.
 """
 from io import BytesIO
+from collections import Counter
+from base64 import b64decode
+from hashlib import sha256
 from decimal import Decimal, InvalidOperation
 import re
 from zipfile import ZipFile
@@ -85,6 +88,30 @@ def chart_matches(slide, chart):
                for (label,number),actual,v in zip(expected,categories,values))
 
 
+def picture_expectations(slide):
+    if slide.get('layout')=='free':
+        return [(e.get('image',''),e.get('alt') or 'Иллюстрация')
+                for e in slide.get('elements',[]) if e.get('kind')=='photo' and not e.get('hidden')]
+    if slide.get('layout')=='image' and slide.get('image'):
+        return [(slide['image'],slide.get('imageAlt') or 'Иллюстрация')]
+    return []
+
+
+def picture_signature(data, alt):
+    match=re.fullmatch(r'data:image/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})',data)
+    if not match:
+        raise ValueError('Invalid embedded picture data')
+    raw=b64decode(match[1],validate=True)
+    return sha256(raw).hexdigest(),str(alt)
+
+
+def actual_picture_signature(shape):
+    # OOXML stores alternative text on the picture's non-visual properties.
+    properties=shape._element.xpath('./p:nvPicPr/p:cNvPr')
+    alt=properties[0].get('descr','') if properties else ''
+    return sha256(shape.image.blob).hexdigest(),alt
+
+
 def check_pptx(payload, deck):
     result={'expected_count':len(deck['slides']), 'actual_count':None,
             'issues':[], 'slides':[], 'pass':False,
@@ -101,15 +128,18 @@ def check_pptx(payload, deck):
             result['issues'].append('Slide count differs from project')
         for i,(source,actual) in enumerate(zip(deck['slides'],presentation.slides),1):
             texts=[normalized(shape.text) for shape in actual.shapes if shape.has_text_frame]
-            pictures=sum(shape.shape_type==MSO_SHAPE_TYPE.PICTURE for shape in actual.shapes)
+            picture_shapes=[shape for shape in actual.shapes if shape.shape_type==MSO_SHAPE_TYPE.PICTURE]
+            pictures=len(picture_shapes)
             charts=[shape.chart for shape in actual.shapes if shape.has_chart]
-            expected_pictures=(sum(e.get('kind')=='photo' and not e.get('hidden') for e in source.get('elements',[]))
-                               if source.get('layout')=='free' else int(source.get('layout')=='image' and bool(source.get('image'))))
+            expected_images=picture_expectations(source)
+            expected_pictures=len(expected_images)
+            picture_match=Counter(picture_signature(data,alt) for data,alt in expected_images)==Counter(actual_picture_signature(shape) for shape in picture_shapes)
             missing=missing_text_objects(expected_texts(source,bool(charts)),texts)
             row={'slide':i,'missing_text':missing,'expected_pictures':expected_pictures,'pictures':pictures,
-                 'native_charts':len(charts),'chart_match':None,'notes_present':None}
+                 'picture_match':picture_match,'native_charts':len(charts),'chart_match':None,'notes_present':None}
             if missing:result['issues'].append(f'Slide {i}: expected editable text not found')
             if pictures!=expected_pictures:result['issues'].append(f'Slide {i}: picture count differs')
+            if not picture_match:result['issues'].append(f'Slide {i}: picture data or alternative text differs')
             if source.get('layout')=='chart' and chart_rows(source) is not None and not charts:
                 result['issues'].append(f'Slide {i}: expected native chart missing')
                 row['chart_match']=False
