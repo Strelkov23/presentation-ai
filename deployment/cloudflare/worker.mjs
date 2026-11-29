@@ -79,7 +79,7 @@ const wordList=v=>norm(v).match(/[\p{L}\p{N}]+/gu)||[];
 const normalizedRow=v=>norm(v).replace(/^[-•]\s+/u,'').replace(/[.!?…]+$/u,'').trim();
 const substantial=v=>v.length>=25&&wordList(v).length>=4;
 const containsTerm=(value,term)=>{
- const escaped=norm(term).replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\ const escaped=norm(term).replace(/[.*+?^$\{\}()|[\]\\]/g,'\\export function checkedOutput(route,data,raw){');');
+ const escaped=norm(term).replace(/[.*+?^$\{\}()|[\]\\]/g,m=>'\\'+m);
  return new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','u').test(norm(value));
 };
 export function diagnoseDeck(slides,required=''){
