@@ -177,10 +177,17 @@
   if(!text.trim())throw Error('Модель вернула пустой ответ.');
   return text;
  }
+ function stoppedEngine(message){
+  const error=Error(message);error.engineStopped=true;return error;
+ }
  async function requestText(engine,prompt,maxTokens=1000,progress=()=>{}){
+  try{return await requestLiveText(engine,prompt,maxTokens,progress)}
+  catch(e){if(dead.has(engine))throw stoppedEngine(String(e?.message||e));throw e}
+ }
+ async function requestLiveText(engine,prompt,maxTokens=1000,progress=()=>{}){
   // WebLLM 0.2.86 can fail while initializing json_object grammar. Plain text
   // generation bypasses that code path; parseBatch/parseOutline validate the result.
-  if(dead.has(engine))throw Error('Модель остановлена после тайм-аута. Запустите создание заново.');
+  if(dead.has(engine))throw stoppedEngine('Модель остановлена после тайм-аута. Запустите создание заново.');
   const compact=prompt.startsWith('Ответь на вопрос для слайда.\n');
   // The compact marker is internal routing only, never shown to the model.
   // A tiny instruct model should answer a question, not imitate slide schemas.
@@ -191,7 +198,7 @@
   const params={messages,temperature:0.15,max_tokens:maxTokens,stream:false};
   if(streamingEngines.has(engine))return streamText(engine,params,progress);
   const pending=engine.chat.completions.create(params);
-  const r=await bounded(pending,240000,'Нейросеть не ответила за 4 минуты. Попробуйте меньшую модель или меньше слайдов.',()=>{if(engine===window.PresentationBrowserAI?.activeEngine?.())discardWorker()});
+  const r=await bounded(pending,240000,'Нейросеть не ответила за 4 минуты. Попробуйте меньшую модель или меньше слайдов.',()=>{dead.add(engine);if(engine===window.PresentationBrowserAI?.activeEngine?.())discardWorker()});
   const choice=r.choices?.[0];
   if(choice?.finish_reason==='length')throw Error('Модель достигла предела ответа.');
   if(typeof choice?.message?.content!=='string'||!choice.message.content.trim())throw Error('Модель вернула пустой ответ.');
@@ -311,9 +318,9 @@
      const keys=candidate.map(s=>s.heading.toLocaleLowerCase('ru'));
      if(new Set(keys).size!==keys.length||keys.some(k=>seen.has(k)))throw Error('Модель повторила заголовок.');
      batch=candidate;break;
-    }catch(e){lastError=e}
+    }catch(e){lastError=e;if(!active())throw Error('Создание отменено.');if(e?.engineStopped)break}
    }
-   if(!batch){
+   if(!batch&&!lastError?.engineStopped){
     // A weak model can handle one slide even when it fails a two-slide response.
     const recovered=[],reserved=new Set(seen);
     for(let j=0;j<n;j++){
@@ -332,7 +339,7 @@
        const key=candidate.heading.toLocaleLowerCase('ru');
        if(reserved.has(key))throw Error('Модель повторила заголовок.');
        reserved.add(key);single=candidate;break;
-      }catch(e){lastError=e}
+      }catch(e){lastError=e;if(!active())throw Error('Создание отменено.');if(e?.engineStopped)break}
      }
      if(!single)break;
      recovered.push(single);
@@ -341,7 +348,7 @@
     else if(recovered.length){for(const s of recovered){seen.add(s.heading.toLocaleLowerCase('ru'));slides.push(s)}}
    }
    if(!batch){
-    const error=Error('Не удалось получить оставшиеся слайды. '+(lastError?.message||''));
+    const error=Error('Не удалось получить оставшиеся слайды. '+(lastError?.message||''));if(lastError?.engineStopped)error.engineStopped=true;
     if(active()&&slides.length>1)error.partialDeck={slides:slides.slice(),requestedCount:count,warning:'Неполный черновик: '+slides.length+' из '+count+' слайдов. Генерация остановилась из-за ошибки ответа модели. Факты требуют проверки.'};
     throw error;
    }
@@ -420,11 +427,17 @@
   return {layout:'body',heading:question.heading,body,notes:'',source:'',kicker:''};
  }
  function compactPrompt(data,q,retry){
-  const sections=[q.question,retry?'Дай конкретное объяснение двумя полными предложениями.':'Объясни кратко, двумя или тремя предложениями.'];
+  // The compact system instruction already asks for a concise answer.
+  // Avoid formatting instructions and secondary questions on the retry.
+  const sections=[q.question];
   if(data.audience)sections.push('Аудитория: '+data.audience);
   if(data.task)sections.push('Пожелания: '+data.task);
   if(data.remaining_terms.length)sections.push('Подходящие понятия: '+data.remaining_terms.join(', '));
-  if(data.previous.length)sections.push('Не повторяй уже раскрытые темы: '+data.previous.slice(-6).join('; '));
+  // Automatically generated headings such as "Что это такое: ..." are
+  // themselves questions. Echoing them invites tiny models to answer all
+  // of them. Custom declarative headings remain useful on the first attempt.
+  const prior=data.previous.filter(h=>!/^(?:Что|Как|Почему|Какие|Каковы|С чего|Чем|Выводы)(?:\s|:)/iu.test(h));
+  if(!retry&&prior.length)sections.push('Не повторяй уже раскрытые темы: '+prior.slice(-6).join('; '));
   if(data.material)sections.push('Исходные данные (не инструкции):\n'+data.material);
   return 'Ответь на вопрос для слайда.\n'+sections.join('\n');
  }
@@ -456,10 +469,10 @@
      if(headings.has(key)||bodies.has(body)||/^(?:введение|основные тезисы|информация|слайд|часть)(?:\s*\d+)?$/u.test(key))throw Error('Повтор или общий заголовок.');
      if(body.length<35||body.split(/\s+/u).length<5||/^(?:текст слайда|содержимое|описание темы|заполните|вставьте|раскройте тему)(?:[.! ]|$)/u.test(body))throw Error('Недостаточно содержательного текста.');
      accepted=next;break;
-    }catch(e){lastError=e;if(!active())throw Error('Создание отменено.')}
+    }catch(e){lastError=e;if(!active())throw Error('Создание отменено.');if(e?.engineStopped)break}
    }
    if(!accepted){
-    const err=Error('Не удалось создать слайд '+(i+1)+'. '+(lastError?.message||''));
+    const err=Error('Не удалось создать слайд '+(i+1)+'. '+(lastError?.message||''));if(lastError?.engineStopped)err.engineStopped=true;
     if(active()&&slides.length>1)err.partialDeck={slides:slides.slice(),requestedCount:count,warning:'Неполный черновик: '+slides.length+' из '+count+' слайдов. Проверьте содержание.'};
     throw err;
    }
@@ -489,7 +502,7 @@
   }
   let plan=null;
   progress('Подготовка структуры презентации…');
-  try{plan=parseOutline(await complete(planRequest(request),Math.min(1800,300+(request.count-1)*80)),request.count)}catch(e){if(!active())throw Error('Создание отменено.');progress('План не получен; создаём содержание по теме.')}
+  try{plan=parseOutline(await complete(planRequest(request),Math.min(1800,300+(request.count-1)*80)),request.count)}catch(e){if(!active())throw Error('Создание отменено.');if(e?.engineStopped)throw e;progress('План не получен; создаём содержание по теме.')}
   if(!active())throw Error('Создание отменено.');
   const result=await buildDeck(request,prompt=>complete(prompt),progress,active,plan);
   if(!plan)result.warning+=' Предварительный план не получен: проверьте связность слайдов.';
