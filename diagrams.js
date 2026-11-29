@@ -75,6 +75,36 @@ function branchGeometry(tree){
  }
  return {nodes,edges};
 }
+// Dagre 2.0.0 (MIT), bundled locally. It supplies positions only. The
+// native editor retains ownership of labels, edges, source data and export.
+// First supported graph family: multiple independent origins, one destination.
+function convergentGeometry(rows,engine=typeof dagre!=='undefined'?dagre:null){
+ if(!engine?.graphlib?.Graph||!engine.layout||rows.length<2||rows.length>3)return null;
+ const key=v=>v.trim().replace(/\s+/gu,' '),target=key(rows[0].to);
+ const origins=rows.map(r=>key(r.from));
+ if(rows.some(r=>key(r.to)!==target)||new Set(origins).size!==rows.length||origins.includes(target))return null;
+ try{
+  // Use synthetic IDs to avoid prototype names or normalization collisions.
+  const g=new engine.graphlib.Graph();
+  g.setGraph({rankdir:'LR',ranksep:150,nodesep:44,marginx:0,marginy:0});
+  g.setDefaultEdgeLabel(()=>({}));
+  origins.forEach((_,i)=>g.setNode('s'+i,{width:310,height:90}));
+  g.setNode('t',{width:300,height:90});
+  origins.forEach((_,i)=>g.setEdge('s'+i,'t'));
+  engine.layout(g);
+  const W=g.graph().width,H=g.graph().height;
+  if(!Number.isFinite(W)||!Number.isFinite(H)||W<=0||H<=0)return null;
+  const scaleX=88/W,scaleY=56/H;
+  const map=(id,name,label)=>{const n=g.node(id);return {name,label,x:6+(n.x-n.width/2)*scaleX,y:28+(n.y-n.height/2)*scaleY,w:n.width*scaleX,h:n.height*scaleY}};
+  const nodes=origins.map((v,i)=>map('s'+i,v,rows[i].label));
+  const destination=map('t',target,'');
+  const end=destination.x,starts=nodes.map(n=>n.x+n.w);
+  const bus=(Math.max(...starts)+end)/2,cy=destination.y+destination.h/2;
+  if(nodes.some(n=>n.h<12||n.w<20)||end-bus<2||bus-Math.max(...starts)<2)return null;
+  return {nodes,destination,bus,cy};
+ }catch{return null}
+}
+window.presentationConvergentGeometry=convergentGeometry;
 function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=contrast(t.bg,t.fg)>=4.5?t.fg:contrast(t.bg,'#000000')>=4.5?'#000000':'#ffffff',ac=contrast(t.bg,t.ac)>=3?t.ac:fg;let tint=mix(t.bg,t.ac,.14);if(contrast(tint,fg)<4.5)tint=t.bg;
  const put=(kind,x,y,w,h,color,text='',font=22,bold=false,group='',align='left')=>a.push({kind,x,y,w,h,color,text,font,bold,group,align});
  const title=automatic?source.heading:'Связи по исходному материалу';
@@ -84,6 +114,7 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
  put('text',6,9,88,15,fg,title,titleFont,true);
  const chain=allowChain?chainOrder(rows):null;
  const tree=allowChain && !chain ? branchLayout(rows) : null;
+ const merge=allowChain&&!chain&&!tree?convergentGeometry(rows):null;
  if(chain){
   const nodes=[chain[0].from,...chain.map(r=>r.to)],n=nodes.length,nodeH=n===5?7:n===4?10:12,step=(59-nodeH)/(n-1),gap=step-nodeH;
   const panel=mix(t.bg,t.ac,.14),nodeInk=contrast(panel,fg)>=4.5?fg:contrast(panel,'#000000')>=4.5?'#000000':'#ffffff';
@@ -109,6 +140,23 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
    }
    if (!textBox(node.name, y+top+.5, height-top-1, 24, 15, true)) return build(rows,source,t,automatic,false);
   }
+ }else if(merge){
+  const {nodes,destination,bus,cy}=merge;
+  const centers=nodes.map(n=>n.y+n.h/2),lo=Math.min(cy,...centers),hi=Math.max(cy,...centers);
+  nodes.forEach((n,j)=>{const start=n.x+n.w;put('rect',start,centers[j]-.25,bus-start,.5,ac)});
+  put('rect',bus-.25,lo,.5,hi-lo,ac);
+  put('rightArrow',bus-.25,cy-1.6,destination.x-bus+.25,3.2,ac);
+  for(const [j,n] of [...nodes,destination].entries()){
+   const group='merge-node-'+j,top=n.label?Math.max(5,n.h*.4):0;
+   put('roundRect',n.x,n.y,n.w,n.h,tint,'',22,false,group);
+   const fitText=(value,y,h,pref,min,bold)=>{
+    const font=exportTextSize(value,(n.w-4)*13.333333/100,h*7.5/100,pref,t.font,bold);
+    if(h<5||font<min)return false;
+    put('text',n.x+2,y,n.w-4,h,fg,value,font,bold,group,'center');return true;
+   };
+   if(n.label&&!fitText(n.label,n.y+.3,top,18,12,false))return build(rows,source,t,automatic,false);
+   if(!fitText(n.name,n.y+top+.6,n.h-top-1.2,24,16,true))return build(rows,source,t,automatic,false);
+  }
  }else{
  const h=Math.min(25,57/rows.length);
  rows.forEach((r,i)=>{const y=28+i*h,boxH=h-2;for(const [x,v,side] of [[6,r.from,'a'],[63,r.to,'b']]){const g=`rel-${i}-${side}`;put('roundRect',x,y,31,boxH,tint,'',22,false,g);put('text',x+1,y+.3,29,boxH-.6,fg,v,v.length>30?17:20,true,g,'center');}
@@ -117,7 +165,7 @@ function build(rows,source,t,automatic=false,allowChain=true){const a=[],fg=cont
  if(source.source)put('text',6,88,88,9,fg,source.source,13);
  const next={...(automatic?source:blank()),layout:'free',heading:title,theme:{...t},body:automatic?source.body:rows.map(r=>`${r.from} → ${r.label} → ${r.to}`).join('\n'),source:source.source,notes:automatic?source.notes:'Проверьте смысл и направление каждой связи.\n'+rows.map((r,i)=>`${i+1}. ${r.from} → ${r.label} → ${r.to}\nЦитата: ${r.quote}`).join('\n\n'),elements:validElements(a)};
  const safe=next.elements.length===a.length&&fits(next)&&(!window.isSafeVisualTransformation||window.isSafeVisualTransformation(next,next,0));
- if(!safe){if(chain||tree)return build(rows,source,t,automatic,false);throw Error('Схема не помещается без потери текста. Сократите подписи.');}
+ if(!safe){if(chain||tree||merge)return build(rows,source,t,automatic,false);throw Error('Схема не помещается без потери текста. Сократите подписи.');}
  return next;
 }
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
@@ -128,7 +176,7 @@ $('diagramOpen').onclick=()=>{if(busy)return;anchor=selected;snapshot=JSON.strin
 $('diagramClose').onclick=()=>{if(!busy){$('diagramDialog').hidden=true;reset();}};
 $('diagramMaterial').oninput=reset;$('diagramModel').onchange=reset;
 $('diagramLoad').onclick=async()=>{if(busy)return;lock(true);reset();try{const d=await request('/api/models');$('diagramModel').replaceChildren();for(const name of d.models){const o=E('option','',name);o.value=name;$('diagramModel').append(o);}status(d.models.length?'Выберите модель.':'Нет установленных моделей.');}catch(e){status(e.message)}finally{lock(false)}};
-function showCandidate(rows,material){const source=project.slides[anchor];const sameMaterial=norm(material)===norm(source.body);const attribution=sameMaterial?source:{...source,source:'Вставленный материал · источник требует указания'};const next=build(rows,attribution,themeOf(source));if(!fits(next))throw Error('Текст схемы не помещается. Сократите материал.');current=next;const list=$('diagramPreview');list.append(renderSlide(next,-1));for(const r of rows){const block=E('div','');block.append(E('strong','',`${r.from} → ${r.label} → ${r.to}`),E('p','muted',r.quote));list.append(block);}status('Проверьте связи и цитаты, затем подтвердите вставку. В цепочках и деревьях общий узел показан один раз, когда подписи помещаются.');$('diagramApply').disabled=false;}
+function showCandidate(rows,material){const source=project.slides[anchor];const sameMaterial=norm(material)===norm(source.body);const attribution=sameMaterial?source:{...source,source:'Вставленный материал · источник требует указания'};const next=build(rows,attribution,themeOf(source));if(!fits(next))throw Error('Текст схемы не помещается. Сократите материал.');current=next;const list=$('diagramPreview');list.append(renderSlide(next,-1));for(const r of rows){const block=E('div','');block.append(E('strong','',`${r.from} → ${r.label} → ${r.to}`),E('p','muted',r.quote));list.append(block);}status('Проверьте связи и цитаты, затем подтвердите вставку. В цепочках, деревьях и схемах с общим получателем повторяющийся узел объединяется, если подписи помещаются.');$('diagramApply').disabled=false;}
 const manual=E('button','','Из явных связей · без ИИ');manual.id='diagramExplicit';manual.type='button';$('diagramRun').after(manual);const help=E('p','muted','Без ИИ: 1–4 строки «узел → отношение → узел». Не добавляет и не выводит новые связи.');$('diagramStatus').before(help);
 manual.onclick=()=>{if(busy)return;reset();try{if(snapshot!==JSON.stringify(project)||selected!==anchor)throw Error('Проект изменился. Откройте окно заново.');const material=$('diagramMaterial').value.trim();showCandidate(explicitRelations(material),material)}catch(e){status(e.message)}};
 $('diagramRun').onclick=async()=>{if(busy)return;reset();const material=$('diagramMaterial').value.trim(),model=$('diagramModel').value;if(!material||!model){status('Введите материал и выберите локальную модель.');return}if(snapshot!==JSON.stringify(project)||selected!==anchor){status('Проект изменился. Откройте окно заново.');return}lock(true);status('Локальная модель извлекает связи…');try{const d=await request('/api/diagram',{material,model});if(snapshot!==JSON.stringify(project)||selected!==anchor)throw Error('Проект изменился. Откройте окно заново.');showCandidate(validateRelations(d.relations,material),material);}catch(e){status(e.message)}finally{lock(false)}};
