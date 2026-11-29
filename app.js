@@ -19,6 +19,20 @@ for(const [id,name,bg,fg,ac,font] of [
  ['system-brief','Бриф / деловая композиция','#f4f6f7','#182c35','#126b65','Arial'],
  ['system-atlas','Атлас / природная палитра','#eef1e6','#233c32','#536c40','Georgia']
 ]){themes.push({id,name,bg,fg,ac,font,family:id,style:'classic'});families.push({id,name})}
+// Curated palettes reuse the coordinated native geometry of their parent system.
+// IDs are stable and distinct; no external font or asset download is needed.
+for(const [family,suffix,name,bg,fg,ac,font] of [
+ ["system-journal","sepia","Журнал · тёплая охра","#faf3e6","#352d23","#8b4c23","Georgia"],
+ ["system-journal","ink","Журнал · чернила","#f0f3f8","#202c41","#405988","Georgia"],
+ ["system-studio","violet","Студия · фиолетовый свет","#201a35","#faf7ff","#d5bcff","Arial"],
+ ["system-studio","cyan","Студия · ледяной свет","#102936","#f2faff","#8be6ef","Arial"],
+ ["system-academic","paper","Монография · слоновая кость","#faf8ed","#263229","#426047","Cambria"],
+ ["system-academic","slate","Монография · сланец","#edf2f6","#202f40","#345b75","Georgia"],
+ ["system-brief","navy","Бриф · деловой синий","#f4f7fc","#192c46","#294e85","Arial"],
+ ["system-brief","wine","Бриф · бордовый","#fbf3f4","#39242b","#843c52","Arial"],
+ ["system-atlas","sand","Атлас · песчаник","#fbf1df","#403125","#88542e","Georgia"],
+ ["system-atlas","sea","Атлас · морской","#eaf6f5","#183d40","#1d646c","Georgia"]
+])themes.push({id:family+'-'+suffix,name,bg,fg,ac,font,family,style:'classic'});
 const layouts=['title','body','metrics','chart','process','quote','image','comparison','free'],fonts=['Arial','Georgia','Verdana','Trebuchet MS','Calibri','Aptos','Cambria','Tahoma','Times New Roman','Courier New','Segoe UI','Century Gothic'];
 const blank=()=>({layout:'body',kicker:'',heading:'Новый слайд',body:'',source:'',notes:''});
 const initial=()=>({version:4,theme:{...themes[1]},slides:[
