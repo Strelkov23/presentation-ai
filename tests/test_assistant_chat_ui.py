@@ -32,5 +32,38 @@ with sync_playwright() as pw:
     page.click('#assistantChatClear')
     assert page.locator('#assistantChatLog').inner_text()==''
     assert page.locator('#assistantChatThreads option').count()==2
+    page.evaluate("""()=>{
+      project=validate({theme:themes[0],slides:[
+        {...blank(),heading:'Экономика',body:'Выпуск 120 тонн.',notes:'Скрытые заметки'},
+        {...blank(),layout:'free',heading:'Устаревший заголовок',notes:'Закрытые данные',elements:[
+          {kind:'text',text:'Видимый тезис',x:10,y:10,w:60,h:20},
+          {kind:'text',text:'Скрытый объект',x:10,y:40,w:60,h:20,hidden:true},
+          {kind:'text',text:'Прозрачный объект',x:10,y:65,w:60,h:20,opacity:0}
+        ]},
+        {...blank(),layout:'free',heading:'Выводы',elements:[{kind:'text',text:'Выводы',x:10,y:10,w:60,h:20}]}
+      ]});selected=0;window.before=JSON.stringify(project);
+    }""")
+    page.check('#assistantChatContext')
+    page.select_option('#assistantChatContextScope','outline')
+    preview=page.locator('#assistantChatContextPreview').text_content()
+    assert preview=='Слайд 1:\nЭкономика\n\nСлайд 3:\nВыводы',preview
+    page.fill('#assistantChatQuestion','Оцени структуру')
+    page.click('#assistantChatSend')
+    page.wait_for_function("document.getElementById('assistantChatLog').textContent.includes('Оцени структуру')")
+    assert requests[2]['context']==preview
+    page.select_option('#assistantChatContextScope','deck')
+    preview=page.locator('#assistantChatContextPreview').text_content()
+    assert 'Видимый тезис' in preview and 'Выпуск 120 тонн.' in preview
+    assert all(v not in preview for v in ['Скрытые заметки','Скрытый объект','Прозрачный объект','Закрытые данные','Устаревший заголовок'])
+    page.fill('#assistantChatQuestion','Оцени содержание')
+    page.click('#assistantChatSend')
+    page.wait_for_function("document.getElementById('assistantChatLog').textContent.includes('Оцени содержание')")
+    assert requests[3]['context']==preview
+    assert page.evaluate('JSON.stringify(project)===before')
+    assert page.evaluate("""()=>assistantChatPresentationContext({slides:Array.from({length:10},()=>({...blank(),body:'X'.repeat(500)}))},0,'deck')===null""")
+    page.click('#assistantChatClose')
+    page.evaluate("document.getElementById('assistantChatOpen').click()")
+    assert not page.locator('#assistantChatContext').is_checked()
+    assert page.locator('#assistantChatContextScope').input_value()=='slide'
     browser.close()
     print('PASS: assistant dialogue, follow-up, explicit slide context, no project mutation')
