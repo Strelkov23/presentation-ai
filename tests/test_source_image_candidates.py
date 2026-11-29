@@ -10,7 +10,7 @@ const api=PresentationOpenSources;
 const article={id:123,imageName:'Main.jpg'};
 const linked=[{images:[{title:'Файл:Main.jpg'},{title:'Файл:Flag of Example.png'},{title:'Файл:Second.jpg'},{title:'File:Third.png'},{title:'File:Diagram.svg'},{title:'File:Second.jpg'}]}];
 assert.deepEqual(api.articleImageNames(article,linked),['Main.jpg','Second.jpg','Third.png']);
-const image=(name,license)=>({title:'File:'+name,imageinfo:[{mime:'image/jpeg',thumburl:'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/'+name+'/960px-'+name,extmetadata:{Artist:{value:'Author'},LicenseShortName:{value:license},LicenseUrl:{value:license==='CC BY-SA 4.0'?'https://creativecommons.org/licenses/by-sa/4.0/':'https://example.com/'}}}]});
+const image=(name,license)=>({title:'File:'+name,imageinfo:[{mime:'image/jpeg',thumburl:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/'+name+'/960px-'+name,extmetadata:{Artist:{value:'Author'},LicenseShortName:{value:license},LicenseUrl:{value:license==='CC BY-SA 4.0'?'https://creativecommons.org/licenses/by-sa/4.0/':'https://example.com/'}}}]});
 (async()=>{
  const calls=[],diagnostics=[];
  api.onDiagnostic=d=>diagnostics.push(d);

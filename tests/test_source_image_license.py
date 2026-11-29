@@ -21,6 +21,25 @@ const api=PresentationOpenSources;
   p=>p.imageinfo[0].extmetadata.Artist.value=''
  ]){const p=structuredClone(page);mutate(p);assert.equal(api.imageMetadata(p,'Example.jpg'),null)}
  assert.equal(api.imageMetadata(page,'Unrelated.jpg'),null);
+ const modern=structuredClone(page);
+ modern.imageinfo[0].thumburl='https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Example.jpg/960px-Example.jpg';
+ assert.equal(api.imageMetadata(modern,'Example.jpg').url,modern.imageinfo[0].thumburl);
+ assert.equal(api.trustedMediaUrl(modern.imageinfo[0].thumburl+'?example=1'),modern.imageinfo[0].thumburl);
+ for(const url of [
+  'https://thumb.wikimedia.org.evil.example/wikipedia/commons/thumb/a/ab/Example.jpg/800px-Example.jpg',
+  'https://thumb.wikimedia.org/wikipedia/en/thumb/a/ab/Example.jpg/800px-Example.jpg',
+  'https://thumb.wikimedia.org/wikipedia/commons/Example.jpg',
+  'https://upload.wikimedia.org:8443/wikipedia/commons/Example.jpg',
+  'https://name@upload.wikimedia.org/wikipedia/commons/Example.jpg',
+  'https://upload.wikimedia.org/wikipedia/commons/Example.svg',
+  'https://upload.wikimedia.org/wikipedia/commons/Example.jpg#fragment'
+ ])assert.equal(api.trustedMediaUrl(url),null,url);
+ const modernDownload=await api.downloadIllustration(api.imageMetadata(modern,'Example.jpg'),async(url,options)=>{
+  assert.equal(url,modern.imageinfo[0].thumburl);
+  assert.equal(options.redirect,'error');
+  return new Response(new Uint8Array([255,216,255]),{headers:{'content-type':'image/jpeg'}});
+ });
+ assert.equal(modernDownload.size,3);
  const old=structuredClone(page);old.imageinfo[0].extmetadata.LicenseShortName.value='CC BY-SA 2.5';old.imageinfo[0].extmetadata.LicenseUrl.value='http://creativecommons.org/licenses/by-sa/2.5';
  assert.equal(api.imageMetadata(old,'Example.jpg').license,'CC BY-SA 2.5');
  old.imageinfo[0].extmetadata.Restrictions={value:'None'};

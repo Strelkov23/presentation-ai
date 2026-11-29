@@ -116,6 +116,20 @@
   }
   return null;
  }
+ // Wikimedia migrated thumbnail delivery to thumb.wikimedia.org in 2026.
+ // https://wikitech.wikimedia.org/wiki/Thumbor
+ function trustedMediaUrl(value){
+  let u;try{u=new URL(value)}catch{return null}
+  if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash)return null;
+  const thumb=u.hostname==='thumb.wikimedia.org',original=u.hostname==='upload.wikimedia.org';
+  if(!thumb&&!original)return null;
+  if(!u.pathname.startsWith(thumb?'/wikipedia/commons/thumb/':'/wikipedia/commons/'))return null;
+  // Only serve static raster file paths, with no supplied query parameters.
+  // API-provided query suffixes are discarded rather than forwarded.
+  if(!/\.(?:jpe?g|png|webp)$/iu.test(u.pathname))return null;
+  u.search='';
+  return u.href;
+ }
  function imageMetadata(page,requested,diagnostic=()=>{}){
   const reject=(reason,detail={})=>{diagnostic({title:requested,reason,...detail});return null};
   const info=page?.imageinfo?.[0],m=info?.extmetadata||{};
@@ -130,9 +144,10 @@
   if(!licensed)return reject('unsupported-license',{license:label.slice(0,100),licenseUrl:String(m.LicenseUrl?.value||'').slice(0,250)});
   if(!['image/jpeg','image/png','image/webp'].includes(info.mime))return reject('unsupported-mime',{mime:String(info.mime||'')});
   let u;try{u=new URL(info.thumburl||info.url)}catch{return reject('missing-image-url')}
-  if(u.origin!=='https://upload.wikimedia.org'||!u.pathname.startsWith('/wikipedia/commons/')||u.username||u.password||u.search||u.hash)return reject('untrusted-image-url',{origin:u.origin,path:u.pathname.slice(0,160)});
+  const mediaUrl=trustedMediaUrl(u.href);
+  if(!mediaUrl)return reject('untrusted-image-url',{origin:u.origin,path:u.pathname.slice(0,160)});
   const title=page.title.slice(5);
-  return {title,author,...licensed,url:u.href,fileUrl:'https://commons.wikimedia.org/wiki/'+encodeURIComponent('File:'+title.replace(/ /gu,'_'))};
+  return {title,author,...licensed,url:mediaUrl,fileUrl:'https://commons.wikimedia.org/wiki/'+encodeURIComponent('File:'+title.replace(/ /gu,'_'))};
  }
  async function findIllustration(article,fetcher=globalThis.fetch){
   const name=String(article?.imageName||'');
@@ -171,9 +186,9 @@
   return valid.slice(0,3);
  }
  async function downloadIllustration(info,fetcher=globalThis.fetch){
-  const u=new URL(info.url);
-  if(u.origin!=='https://upload.wikimedia.org'||!u.pathname.startsWith('/wikipedia/commons/'))throw Error('Недопустимый адрес иллюстрации.');
-  const response=await fetcher(u.href,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(20000)});
+  const url=trustedMediaUrl(info.url);
+  if(!url)throw Error('Недопустимый адрес иллюстрации.');
+  const response=await fetcher(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error('Изображение недоступно.');
   const type=(response.headers.get('content-type')||'').split(';')[0].trim();
   const max=8_000_000;
@@ -217,5 +232,5 @@
   }
   return {deck,added:false};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrateDeck};
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrateDeck};
 })();
