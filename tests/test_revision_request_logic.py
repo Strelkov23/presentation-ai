@@ -72,3 +72,33 @@ checks=r"""
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
 subprocess.run(['node','-e',setup+code+checks],check=True)
+
+# Exercise the actual transport separately from the mocked UI handlers.
+transport=src[src.index('async function request(path, options={})'):src.index('function modelNames(')]
+transport_checks=r"""
+(async()=>{
+ const external=new AbortController();
+ external.abort();
+ let calls=0;
+ global.fetch=async()=>{calls++;throw Error('Unexpected fetch')};
+ await assert.rejects(request('/api/revise-text',{method:'POST',signal:external.signal}),/отменён/);
+ assert.equal(calls,0);
+ const running=new AbortController();
+ global.fetch=async(path,opts)=>{
+  calls++;
+  assert.equal(path,'/api/revise-text');
+  return new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
+ };
+ const pending=request('/api/revise-text',{method:'POST',signal:running.signal});
+ running.abort();
+ await assert.rejects(pending,/отменён/);
+ assert.equal(calls,1);
+ const duringBody=new AbortController();
+ global.fetch=async()=>({ok:true,json:async()=>{duringBody.abort();return {text:'Stale'}}});
+ await assert.rejects(request('/api/revise-batch',{method:'POST',signal:duringBody.signal}),/отменён/);
+ global.fetch=async()=>({ok:true,json:async()=>({text:'Готово'})});
+ assert.deepEqual(await request('/api/revise-text',{method:'POST'}),{text:'Готово'});
+ console.log('PASS: transport cancellation before fetch, during fetch and JSON parsing');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+subprocess.run(['node','-e',"const assert=require('node:assert/strict');const local=true;\n"+transport+transport_checks],check=True)
