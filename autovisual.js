@@ -8,6 +8,11 @@ function labelledRows(rows){
  if(new Set(keys).size!==keys.length)return null;
  return items.map(v=>({label:v[1]+':',value:v[2]}));
 }
+// Explicit scalar values only: keep the original spelling, sign, decimal
+// separator and unit. Do not compare unlike units or infer missing values.
+function metricValue(value){
+ return /^[+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?:[ \u00a0\u202f]*(?:%|‰|п\.?\s*п\.?|руб\.?|₽|€|\$|тыс\.?|млн\.?|млрд\.?|трлн\.?|шт\.?|чел\.?|кг|тонн?|т|км²?|м²|га|кВт(?:·ч)?|kWh|USD|EUR|RUB|kg|km|million|billion)){0,2}$/iu.test(value);
+}
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
  const rows=lines(s.body);if(rows.length<2||rows.length>6||rows.some(r=>r.length>(rows.length>4?65:95)||r==='---'))return null;
@@ -24,7 +29,10 @@ function classify(s){
  const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
  if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return rows.length<=4?{type:'process',name:'Последовательность',rows}:null;
  const items=labelledRows(rows);
- if(items&&rows.length<=4)return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
+ if(items&&rows.length<=4){
+  if(items.every(v=>v.label.length<=26&&v.value.length<=34&&metricValue(v.value)))return {type:'metrics',name:'Числовые показатели',rows,items};
+  return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
+ }
  return {type:'cards',name:'Карточки тезисов',rows};
 }
 window.classifyAutoVisual=s=>classify(s)?.type||null;
@@ -42,7 +50,28 @@ function build(s,info,t,style='adaptive'){
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(info.type==='cards'&&n>=5){
+ if(info.type==='metrics'&&!classic){
+  const stacked=style==='rows',gap=3,columns=stacked?1:2,levels=Math.ceil(n/columns);
+  const h=(52-(levels-1)*gap)/levels;
+  const metrics=[];
+  info.items.forEach((v,i)=>{
+   const y=33+Math.floor(i/columns)*(h+gap),w=stacked||n===3&&i===2?88:(88-gap)/2;
+   const x=stacked||n===3&&i===2?6:6+(i%2)*(w+gap),g='auto-'+i;
+   put('roundRect',x,y,w,h,tint,'',24,false,g);
+   put('rect',x,y,1,h,accent,'',24,false,g);
+   if(stacked){
+    txt(v.label,x+3,y+1,36,h-2,18,false,g);
+    txt(v.value,x+41,y+1,44,h-2,29,true,g,titleColor,19);
+   }else{
+    txt(v.label,x+3,y+1,w-6,7,17,false,g);
+    txt(v.value,x+3,y+9,w-6,h-11,34,true,g,titleColor,19);
+   }
+   metrics.push(a.at(-1));
+  });
+  // Equal type scale means a short value is not falsely ranked above others.
+  const uniform=Math.min(...metrics.map(e=>e.font));
+  for(const e of metrics)e.font=uniform;
+ }else if(info.type==='cards'&&n>=5){
   // Equal visual weight: no ranking, causal connection or invented labels.
   // Three columns for six short ideas; five uses a balanced 3+2 arrangement.
   const columns=style==='rows'?2:3,levels=Math.ceil(n/columns),gapX=3,gapY=2.5,h=(52-(levels-1)*gapY)/levels;
@@ -134,7 +163,7 @@ function build(s,info,t,style='adaptive'){
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Every alternative is derived from the same unmodified source.
 function visualStyleChoices(info){
- const extra={labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
+ const extra={metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
  return [['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
 }
 // Rank only equivalent compositions of the same identified content type.
