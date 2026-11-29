@@ -26,5 +26,32 @@ with sync_playwright() as pw:
     assert p.evaluate('slide().elements[3].group!==slide().elements[1].group')
     ppt=Presentation(io.BytesIO(base64.b64decode(p.evaluate('async()=>await makePptx().write({outputType:"base64"})'))))
     assert sum(getattr(sh,'text','')=='Скопированный тезис' for sh in ppt.slides[1].shapes)==2
+    # Cut a complete group and paste it at the exact original coordinates,
+    # including a fractional position and the effective font of its source theme.
+    p.evaluate("""()=>{
+      project=validate({theme:themes[0],slides:[
+        {...blank(),layout:'free',theme:{...themes[0],font:'Georgia'},elements:[
+          {kind:'rect',x:10.123,y:15,w:40,h:30,group:'source-group'},
+          {kind:'text',x:12.123,y:18,w:36,h:22,text:'Перенос',font:24,group:'source-group'}
+        ]},
+        {...blank(),layout:'free',theme:{...themes[1],font:'Arial'},elements:[]}
+      ]});selected=0;changed();
+      document.getElementById('selectAllObjects').click();
+    }""")
+    p.locator('#cutObjectSelection').evaluate('b=>b.click()')
+    assert p.evaluate('slide().elements.length')==0
+    p.click('#undo')
+    assert p.evaluate('slide().elements.length')==2
+    p.click('#redo')
+    assert p.evaluate('slide().elements.length')==0
+    p.evaluate('selected=1;refresh()')
+    assert not p.locator('#pasteObjectInPlace').is_disabled()
+    p.locator('#pasteObjectInPlace').evaluate('b=>b.click()')
+    items=p.evaluate('slide().elements')
+    assert len(items)==2 and items[0]['x']==10.123 and items[1]['x']==12.123
+    assert items[1]['fontFace']=='Georgia' and items[1]['font']==24 and items[1]['text']=='Перенос'
+    assert items[0]['group']==items[1]['group'] and items[0]['group']!='source-group'
+    p.click('#undo')
+    assert p.evaluate('slide().elements.length')==0
     browser.close()
     print('PASS: cross-slide clipboard, group isolation, preserved style, undo/redo, native PPTX')
