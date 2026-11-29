@@ -52,7 +52,7 @@
   }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }
- async function revise(r,signal){
+ async function revise(r,signal,batch=false){
   if(!enabled)throw Error('Серверный режим ещё не подключён.');
   if(controller)throw Error('Запрос уже выполняется.');
   if(signal?.aborted)throw Error('Правка отменена.');
@@ -62,12 +62,13 @@
   const timer=setTimeout(abort,220000);
   try{
    await status(false);if(c.signal.aborted)throw Error('Правка отменена.');
-   const result=await api('revise-text',{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
+   const result=await api(batch?'revise-batch':'revise-text',batch?{instruction:r.instruction,targets:r.targets.map(t=>({id:t.id,original:t.original,limit:t.limit}))}:{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
    if(c.signal.aborted)throw Error('Правка отменена.');
+   if(batch){if(!Array.isArray(result?.revisions))throw Error('Некорректный список правок.');return {revisions:result.revisions};}
    if(typeof result?.text!=='string'||!result.text.trim()||result.text.length>r.limit)throw Error('Некорректный текст модели.');
    return {text:result.text,limitations:'Проверьте факты и смысл предложенной правки.'};
   }catch(e){if(c.signal.aborted)throw Error('Правка отменена или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,status,generate,revise,checkSlides,cancel:()=>controller?.abort()};
+ window.PresentationHostedAI={enabled,status,generate,revise,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();

@@ -589,4 +589,101 @@ reviseDialog.addEventListener('close',()=>{revisionAbort?.abort();revisionSerial
 
 if(!local&&location.protocol==='https:')ui('genmode').value='browser';
 mode();
+// Batch assistant uses a single bounded inference, with an explicit slide scope.
+// Existing single-object revision and protected free slides remain unchanged.
+function batchTargets(deck,indices,field){
+ return indices.filter(i=>Number.isInteger(i)&&i>=0&&i<deck.slides.length).flatMap(i=>{
+  const s=deck.slides[i];
+  if(s.layout==='free'||s.elements?.length||field==='body'&&!['body','title','quote','image'].includes(s.layout)||!['heading','body'].includes(field))return [];
+  const original=s[field],limit=field==='heading'?180:1500;
+  return typeof original==='string'&&original.trim()&&original.length<=limit?[{id:i+1,original,limit}]:[];
+ });
+}
+function batchCandidates(deck,targets,field,result){
+ if(!Array.isArray(result)||result.length!==targets.length)throw Error('Не получены все правки.');
+ const byId=new Map(targets.map(t=>[t.id,t])),seen=new Set(),out=[];
+ for(const row of result){
+  const t=byId.get(row?.id);
+  if(!t||seen.has(row.id)||typeof row.text!=='string'||!row.text.trim()||row.text.length>t.limit)throw Error('Некорректная правка блока.');
+  seen.add(row.id);
+  const old=deck.slides[t.id-1],target=revisionTarget(old,field);
+  if(!target||target.original!==t.original)throw Error('Исходный текст изменился.');
+  const next=revisedSlide(old,target,row.text);
+  if(!next)throw Error('Не удалось подготовить правку.');
+  if(row.text!==t.original)out.push({index:t.id-1,next});
+ }
+ return out.sort((x,y)=>x.index-y.index);
+}
+window.presentationBatchTargets=batchTargets;
+window.presentationBatchCandidates=batchCandidates;
+const batchOpen=E('button','','ИИ: правка нескольких слайдов');batchOpen.id='batchRevisionOpen';batchOpen.type='button';reviseOpen.after(batchOpen);
+const batchDialog=E('dialog');batchDialog.id='batchRevisionDialog';batchDialog.setAttribute('aria-labelledby','batchRevisionTitle');
+batchDialog.style.cssText='width:min(980px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
+batchDialog.innerHTML='<h2 id="batchRevisionTitle">Правка презентации с ИИ</h2><label for="batchRevisionField">Что изменить</label><select id="batchRevisionField"><option value="body">Основной текст</option><option value="heading">Заголовки</option></select><p class="muted">Выберите до четырёх слайдов за один запрос. Свободный холст и структурированные данные защищены.</p><div id="batchRevisionSlides" style="max-height:220px;overflow:auto"></div><label for="batchRevisionInstruction">Задание</label><textarea id="batchRevisionInstruction" maxlength="1000" rows="2" placeholder="Например: сделай формулировки короче и яснее"></textarea><div class="actions"><button id="batchRevisionRun" type="button" class="primary">Предложить правки</button><button id="batchRevisionApply" type="button" disabled>Применить выбранные</button><button id="batchRevisionClose" type="button">Закрыть</button></div><p id="batchRevisionStatus" role="status"></p><div id="batchRevisionPreview" class="stack"></div>';
+document.body.append(batchDialog);
+let batchState=null,batchAbort=null,batchBusy=false,batchPreview=[];
+const batchStatus=v=>ui('batchRevisionStatus').textContent=v;
+const batchSelected=()=>[...ui('batchRevisionSlides').querySelectorAll('input:checked')].map(e=>Number(e.value));
+function batchInvalidate(){batchPreview=[];ui('batchRevisionPreview').replaceChildren();ui('batchRevisionApply').disabled=true}
+function batchSync(){
+ const count=batchSelected().length;
+ ui('batchRevisionRun').disabled=batchBusy||!revisionAvailable()||!count||count>4||!ui('batchRevisionInstruction').value.trim();
+ ui('batchRevisionField').disabled=batchBusy;ui('batchRevisionInstruction').disabled=batchBusy;
+ for(const e of ui('batchRevisionSlides').querySelectorAll('input'))e.disabled=batchBusy||count>=4&&!e.checked;
+}
+function batchList(){
+ batchInvalidate();const root=ui('batchRevisionSlides');root.replaceChildren();
+ const field=ui('batchRevisionField').value;
+ const all=batchTargets(project,project.slides.map((_,i)=>i),field);
+ for(const t of all){
+  const label=E('label','');label.style.cssText='display:flex;align-items:flex-start;gap:8px;margin:6px 0;overflow-wrap:anywhere';
+  const c=E('input');c.type='checkbox';c.style.width='auto';c.value=String(t.id-1);c.checked=t.id-1===selected;
+  c.onchange=()=>{batchInvalidate();batchSync()};label.append(c,E('span','',t.id+'. '+(project.slides[t.id-1].heading||'Без заголовка')));root.append(label);
+ }
+ batchSync();
+}
+batchOpen.onclick=()=>{
+ if(batchBusy)return;
+ batchState={snapshot:JSON.stringify(project),deck:JSON.parse(JSON.stringify(project))};
+ ui('batchRevisionInstruction').value='';batchList();
+ batchStatus(revisionAvailable()?'Выберите слайды и сформулируйте задание.':'ИИ сейчас не подключён.');
+ batchDialog.showModal();
+};
+ui('batchRevisionField').onchange=batchList;
+ui('batchRevisionInstruction').oninput=()=>{batchInvalidate();batchSync()};
+ui('batchRevisionRun').onclick=async()=>{
+ if(batchBusy||!batchState||JSON.stringify(project)!==batchState.snapshot){batchStatus('Проект изменился. Откройте диалог заново.');return}
+ const state=batchState,field=ui('batchRevisionField').value,instruction=ui('batchRevisionInstruction').value.trim();
+ const targets=batchTargets(state.deck,batchSelected(),field),model=ui('reviseModel').value||ui('aimodel').value;
+ if(!instruction||!targets.length||targets.length>4||!revisionAvailable())return;
+ if(local&&!model){batchStatus('Сначала выберите локальную модель в окне создания или точечной правки.');return}
+ if(hostedRevision()&&!confirm('Передать ИИ только выбранные текстовые блоки и задание?'))return;
+ const controller=new AbortController();batchAbort=controller;batchBusy=true;batchInvalidate();batchSync();batchStatus('ИИ готовит правки…');
+ try{
+  const body={instruction,targets};
+  const result=hostedRevision()?await window.PresentationHostedAI.reviseBatch(body,controller.signal):await request('/api/revise-batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,...body})});
+  if(controller.signal.aborted||batchState!==state||!batchDialog.open||JSON.stringify(project)!==state.snapshot)return;
+  const rows=batchCandidates(state.deck,targets,field,result.revisions);
+  const root=ui('batchRevisionPreview');
+  for(const row of rows){
+   const box=E('section','designPreviewCard'),check=E('input');check.type='checkbox';check.checked=true;check.style.width='auto';
+   const label=E('label','','Слайд '+(row.index+1));label.prepend(check);box.append(label);
+   const preview=E('div','designPreviews');preview.append(renderSlide(state.deck.slides[row.index],-1),renderSlide(row.next,-1));box.append(preview);
+   const q=window.presentationQualityReport?.({theme:state.deck.theme,slides:[row.next]});
+   const warnings=q?.slides?.[0]?.warnings||[];
+   if(warnings.length){check.checked=false;box.append(E('p','muted','Проверьте макет: '+warnings.join('; ')))}
+   row.check=check;check.onchange=()=>{ui('batchRevisionApply').disabled=!batchPreview.some(r=>r.check.checked)};root.append(box);
+  }
+  batchPreview=rows;ui('batchRevisionApply').disabled=!rows.some(r=>r.check.checked);
+  batchStatus(rows.length?'Сравните слайды и проверьте факты. Презентация пока не изменена.':'ИИ не предложил изменений.');
+ }catch(e){if(!controller.signal.aborted&&batchState===state)batchStatus(e.message||'Не удалось подготовить правки.')}
+ finally{if(batchAbort===controller)batchAbort=null;batchBusy=false;batchSync()}
+};
+ui('batchRevisionApply').onclick=()=>{
+ if(batchBusy||!batchState||JSON.stringify(project)!==batchState.snapshot){batchInvalidate();batchStatus('Проект изменился. Откройте диалог заново.');return}
+ const rows=batchPreview.filter(r=>r.check.checked);if(!rows.length)return;
+ rows.forEach(r=>{project.slides[r.index]=r.next});batchDialog.close();changed();notice('Применено правок: '+rows.length+'. Отмена — одним действием.');
+};
+ui('batchRevisionClose').onclick=()=>batchDialog.close();
+batchDialog.addEventListener('close',()=>{batchAbort?.abort();batchState=null;batchInvalidate()});
 })();

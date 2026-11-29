@@ -62,6 +62,13 @@ try:
     assert h.ADMISSION.acquire()
     try: assert request('POST',endpoint,json.dumps(revision),headers)[0]==429
     finally: h.ADMISSION.release()
+    batch={'instruction':'Уточни','targets':[{'id':2,'original':'Рост +5%.','limit':100},{'id':3,'original':'Выпуск 7 тонн.','limit':100}]}
+    endpoint='/api/public/revise-batch'
+    h.server.revise_batch=lambda data,**kwargs:{'revisions':[{'id':2,'text':'Увеличение +5%.'},{'id':3,'text':'Объём выпуска 7 тонн.'}]}
+    assert request('POST',endpoint,json.dumps(batch),headers)[0]==200
+    assert request('POST',endpoint,json.dumps({**batch,'model':'client'}),headers)[0]==422
+    h.server.revise_batch=lambda data,**kwargs:{'revisions':[{'id':2,'text':'Увеличение +6%.'},{'id':3,'text':'Объём выпуска 7 тонн.'}]}
+    assert request('POST',endpoint,json.dumps(batch),headers)[0]==422
     print('PASS: real HTTP boundary, 403/413/415/422/429, fixed model, valid response')
 finally:
     server.shutdown();server.server_close();thread.join(timeout=3)

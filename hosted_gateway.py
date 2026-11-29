@@ -178,9 +178,10 @@ class Handler(BaseHTTPRequestHandler):
             ready = False
         return self.reply(200,{'ready':ready})
     def do_POST(self):
-        if self.path not in ('/api/public/generate','/api/public/revise-text'):
+        if self.path not in ('/api/public/generate','/api/public/revise-text','/api/public/revise-batch'):
             return self.reply(404,{'error':'Не найдено.'})
         revision=self.path=='/api/public/revise-text'
+        batch=self.path=='/api/public/revise-batch'
         if not PUBLIC_ORIGIN or self.headers.get('Origin') != PUBLIC_ORIGIN:
             return self.reply(403,{'error':'Запрещённый источник.'})
         if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) != 1:
@@ -196,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400,{'error':'Запрос получен не полностью.'})
-            request = (revision_payload if revision else payload)(json.loads(raw), MODEL)
+            request = (server.batch_revision_payload if batch else revision_payload if revision else payload)(json.loads(raw), MODEL)
         except (ValueError,TypeError,UnicodeError):
             return self.reply(422,{'error':'Некорректное задание.'})
         except OSError:
@@ -208,7 +209,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             try:
                 transport=lambda path, body: server.hosted_model_call(path, body, self.disconnected)
-                if revision:
+                if batch:
+                    result=server.checked_batch_revision(server.revise_batch(request,cancel_check=self.disconnected,transport=transport),request)
+                elif revision:
                     result=checked_revision(server.revise_text(request,cancel_check=self.disconnected,transport=transport),request)
                 else:
                     result=checked_result(server.generate(request,cancel_check=self.disconnected,transport=transport),request['count'])
@@ -219,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             except server.GenerationDeadline:
                 return self.reply(504,{'error':'Превышено время генерации. Повторите запрос позже.'})
             except (ValueError,KeyError,TypeError):
-                return self.reply(422,{'error':'Модель не вернула корректную правку.' if revision else 'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
+                return self.reply(422,{'error':'Модель не вернула корректную правку.' if revision or batch else 'Модель не завершила корректную презентацию. Попробуйте ещё раз.'})
             except Exception:
                 return self.reply(503,{'error':'Серверная нейросеть временно недоступна.'})
             return self.reply(200,result)
