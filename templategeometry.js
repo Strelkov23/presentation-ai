@@ -156,6 +156,36 @@
   }
   return out;
  }
+ // Conservative, language-aware ranking of native text geometries.
+ // This is a presentation hint, not a classifier of factual relationships.
+ // Never reorder the original rows or manufacture captions, values or arrows.
+ function rankedBuiltInLayouts(source){
+  const rows=String(source?.body||'').split(/\r?\n/u).map(v=>v.trim()).filter(Boolean);
+  const title=String(source?.heading||'').trim().toLocaleLowerCase('ru');
+  const bank=builtInLayouts().filter(v=>v.count===rows.length);
+  if(!rows.length||!bank.length)return bank;
+  const longest=Math.max(...rows.map(v=>v.length)),shortest=Math.min(...rows.map(v=>v.length));
+  const comparison=/^(?:(?:сравнени[ея]|сопоставлени[ея]|сравнительн\p{L}*\s+анализ|comparison|compare|pros and cons|преимущества и недостатки)(?:\s|[:.—–-]|$))/iu.test(title);
+  const summary=/^(?:главный тезис|ключевой вывод|основной вывод|главная мысль|key takeaway|main conclusion)(?:\s|[:.—–-]|$)/iu.test(title);
+  const long=longest>100;
+  const family=v=>v.label.split(' · ')[0];
+  let order=[];
+  if(rows.length===1){
+   order=long?['Широкая редакционная полоса','Вертикальная редакционная колонка','Центральный тезис']:
+    summary?['Центральный тезис','Акцентная колонка','Вертикальная редакционная колонка']:[];
+  }else if(comparison){
+   // Do not visually privilege one side of an explicit comparison.
+   order=long||longest>2.2*shortest?['Редакционный список','Карточная сетка','Боковой заголовок']:
+    ['Карточная сетка','Редакционный список','Боковой заголовок'];
+   return order.flatMap(name=>bank.filter(v=>family(v)===name));
+  }else if(summary&&rows.length<=3&&!long){
+   order=['Главный тезис и детали','Редакционный список','Карточная сетка'];
+  }else if(long){
+   order=['Редакционный список','Боковой заголовок','Карточная сетка'];
+  }
+  const priority=v=>{const i=order.indexOf(family(v));return i<0?order.length:i};
+  return bank.slice().sort((a,b)=>priority(a)-priority(b)||a.index-b.index);
+ }
  function candidates(source,theme,layouts,index=0){
   if(!source||source.layout!=='body'||source.image||source.elements?.length||!source.heading?.trim()||!source.body?.trim()||
       theme.gradient||!window.isSafeVisualTransformation)return [];
@@ -246,7 +276,7 @@
    }catch(e){if(ticket===loadTicket)genStatus.textContent=e.message||'Не удалось прочитать файл.'}
   };
  }
- window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,builtInLayouts,generationLayouts,generationToken});
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,builtInLayouts,rankedBuiltInLayouts,generationLayouts,generationToken});
  const open=$('templateGeometryOpen');if(!open)return;
  const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
  dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
