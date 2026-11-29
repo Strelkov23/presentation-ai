@@ -243,8 +243,8 @@ ui('loadmodels').onclick=async()=>{
  finally{if(lookup===modelLookup&&!busy){ui('loadmodels').disabled=false;ui('makeai').disabled=false}}
 };
 let partialBrowserDeck=null;
-const partialButton=ui('openPartialDeck');
-function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true}
+const partialButton=ui('openPartialDeck'),sourceFallback=ui('openSourceDeck');
+function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true;if(sourceFallback)sourceFallback.hidden=true}
 for(const id of ['generate','cancelgen','genmode'])ui(id).addEventListener(id==='genmode'?'change':'click',clearPartialBrowserDeck);
 if(partialButton)partialButton.onclick=async()=>{
  const saved=partialBrowserDeck;
@@ -254,6 +254,29 @@ if(partialButton)partialButton.onclick=async()=>{
  try{if(await commitGenerated(validate({theme:saved.theme,slides:saved.deck.slides}),saved.deck.slides.length,saved.deck.warning,saved.autoFinish))clearPartialBrowserDeck()}
  catch(e){message('Не удалось открыть черновик: '+e.message)}
  finally{busy=false;partialButton.disabled=false;ui('makeai').disabled=ui('loadmodels').disabled=false}
+};
+// An explicit alternative when the browser model fails. Only the typed
+// public topic is sent to Wikipedia; never send uploaded documents or notes.
+if(sourceFallback)sourceFallback.onclick=async()=>{
+ if(busy||window.creationImagesBusy||ui('gen').hidden)return;
+ const topic=ui('topic').value.trim(),count=Number(ui('count').value);
+ if(!topic){message('Введите тему в поле названия. Документы не отправляются в поиск.');return}
+ if(!confirm('Найти материалы по названию «'+topic+'» в русской Википедии? Только эта тема будет отправлена в поиск. Загруженные документы и настройки не передаются. Получится конспект по источнику, без нейросети.'))return;
+ const initial=snapshot(),dialogRun=runId,theme=generatedTheme(),autoFinish=ui('autoFinish').checked;
+ const active=()=>dialogRun===runId&&!ui('gen').hidden&&snapshot()===initial;
+ busy=true;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=true;
+ try{
+  message('Ищем открытую статью по теме…');
+  const article=await window.PresentationOpenSources.findArticle(topic);
+  if(!active())return;
+  if(window.PresentationOpenSources.key(article.title)!==window.PresentationOpenSources.key(topic)&&!confirm('Найдена статья «'+article.title+'». Использовать именно её?')){message('Поиск отменён. Исходный проект сохранён.');return}
+  if(!active())return;
+  const result=window.PresentationOpenSources.buildDeck(topic,article,count);
+  const warning='Конспект из русской Википедии, без нейросети. '+result.slides.length+' из '+count+' слайдов. '+(result.slides.length<count?'Недостаточно самостоятельных фрагментов; пустые слайды не добавлены. ':'')+'Источник: '+article.title+'. Проверьте актуальность и точность материала.';
+  if(await commitGenerated(validate({theme,slides:result.slides}),count,warning,autoFinish))clearPartialBrowserDeck();
+  else if(active())message('Конспект не применён.');
+ }catch(e){if(active())message('Не удалось собрать конспект: '+e.message)}
+ finally{busy=false;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=false}
 };
 async function makeBrowserDeck(){
  clearPartialBrowserDeck();
@@ -275,6 +298,7 @@ async function makeBrowserDeck(){
   if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');
  }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
   message('Не удалось создать презентацию: '+e.message);
+  if(active()&&sourceFallback)sourceFallback.hidden=false;
   if(active()&&partialButton&&Array.isArray(e.partialDeck?.slides)&&e.partialDeck.slides.length>1&&e.partialDeck.slides.length<count){
    partialBrowserDeck={snapshot:original,theme,autoFinish,deck:e.partialDeck};
    partialButton.textContent='Открыть черновик ('+e.partialDeck.slides.length+' из '+count+' слайдов)';partialButton.hidden=false;

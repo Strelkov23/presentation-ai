@@ -76,7 +76,10 @@ with sync_playwright() as pw:
         print(f'PASS: genuine browser inference ({model}), five distinct slides and PowerPoint export')
     finally:
         try:
-            (OUT/'model-responses.json').write_text(json.dumps(p.evaluate('window.testInferenceResponses||[]'),ensure_ascii=False,indent=2),encoding='utf-8')
+            responses=p.evaluate('window.testInferenceResponses||[]')
+            (OUT/'model-responses.json').write_text(json.dumps(responses,ensure_ascii=False,indent=2),encoding='utf-8')
+            for response in responses:
+                print('Model response:',json.dumps(response,ensure_ascii=False)[:2400],flush=True)
             p.screenshot(path=str(OUT/'final.png'))
             (OUT/'status.txt').write_text(p.locator('#aimsg').text_content() or '',encoding='utf-8')
         except Exception as e:
