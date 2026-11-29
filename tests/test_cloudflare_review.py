@@ -20,6 +20,14 @@ assert.deepEqual(result.report.term_coverage.visible,['точность']);
 assert.deepEqual(result.report.term_coverage.notes_only,['межотраслевой баланс']);
 assert.deepEqual(result.report.content_defects.filler_rows,[2]);
 assert.deepEqual(result.report.content_defects.repeated_theses,[5]);
+// Regex metacharacters must be interpreted literally, not as syntax.
+const literal=diagnoseDeck([
+ {heading:'Тема',body:'',notes:''},
+ {heading:'Технологии',body:'C++ и C#; формула (A+B), значение 3.14; цена $5.',notes:'Сценарий [A] и A*B.'}
+],'C++\n(A+B)\n3.14\n$5\n[A]\nA*B\n3.15\nA+B+C');
+assert.deepEqual(literal.term_coverage.visible,['C++','(A+B)','3.14','$5']);
+assert.deepEqual(literal.term_coverage.notes_only,['[A]','A*B']);
+assert.deepEqual(literal.term_coverage.absent,['3.15','A+B+C']);
 const targets=reviewTargets(result.slides,result.report);
 assert.deepEqual(targets.map(t=>t.id),[2,5]);
 const good={response:{revisions:[
