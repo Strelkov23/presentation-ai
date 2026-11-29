@@ -8,3 +8,8 @@ __pycache__/
 
 *.sqlite3
 *.sqlite3-*
+
+/cloud-pilot/
+/cloud-dry-run/
+.dev.vars*
+.wrangler/

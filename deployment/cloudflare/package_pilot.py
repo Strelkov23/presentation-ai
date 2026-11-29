@@ -1,6 +1,7 @@
 """Build a private Workers AI pilot package without deploying or using credentials."""
 import argparse
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -11,6 +12,8 @@ from build_public import build,checked_origin
 
 def package(output,origin,daily_calls=10):
     origin=checked_origin(origin)
+    if not re.fullmatch(r'https://presentation-ai-pilot\.[a-z0-9-]+\.workers\.dev',origin):
+        raise ValueError('Use the exact presentation-ai-pilot workers.dev address')
     if type(daily_calls) is not int or not 1<=daily_calls<=100:
         raise ValueError('Daily calls must be between 1 and 100')
     target=Path(output).resolve()

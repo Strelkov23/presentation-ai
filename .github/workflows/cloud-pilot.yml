@@ -1,0 +1,99 @@
+name: Cloud AI pilot
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deployment/cloudflare/**'
+      - '.github/workflows/cloud-pilot.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy private pilot (requires configured Cloudflare account and secrets)'
+        type: boolean
+        default: false
+      daily_calls:
+        description: 'Daily model call limit (1–100, not a monetary limit)'
+        type: number
+        default: 10
+permissions:
+  contents: read
+concurrency:
+  group: cloud-pilot
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test model binding and quota
+        run: python tests/test_cloudflare_pilot.py
+      - name: Build private pilot
+        run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
+      - name: Validate Wrangler bundle without cloud credentials
+        working-directory: cloud-pilot
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.169.0 deploy --dry-run --outdir ../cloud-dry-run
+  deploy:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: cloud-pilot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build for configured origin
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          DAILY_CALLS: ${{ inputs.daily_calls }}
+        run: python deployment/cloudflare/package_pilot.py --origin "$PILOT_ORIGIN" --output cloud-pilot --daily-calls "$DAILY_CALLS"
+      - name: Install pinned deployment tool before reading secrets
+        run: npm install --prefix "$RUNNER_TEMP/presentation-deploy" --no-audit --no-fund --save-exact wrangler@4.169.0
+      - name: Deploy private pilot with secret
+        working-directory: cloud-pilot
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          umask 077
+          SECRET_FILE="$(mktemp "$RUNNER_TEMP/pilot-secrets.XXXXXX.json")"
+          export SECRET_FILE
+          trap 'rm -f "$SECRET_FILE"' EXIT
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          if not re.fullmatch(r'[0-9a-fA-F]{32}',os.environ.get('CLOUDFLARE_ACCOUNT_ID','')):
+              raise SystemExit('Configure the Cloudflare account ID.')
+          if not os.environ.get('CLOUDFLARE_API_TOKEN','').strip():
+              raise SystemExit('Configure the scoped Cloudflare API token.')
+          password=os.environ.get('PILOT_PASSWORD','')
+          if not re.fullmatch(r'[!-~]{24,128}',password):
+              raise SystemExit('Configure a random pilot password of 24–128 ASCII characters.')
+          Path(os.environ['SECRET_FILE']).write_text(json.dumps({'PILOT_PASSWORD':password}),encoding='utf-8')
+          PY
+          "$RUNNER_TEMP/presentation-deploy/node_modules/.bin/wrangler" deploy --secrets-file "$SECRET_FILE"
+      - name: Verify authentication and readiness without spending model quota
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+        run: python deployment/cloudflare/verify_pilot.py

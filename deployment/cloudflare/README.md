@@ -9,13 +9,17 @@ GitHub Pages остаётся без изменений. Это закрытый
 
 1. Создать аккаунт Cloudflare, проверить доступность из нужных стран и условия тарифа Workers AI. Не включать платный тариф без согласованного бюджета.
 2. Выбрать поддомен workers.dev в панели Workers & Pages. Использовать фактический адрес проекта вида https://presentation-ai-pilot.<поддомен>.workers.dev.
-3. На компьютере с Python и Node.js выполнить из корня репозитория:
+3. Рекомендуемый путь без терминала: в GitHub создать Environment cloud-pilot (Settings → Environments), в нём добавить переменную CLOUDFLARE_PILOT_ORIGIN с фактическим адресом и три секрета: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN и PILOT_PASSWORD. Токен Cloudflare ограничить нужным аккаунтом и правами для Workers Scripts и ресурсов пилота; не использовать глобальный ключ. Ограничить развёртывание веткой main и при необходимости включить подтверждение владельцем.
+
+   В Actions → Cloud AI pilot → Run workflow выбрать main, включить deploy и задать дневной лимит (по умолчанию 10). Проверочная сборка запускается без доступа к аккаунту; публикация — только вручную. После публикации проверяются защита адреса и готовность конфигурации без вызова модели. Не отправляйте секреты в чат.
+
+   Альтернативно на компьютере с Python и Node.js выполнить из корня репозитория:
 
        python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.<поддомен>.workers.dev --output cloud-pilot --daily-calls 10
        cd cloud-pilot
-       npx wrangler login
-       npx wrangler deploy
-       npx wrangler secret put PILOT_PASSWORD
+       npx wrangler@4.169.0 login
+       npx wrangler@4.169.0 deploy
+       npx wrangler@4.169.0 secret put PILOT_PASSWORD
 
    При вводе секрета использовать случайный ASCII-пароль длиной не менее 24
    символов. Никогда не коммитить пароль, не передавать его в чате и не
@@ -50,3 +54,5 @@ https://developers.cloudflare.com/workers-ai/configuration/bindings/
 https://developers.cloudflare.com/workers-ai/features/json-mode/
 https://developers.cloudflare.com/workers/static-assets/binding/
 https://developers.cloudflare.com/durable-objects/platform/pricing/
+
+Для первого запуска используйте только адрес presentation-ai-pilot.<поддомен>.workers.dev. Автоматическая проверка подтверждает наличие конфигурации, не доступность вычислений и не качество нейросети. Развёртывание и платные операции не запускаются автоматически.
