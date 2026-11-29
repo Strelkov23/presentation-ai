@@ -86,5 +86,30 @@ with sync_playwright() as pw:
     assert answer=={'answer':'Готово'}
     assert not responses
     assert failures==['status']*5+['generate','status','chat','status','chat'],failures
+    # A slow readiness response must not keep the editor locked after cancel.
+    cancelled=page.evaluate("""async()=>{
+      const original=window.fetch,api=PresentationHostedAI,calls=[];
+      const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+      try{
+        window.fetch=async()=>json({error:'Unavailable'},503);
+        try{await api.status()}catch{}
+        let release;
+        const readiness=new Promise(resolve=>{release=resolve});
+        window.fetch=async(path,options)=>{
+          calls.push(path);
+          if(path.endsWith('/status')){await readiness;return json({ready:true})}
+          if(path.endsWith('/chat'))return json({answer:'Новый ответ'});
+          throw Error('Unexpected request');
+        };
+        const first=api.generate({topic:'Отменяемый запрос',count:5}).then(()=>false,e=>/остановлен|отменён/.test(e.message));
+        api.cancel();
+        const unlocked=await Promise.race([first,new Promise(resolve=>setTimeout(()=>resolve(false),500))]);
+        const second=api.chat({question:'Новый запрос',context:'',history:[]});
+        release();
+        const answer=await second;
+        return {unlocked,answer:answer.answer,calls};
+      }finally{window.fetch=original}
+    }""")
+    assert cancelled=={'unlocked':True,'answer':'Новый ответ','calls':['/api/public/status','/api/public/chat']},cancelled
     browser.close()
     print('PASS: cloud default, explicit consent, no model downloads, retained report and explicit fallback')
