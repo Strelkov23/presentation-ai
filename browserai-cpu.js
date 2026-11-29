@@ -35,7 +35,10 @@ function compactAnswerComplete(text,prompt){
   // Wait for two complete sentences, rather than a JSON delimiter the small
   // model may never emit. The main thread checks the complete answer.
   if(s.length<70||s.length>350||/^[{[]/u.test(s)||!/[.!?…]["»”)]?$/u.test(s))return false;
-  return (s.match(/[.!?…](?=\s|$)/gu)||[]).length>=2;
+  if(/(?:формат ответа|формат, который|пример(?:ных|ные)? предложени[йя]|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(s))return false;
+  const sentences=s.replace(/^(?:конечно[!.]\s*|ответ\s*:\s*)/iu,'');
+  if(sentences.length<70)return false;
+  return (sentences.match(/[.!?…](?=\s|$)/gu)||[]).length>=2;
  }
  if(!/Напиши ОДИН содержательный слайд/u.test(prompt))return false;
  if(/(?:^|\n)ЗАГОЛОВОК:\s*\S/u.test(s)&&/(?:^|\n)ТЕЗИСЫ:\s*\S/u.test(s)&&/(?:^|\n)КОНЕЦ\s*$/u.test(s))return true;
@@ -50,7 +53,9 @@ async function generate(d){
  generating=true;
  try{
   let streamed='',lastHeartbeat=0,tokens=0;
-  const prompt=d.messages?.at(-1)?.content||'';
+  const userPrompt=d.messages?.at(-1)?.content||'';
+  const compact=d.messages?.[0]?.content==='Отвечай на вопросы по-русски кратко и по существу.';
+  const prompt=compact?'Ответь на вопрос для слайда.\n'+userPrompt:userPrompt;
   const stopping=new InterruptableStoppingCriteria();
   const streamer=new TextStreamer(generator.tokenizer,{skip_prompt:true,skip_special_tokens:true,
    token_callback_function:values=>{

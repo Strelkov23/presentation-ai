@@ -17,6 +17,10 @@ assert.equal(check('{"slides":[{"heading":"Тема","body":"Тезисы"}]}',p
 assert.equal(check('{"slides":[{"heading":"Тема","body":"Тезисы"}',prompt),false);
 assert.equal(check('{"slides":[{"heading":"Тема","body":""}]}',prompt),false);
 assert.equal(check('{"slides":[]}',prompt),false);
+const direct='Ответь на вопрос для слайда.\nЧто такое Госплан?';
+assert.equal(check('Конечно! Вот ответ на ваш вопрос с использованием формата, который вы описали. Слайд 1.',direct),false);
+assert.equal(check('Конечно! Госплан занимался согласованием хозяйственных задач и определением приоритетов.',direct),false);
+assert.equal(check('Госплан занимался согласованием хозяйственных задач. Он сопоставлял потребности с доступными ресурсами.',direct),true);
 console.log('PASS: stop only after complete compact answers, no acceptance of incomplete content');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)

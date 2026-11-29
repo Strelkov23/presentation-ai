@@ -181,7 +181,14 @@
   // WebLLM 0.2.86 can fail while initializing json_object grammar. Plain text
   // generation bypasses that code path; parseBatch/parseOutline validate the result.
   if(dead.has(engine))throw Error('Модель остановлена после тайм-аута. Запустите создание заново.');
-  const params={messages:[{role:'system',content:'Ты редактор презентаций. Строго соблюдай формат ответа, указанный в задании. Не выдумывай факты.'},{role:'user',content:prompt}],temperature:0.15,max_tokens:maxTokens,stream:false};
+  const compact=prompt.startsWith('Ответь на вопрос для слайда.\n');
+  // The compact marker is internal routing only, never shown to the model.
+  // A tiny instruct model should answer a question, not imitate slide schemas.
+  const messages=compact?[
+   {role:'system',content:'Отвечай на вопросы по-русски кратко и по существу.'},
+   {role:'user',content:prompt.slice('Ответь на вопрос для слайда.\n'.length)}
+  ]:[{role:'system',content:'Ты редактор презентаций. Строго соблюдай формат ответа, указанный в задании. Не выдумывай факты.'},{role:'user',content:prompt}];
+  const params={messages,temperature:0.15,max_tokens:maxTokens,stream:false};
   if(streamingEngines.has(engine))return streamText(engine,params,progress);
   const pending=engine.chat.completions.create(params);
   const r=await bounded(pending,240000,'Нейросеть не ответила за 4 минуты. Попробуйте меньшую модель или меньше слайдов.',()=>{if(engine===window.PresentationBrowserAI?.activeEngine?.())discardWorker()});
@@ -385,13 +392,25 @@
   const roles=banks[genre]||['Что это такое','Как это работает','Почему это важно','Какие есть ограничения','Как применяется на практике','Как развивалась тема','Какие факторы влияют','Чем отличается от других подходов'];
   const role=roles[(index-1)%roles.length],cycle=Math.floor((index-1)/roles.length);
   const title=cycle?role+' · аспект '+(cycle+1):role;
-  return {heading:title+': '+topic.slice(0,Math.max(1,98-title.length)),question:role+' в контексте темы «'+topic+'»?'+(cycle?' Рассмотри другой аспект.':'')};
+  const direct={
+   'Что это такое':'Что такое '+topic+'?',
+   'Что означает':'Что означает понятие «'+topic+'»?',
+   'Как это работает':'Как работает '+topic+'?',
+   'Почему это важно':'Почему важна тема «'+topic+'»?',
+   'Какие есть ограничения':'Какие ограничения характерны для «'+topic+'»?',
+   'Как применяется на практике':'Как применяется «'+topic+'» на практике?',
+   'Как развивалась тема':'Как развивалось явление «'+topic+'»?'
+  };
+  return {heading:title+': '+topic.slice(0,Math.max(1,98-title.length)),question:(direct[role]||role+' в контексте «'+topic+'»?')+(cycle?' Рассмотри другой аспект.':'')};
  }
  function parseCompactProse(raw,question,topic){
   if(typeof raw!=='string')throw Error('Модель не вернула текст.');
   let value=raw.trim().replace(/^\x60\x60\x60(?:text)?\s*/iu,'').replace(/\s*\x60\x60\x60$/u,'').trim();
   if(!value||/^[{[]/u.test(value)||/(?:^|\n)(?:ЗАГОЛОВОК|ТЕЗИСЫ|ЦИТАТА|ЗАМЕТКИ)\s*:/iu.test(value))throw Error('Ответ не является обычным текстом.');
-  value=value.replace(/^(?:ответ|тезисы)\s*:\s*/iu,'').trim();
+  // A short conversational acknowledgement is safe to remove; outlines,
+  // format descriptions and slide-writing instructions are not answers.
+  if(/(?:формат, который|формат ответа|пример(?:ных|ные)? предложени[йя]|вот (?:два|три|несколько) (?:пример|вариант)|(?:^|\n)\s*(?:\*\*)?слайд\s+\d+\s*[:.]|(?:^|\n)\s*\d+\.\s*\*\*)/iu.test(value))throw Error('Модель повторила задание вместо ответа.');
+  value=value.replace(/^(?:конечно[!.]\s*|ответ\s*:\s*|тезисы\s*:\s*)/iu,'').trim();
   const rows=value.split(/\r?\n/u).map(s=>s.trim().replace(/^[-•]\s+/u,'')).filter(Boolean);
   if(!rows.length||rows.length>6||rows.some(s=>/^(?:вопрос|формат|задание|инструкция|пример ответа|план презентации)\s*:/iu.test(s)))throw Error('Модель повторила задание вместо ответа.');
   if(rows[0]===question.question||normalizeText(rows[0])===normalizeText(question.heading))rows.shift();
@@ -401,7 +420,7 @@
   return {layout:'body',heading:question.heading,body,notes:'',source:'',kicker:''};
  }
  function compactPrompt(data,q,retry){
-  const sections=[q.question,'Ответь по-русски '+(retry?'двумя конкретными предложениями':'2–3 короткими предложениями')+'. Только объяснение, без заголовка, списка инструкций и JSON. Не придумывай числа и ссылки.'];
+  const sections=[q.question,retry?'Дай конкретное объяснение двумя полными предложениями.':'Объясни кратко, двумя или тремя предложениями.'];
   if(data.audience)sections.push('Аудитория: '+data.audience);
   if(data.task)sections.push('Пожелания: '+data.task);
   if(data.remaining_terms.length)sections.push('Подходящие понятия: '+data.remaining_terms.join(', '));
