@@ -44,6 +44,18 @@ assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})
 assert.equal((await send('revise-text',{original:'Выпуск 120 тонн.',instruction:'Уточни',limit:100})).status,422);
 assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})).status,429);
 assert.equal(calls,3);
+const today=new Date().toISOString().slice(0,10);
+for(const corrupt of [null,{}, {day:today,used:-1},{day:today,used:'0'},{day:'9999-12-31',used:0},{day:'broken',used:0}]){
+ memory.set('daily',corrupt);
+ assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})).status,503);
+ assert.deepEqual(memory.get('daily'),corrupt);
+}
+assert.equal(calls,3);
+memory.set('daily',{day:'2000-01-01',used:3});
+assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})).status,200);
+assert.deepEqual(memory.get('daily'),{day:today,used:1});
+assert.equal(calls,4);
+
 assert.throws(()=>checkedOutput('chat',{}, {response:{answer:'Текст'},finish_reason:'length'}));
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
