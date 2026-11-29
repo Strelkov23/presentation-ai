@@ -309,11 +309,7 @@ function createThumbnail(s){
  label.append(check,document.createTextNode('Выбрать'));button.append(mini,caption);tile.append(button,label);
  return {tile,button,mini,caption,check,key:null,index:-1};
 }
-function syncThumbnails(){
- const root=$('thumbs'),current=new Set(project.slides);
- for(const [s,n] of thumbnailNodes)if(!current.has(s)){n.tile.remove();thumbnailNodes.delete(s)}
- project.slides.forEach((s,i)=>{
-  let n=thumbnailNodes.get(s);if(!n){n=createThumbnail(s);thumbnailNodes.set(s,n)}
+function updateThumbnail(s,i,n){
   const t=themeOf(s),key=thumbnailVisualKey(s,t);
   n.tile.dataset.batchTile=String(i);n.button.dataset.slideIndex=String(i);n.check.dataset.batchIndex=String(i);
   n.button.classList.toggle('active',i===selected);n.button.setAttribute('aria-current',i===selected?'true':'false');
@@ -324,14 +320,33 @@ function syncThumbnails(){
    n.key=key;n.index=-1;
   }
   if(n.index!==i){const number=n.mini.querySelector('.foot span:last-child');if(number)number.textContent=String(i+1).padStart(2,'0');n.index=i}
+
+}
+function syncThumbnails(){
+ const root=$('thumbs'),current=new Set(project.slides);
+ for(const [s,n] of thumbnailNodes)if(!current.has(s)){n.tile.remove();thumbnailNodes.delete(s)}
+ project.slides.forEach((s,i)=>{
+  let n=thumbnailNodes.get(s);if(!n){n=createThumbnail(s);thumbnailNodes.set(s,n)}
+  updateThumbnail(s,i,n);
   if(root.children[i]!==n.tile)root.insertBefore(n.tile,root.children[i]||null);
  });
 }
-function updateStage(){
+// Only use the single-slide path for direct text input, where structure and
+// theme cannot change. A missing or stale thumbnail falls back to full sync.
+function syncEditedThumbnail(){
+ const s=slide(),n=thumbnailNodes.get(s),root=$('thumbs');
+ if(!n||n.index!==selected||root.children[selected]!==n.tile||thumbnailNodes.size!==project.slides.length)return false;
+ updateThumbnail(s,selected,n);
+ return true;
+}
+function updateStage(singleSlide=false){
  $('stage').replaceChildren(renderSlide(slide(),selected));$('counter').textContent='Слайд '+(selected+1)+' из '+project.slides.length;
  $('up').disabled=selected===0;$('down').disabled=selected===project.slides.length-1;$('remove').disabled=project.slides.length===1;
  $('add').disabled=$('copy').disabled=project.slides.length>=100;
- syncThumbnails();filterSlideList();warnings();if(typeof syncFree==='function')syncFree()
+ if(singleSlide===true&&syncEditedThumbnail()){
+  if($('slideSearch').value.trim())filterSlideList();
+ }else{syncThumbnails();filterSlideList()}
+ warnings();if(typeof syncFree==='function')syncFree()
 }
 let themeCatalogKey='';
 function themePanel(){const p=$('themes'),current=activeTheme(),query=$('themeSearch').value.toLowerCase().trim(),family=$('family').value; const key=JSON.stringify([themes,query,family]);if(key!==themeCatalogKey||!p.children.length){themeCatalogKey=key;p.replaceChildren();const results=themes.filter(t=>(!family||t.family===family)&&(!query||t.name.toLowerCase().includes(query)));$('themeCount').textContent=`${results.length} из ${themes.length} дизайнов`;for(const t of results){const b=E('button','theme'+(t.id===current.id?' active':''));b.title=t.name;b.dataset.themeId=t.id;const m=E('div','sample design-'+t.style);m.style.background=themeBackground(t);m.style.color=t.fg;m.style.fontFamily=t.font;m.style.setProperty('--design-accent',t.ac);const l=E('i');l.style.background=t.ac;m.append(l,E('span','','Заголовок'));b.append(m,E('span','',t.name));b.onclick=()=>applyTheme(t);p.append(b)}}for(const b of p.children)b.classList.toggle('active',b.dataset.themeId===current.id);for(const k of ['bg','fg','ac','font','style'])$(k).value=current[k]||'classic';$('gradientMode').value=current.gradient||'solid';$('gradientEnd').value=current.gradientEnd||mix(current.bg,current.ac,.18);$('gradientEnd').disabled=!hasGradient(current);$('gradientPreview').style.background=themeBackground(current);$('gradientStatus').textContent=hasGradient(current)?(themeContrast(current,current.fg)<4.5?'Внимание: низкий контраст текста на градиенте':themeContrast(current,current.ac)<3?'Внимание: слабый контраст акцента':'Контраст основного текста по 9 пробам достаточен'):'Однотонный фон';$('scope').value=scope;$('clearTheme').disabled=!slide().theme;$('scopeHint').textContent=slide().theme?'У слайда индивидуальный дизайн':'Слайд наследует дизайн презентации';}
@@ -446,7 +461,7 @@ for(const k of ['kicker','heading','body','source','notes']){
   // Speaker notes are not visible slide objects. Preserve selection and the
   // canvas DOM on every keystroke; refresh only an active search if needed.
   if(k==='notes'){if($('slideSearch').value.trim())filterSlideList();persist();return}
-  updateStage();persist()
+  updateStage(true);persist()
  });
  if(k!=='notes')input.addEventListener('change',()=>{
   const s=slide();if(s.layout!=='free')return;
