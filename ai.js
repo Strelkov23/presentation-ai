@@ -275,10 +275,10 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
   const result=window.PresentationOpenSources.buildDeck(topic,article,count);
   let draft=validate({theme,slides:result.slides}),illustration='';
   if(withPicture){
-   message('Проверяем свободную иллюстрацию из статьи…');
+   message('Подбираем свободные иллюстрации из статьи…');
    try{
     const visual=await window.PresentationOpenSources.illustrateDeck(draft,article,theme,active);
-    draft=visual.deck;illustration=visual.added?' Добавлена иллюстрация из статьи с указанием авторства и лицензии.':' Подходящая свободная иллюстрация не найдена или не поместилась.';
+    draft=visual.deck;illustration=visual.added?' Добавлено иллюстраций: '+(visual.count||1)+'. Авторство и лицензии указаны.':' Подходящая свободная иллюстрация не найдена или не поместилась.';
    }catch(e){window.PresentationOpenSources?.onDiagnostic?.({stage:'illustration-error',message:String(e.message||e)});illustration=' Иллюстрация недоступна; текст сохранён.'}
   }
   if(!active())return;

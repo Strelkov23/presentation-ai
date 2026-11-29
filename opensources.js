@@ -202,13 +202,26 @@
   if(!total)throw Error('Пустое изображение.');
   return new Blob(chunks,{type});
  }
+ // Spread a small number of different article illustrations through the deck.
+ // Avoid forcing an image onto every slide or suggesting it proves the text.
+ function illustrationLimit(n){return n>=15?3:n>=10?2:1}
+ function orderIllustrationSlots(slots,n,used,index,limit){
+  const target=1+Math.round((n-2)*(index+.5)/limit);
+  return slots.filter(v=>!used.has(v.i)).sort((a,b)=>{
+   const score=v=>Math.abs(v.i-target)*35+v.s.body.length*.2;
+   return score(a)-score(b)||a.i-b.i;
+  });
+ }
  async function illustrateDeck(deck,article,theme,active=()=>true){
   const candidates=await findIllustrations(article);
   if(!candidates.length||!active())return {deck,added:false};
-  const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length).sort((a,b)=>a.s.body.length-b.s.body.length||a.i-b.i).slice(0,5);
-  imageDiagnostic('available-layout-slots',{count:slots.length});
+  const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length);
+  const limit=illustrationLimit(deck.slides.length),usedSlots=new Set(),usedImages=new Set(),slides=deck.slides.slice();
+  imageDiagnostic('available-layout-slots',{count:slots.length,limit});
   for(const info of candidates){
-   if(!active())break;
+   if(!active())return {deck,added:false,count:0};
+   if(usedSlots.size>=limit||usedSlots.size>=slots.length)break;
+   if(usedImages.has(key(info.title)))continue;
    let image;
    try{
     const blob=await downloadIllustration(info);
@@ -217,8 +230,8 @@
     if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
     imageDiagnostic('image-downloaded',{title:info.title,width:image.width,height:image.height});
    }catch(e){imageDiagnostic('image-download-failed',{title:info.title,message:String(e.message||e)});continue}
-   for(const {s,i} of slots){
-    if(!active())return {deck,added:false};
+   for(const {s,i} of orderIllustrationSlots(slots,deck.slides.length,usedSlots,usedSlots.size,limit).slice(0,5)){
+    if(!active())return {deck,added:false,count:0};
     const credit='Иллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
     const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
     const candidate={...s,layout:'image',image:image.data,imageAlt:('Иллюстрация к статье: '+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
@@ -227,10 +240,11 @@
     const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
     const next=options[preferred]?.slide||options[0].slide;
     imageDiagnostic('illustration-embedded',{slide:i+1,title:info.title,layout:next.layout});
-    return {deck:{...deck,slides:deck.slides.map((v,j)=>j===i?next:v)},added:true};
+    slides[i]=next;usedSlots.add(i);usedImages.add(key(info.title));break;
    }
   }
-  return {deck,added:false};
+  if(!active())return {deck,added:false,count:0};
+  return {deck:usedSlots.size?{...deck,slides}:deck,added:usedSlots.size>0,count:usedSlots.size};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrateDeck};
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck};
 })();

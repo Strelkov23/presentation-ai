@@ -41,6 +41,7 @@ jobs:
           python tests/run_all.py --pattern test_open_sources.py --output preflight-open-sources
           python tests/run_all.py --pattern test_source_image_license.py --output preflight-source-image
           python tests/run_all.py --pattern test_source_image_candidates.py --output preflight-source-image-candidates
+          python tests/run_all.py --pattern test_source_multi_images.py --output preflight-source-multi-images
       - name: Install test dependencies
         id: dependencies
         run: |
