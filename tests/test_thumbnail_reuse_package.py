@@ -6,7 +6,11 @@ with sync_playwright() as pw:
     page=browser.new_page(viewport={'width':1440,'height':1000})
     errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
-    page.set_content(editor_html())
+    # A real origin is required for localStorage; about:blank can deny it.
+    html=editor_html()
+    url='https://thumbnail-test.example/'
+    page.route(url,lambda route:route.fulfill(content_type='text/html',body=html))
+    page.goto(url)
     result=page.evaluate("""() => {
       project=validate({theme:themes[0],slides:Array.from({length:100},(_,i)=>({...blank(),heading:'Слайд '+(i+1),body:'Тезис '+(i+1)}))});
       selected=0;changed();
