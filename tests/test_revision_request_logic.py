@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
 const fields=new Map();
 const ui=id=>{if(!fields.has(id))fields.set(id,{value:'',disabled:false,textContent:'',replaceChildren(){},click(){this.onclick?.()}});return fields.get(id)};
 const local=true,reviseOpen={},reviseDialog={open:true,addEventListener(){}};
+const E=()=>({style:{},append(){}});
 let project={slides:[{body:'Исходный текст'}]},selected=0;
 const revisedSlide=(s,t,v)=>v.trim()&&v.length<=t.limit?{...s,body:v}:null;
 let queue=[],calls=[];

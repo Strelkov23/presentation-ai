@@ -19,8 +19,11 @@ with sync_playwright() as pw:
     assert page.evaluate("marqueeSelection(slide().elements,{l:5,t:10,r:85,b:30})")==[0,1,2]
     art=page.locator('#stage .slide.free')
     art.scroll_into_view_if_needed()
-    box=art.bounding_box()
     def drag(x1,y1,x2,y2,shift=False):
+        art.scroll_into_view_if_needed()
+        page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+        box=art.bounding_box()
+        assert page.evaluate('([x,y])=>document.elementFromPoint(x,y)===document.querySelector("#stage .slide.free")',[box['x']+box['width']*x1/100,box['y']+box['height']*y1/100]),box
         if shift: page.keyboard.down('Shift')
         page.mouse.move(box['x']+box['width']*x1/100,box['y']+box['height']*y1/100)
         page.mouse.down()
@@ -31,7 +34,7 @@ with sync_playwright() as pw:
     assert page.evaluate('studioLayerSelection()')==[0,1,2]
     assert page.locator('#stage .selection-marquee').count()==0
     drag(65,60,85,80,shift=True)
-    assert page.evaluate('studioLayerSelection()')==[0,1,2,5]
+    assert page.evaluate('studioLayerSelection()')==[0,1,2,5],page.evaluate('studioLayerSelection()')
     assert page.evaluate('JSON.stringify(project)===original')
     drag(64,58,87,82)
     assert page.evaluate('studioLayerSelection()')==[5]

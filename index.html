@@ -210,7 +210,7 @@ stage.addEventListener('pointerdown',e=>{
  if(slide()!==target)return;
  art=stage.querySelector('.slide.free');if(!art)return;
  const r=art.getBoundingClientRect();if(!r.width||!r.height)return;
- const point=ev=>({x:clamp((ev.clientX-r.left)/r.width*100,0,100,0),y:clamp((ev.clientY-r.top)/r.height*100,0,100,0)});
+ const point=ev=>{const live=art.getBoundingClientRect();return {x:clamp((ev.clientX-live.left)/live.width*100,0,100,0),y:clamp((ev.clientY-live.top)/live.height*100,0,100,0)}};
  const start=point(e),original=ids(),add=e.shiftKey,box=E('div','selection-marquee');
  let dragged=false,area=null,finished=false;
  box.setAttribute('aria-hidden','true');
