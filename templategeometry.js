@@ -1,0 +1,129 @@
+'use strict';
+// A narrow data-format adapter for Presenton Template V2 fixed text regions.
+// No upstream executable code, images, demo text, external fonts or URLs.
+(()=>{
+ const W=1280,H=720,MAX_LAYOUTS=80,MAX_VISITED=2000;
+ const finite=(...v)=>v.every(Number.isFinite);
+ const position=v=>v==null?{x:0,y:0}:finite(v.x,v.y)?v:null;
+ const cleanLabel=(v,limit)=>typeof v==='string'?v.slice(0,limit):'';
+ function extract(data){
+  if(!data||!Array.isArray(data.layouts)||!data.layouts.length||data.layouts.length>MAX_LAYOUTS)
+   throw Error('Нужен файл Template V2 с 1–80 макетами.');
+  let visited=0;
+  const output=[];
+  for(const [index,layout] of data.layouts.entries()){
+   if(!layout||!Array.isArray(layout.components))continue;
+   const slots=[];let ignored=0,invalid=false;
+   function visit(e,ox,oy,depth){
+    if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');
+    if(!e||typeof e!=='object'||depth>6){invalid=true;return}
+    const pos=position(e.position);
+    if(!pos||e.rotation!=null&&e.rotation!==0){ignored++;return}
+    const x=ox+pos.x,y=oy+pos.y;
+    if(e.type==='group'){
+     if(!Array.isArray(e.children)){invalid=true;return}
+     e.children.forEach(child=>visit(child,x,y,depth+1));return;
+    }
+    if(e.type!=='text'||e.decorative!==false){ignored++;return}
+    const w=e.size?.width,h=e.size?.height,font=e.font?.size;
+    if(!finite(x,y,w,h,font)||x<0||y<0||w<64||h<36||x+w>W+.001||y+h>H+.001||font<13||font>120){ignored++;return}
+    // Text capacities come from the template, never its example content.
+    const limit=Number.isInteger(e.max_length)&&e.max_length>0?Math.min(e.max_length,500):500;
+    slots.push({x:x/W*100,y:y/H*100,w:w/W*100,h:h/H*100,
+      font:Math.max(10,Math.min(64,font*.75)),bold:e.font?.bold===true,
+      align:['left','center','right'].includes(e.alignment?.horizontal)?e.alignment.horizontal:'left',
+      limit});
+   }
+   for(const c of layout.components){
+    if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');
+    const pos=position(c?.position);
+    if(!pos||!Array.isArray(c?.elements)){invalid=true;break}
+    c.elements.forEach(e=>visit(e,pos.x,pos.y,0));
+   }
+   if(invalid||!slots.length||slots.length>16)continue;
+   // Largest text region is the heading only if it lies in the upper half.
+   const heading=slots.filter(v=>v.y<50).sort((a,b)=>b.font-a.font||a.y-b.y||a.x-b.x)[0];
+   if(!heading)continue;
+   const body=slots.filter(v=>v!==heading).sort((a,b)=>a.y-b.y||a.x-b.x);
+   output.push({index,label:cleanLabel(layout.id,80)||'Макет '+(index+1),heading,body,ignored});
+  }
+  return output;
+ }
+ function candidates(source,theme,layouts,index=0){
+  if(!source||source.layout!=='body'||source.image||source.elements?.length||!source.heading?.trim()||!source.body?.trim()||
+      theme.gradient||!window.isSafeVisualTransformation)return [];
+  const rows=source.body.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean),out=[];
+  for(const template of layouts){
+   if(out.length>=12)break;
+   const slots=template.body;
+   if(!slots.length||source.heading.length>template.heading.limit)continue;
+   // Use exactly one slot for the full body or one slot for each original row.
+   // Never split numbers, truncate text, infer facts, or fill with examples.
+   let selected,values;
+   if(slots.length===1){selected=slots;values=[source.body]}
+   else if(rows.length===slots.length){selected=slots;values=rows}
+   else continue;
+   if(values.some((v,i)=>v.length>selected[i].limit||v.length>500))continue;
+   const elements=[],fg=contrast(theme.bg,theme.fg)>=4.5?theme.fg:contrast(theme.bg,'#000000')>=4.5?'#000000':'#ffffff';
+   let failed=false;
+   function text(value,box,preferred,minimum,bold=false,align='left'){
+    if(!value)return;
+    const font=exportTextSize(value,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
+    if(font<minimum||value.length>500){failed=true;return}
+    elements.push({kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align});
+   }
+   // Source metadata stays visible and is not placed inside imported fields.
+   if(source.kicker)text(source.kicker,{x:6,y:2,w:88,h:5},14,10);
+   text(source.heading,template.heading,Math.max(22,template.heading.font),22,true,template.heading.align);
+   selected.forEach((v,i)=>text(values[i],v,Math.max(17,v.font),16,v.bold,v.align));
+   if(source.source)text(source.source,{x:6,y:91,w:88,h:6},12,10);
+   if(failed)continue;
+   // A local accent is added only in genuinely unused space, not over text.
+   const accent={x:6,y:9,w:10,h:.45};
+   const overlaps=(x,y)=>x.x<y.x+y.w&&x.x+x.w>y.x&&x.y<y.y+y.h&&x.y+x.h>y.y;
+   if(!elements.some(e=>overlaps(e,accent)))elements.unshift({kind:'rect',...accent,color:theme.ac});
+   const next={...source,layout:'free',theme:{...theme},elements:validElements(elements)};
+   if(next.elements.length!==elements.length||!window.isSafeVisualTransformation(source,next,index))continue;
+   out.push({label:template.label,ignored:template.ignored,next});
+  }
+  return out;
+ }
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates});
+ const open=$('templateGeometryOpen');if(!open)return;
+ const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
+ dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
+ dialog.innerHTML='<h2 id="templateGeometryTitle">Макет из файла</h2><p class="muted">Выберите JSON-шаблон Presenton Template V2. Используются только совместимые текстовые области; цвета и шрифты остаются от вашей темы. Фотографии, сложные элементы и демонстрационный текст не переносятся.</p><label for="templateGeometryFile">Файл шаблона</label><input id="templateGeometryFile" type="file" accept=".json,application/json"><p id="templateGeometryStatus" role="status"></p><div id="templateGeometryResults" class="stack"></div><div class="actions"><button id="templateGeometryApply" type="button" class="primary" disabled>Применить макет</button><button id="templateGeometryClose" type="button">Закрыть</button></div>';
+ document.body.append(dialog);
+ let snapshot='',anchor=-1,serial=0,options=[],choice=-1;
+ const status=v=>$('templateGeometryStatus').textContent=v;
+ function reset(){serial++;options=[];choice=-1;$('templateGeometryResults').replaceChildren();$('templateGeometryApply').disabled=true}
+ const current=()=>selected===anchor&&snapshot===JSON.stringify(project);
+ open.onclick=()=>{
+  if(dialog.open)return;
+  if(slide().layout!=='body'||slide().image||slide().elements?.length||!slide().body?.trim()){notice('Выберите обычный текстовый слайд без изображения.');return}
+  reset();anchor=selected;snapshot=JSON.stringify(project);$('templateGeometryFile').value='';
+  status('Выберите файл макета. Текущий слайд не изменится без подтверждения.');dialog.showModal();
+ };
+ $('templateGeometryFile').onchange=async()=>{
+  reset();const token=serial,file=$('templateGeometryFile').files?.[0];if(!file)return;
+  if(!file.size||file.size>2*1024*1024){status('Допустимый размер файла — до 2 МБ.');return}
+  try{
+   const data=JSON.parse(await file.text());
+   if(token!==serial||!dialog.open||!current())return;
+   const layouts=extract(data);
+   options=candidates(slide(),themeOf(slide()),layouts,anchor);
+   status('Совместимых вариантов: '+options.length+' из '+layouts.length+'. '+(options.length?'Сравните слайд и выберите вариант.':'Ни один макет не вместил весь текст без потерь.'));
+   options.forEach((option,i)=>{
+    const card=E('section','designPreviewCard'),button=E('button','','Выбрать: '+option.label);button.type='button';button.dataset.templateGeometry=String(i);
+    const preview=E('div','designPreviews');preview.append(renderSlide(slide(),-1),renderSlide(option.next,-1));
+    card.append(button,preview);$('templateGeometryResults').append(card);
+    button.onclick=()=>{choice=i;$('templateGeometryResults').querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));$('templateGeometryApply').disabled=false};
+   });
+  }catch(e){if(token===serial)status(e.message||'Не удалось прочитать макет.')}
+ };
+ $('templateGeometryApply').onclick=()=>{
+  if(!current()||!options[choice]){reset();status('Проект изменился. Откройте окно заново.');return}
+  project.slides[anchor]=options[choice].next;dialog.close();changed();notice('Макет применён.');
+ };
+ $('templateGeometryClose').onclick=()=>dialog.close();dialog.addEventListener('close',reset);
+})();
