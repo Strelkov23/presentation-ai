@@ -1,0 +1,44 @@
+"""Bundled layout catalog: genuine geometry diversity and native PowerPoint."""
+import base64, io
+from playwright.sync_api import sync_playwright
+from pptx import Presentation
+from browser_harness import editor_html
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':1440,'height':1000})
+    page.set_content(editor_html())
+    result=page.evaluate(r"""()=>{
+      const api=PresentationTemplateGeometry,t=themes[0],bank=api.builtInLayouts();
+      const rows=['Леса и реки','Климат и почва','Животные и растения','Качество воды','Охрана природы','Ресурсы региона'];
+      const source=n=>({...blank(),heading:'Природная среда',body:rows.slice(0,n).join('\n'),source:'Учебный материал',notes:'Доклад'});
+      const all=[],counts=[];
+      for(let n=1;n<=6;n++){
+        const s=source(n),options=api.candidates(s,t,bank);
+        const geometry=x=>JSON.stringify(x.next.elements.filter(e=>e.kind==='text').map(e=>[e.x,e.y,e.w,e.h]));
+        counts.push({n,valid:options.length,unique:new Set(options.map(geometry)).size,
+          intact:options.every(x=>isSafeVisualTransformation(s,x.next)&&x.next.notes===s.notes)});
+        all.push(...options.map(x=>x.next));
+      }
+      const geometry=x=>JSON.stringify([x.heading,...x.body].map(e=>[e.x,e.y,e.w,e.h]));
+      const bad={...source(2),body:'1. Первый\n2. Второй'};
+      const manual=slideCompositionOptions(source(2),0,t);
+      const old=JSON.stringify(project),deck=validate({theme:t,slides:[source(2),{...source(3),heading:'Природные условия'}]});
+      document.getElementById('genIcons').checked=false;
+      const generated=finishNewDeck(deck,2,true,{rhythm:'varied'});
+      return {counts,defined:bank.length,distinct:new Set(bank.map(geometry)).size,all,
+          structured:api.candidates(bad,t,bank).length===0,manual:manual.some(x=>x.label.startsWith('Карточная сетка')),
+          builtInCount:generated.builtInCount,unchanged:JSON.stringify(project)===old,
+          retained:generated.deck.slides.every((s,i)=>s.body===deck.slides[i].body&&s.source===deck.slides[i].source)};
+    }""")
+    assert result['defined']==18 and result['distinct']==18,result
+    assert all(c['valid']>=2 and c['unique']>=2 and c['intact'] for c in result['counts']),result['counts']
+    assert result['structured'] and result['manual'] and result['unchanged'] and result['retained'] and result['builtInCount']>=1,result
+    slides=result['all']
+    page.evaluate('(slides)=>{project=validate({theme:themes[0],slides});selected=0;changed()}',slides)
+    ppt=Presentation(io.BytesIO(base64.b64decode(page.evaluate('async()=>await makePptx().write({outputType:"base64"})'))))
+    assert len(ppt.slides)==len(slides)
+    for s,exported in zip(slides,ppt.slides):
+        values=[getattr(sh,'text','') for sh in exported.shapes]
+        assert all(v in values for v in [s['heading'],s['source'],*s['body'].splitlines()]),values
+    browser.close()
+    print('PASS: 18 native catalog geometries, default composition selection, content and native PPTX')

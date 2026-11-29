@@ -98,6 +98,37 @@
   }
   return output;
  }
+ // Native layout definitions, not copied from upstream templates. Each
+ // family has different text geometry; palette remains the user's theme.
+ function builtInLayouts(){
+  const out=[],box=(x,y,w,h,font=22,limit=500)=>({x,y,w,h,font,limit,bold:false,align:'left'});
+  const header=()=>box(6,12,88,17,36,180);
+  function add(label,n,heading,body,decoration){
+   out.push({label,index:out.length,heading,body,ignored:0,builtin:true,decoration,count:n});
+  }
+  add('Акцентная колонка',1,box(6,20,36,55,34,180),[box(49,22,44,52,27)],'rail');
+  add('Центральный тезис',1,header(),[box(19,37,62,38,30)],'card');
+  add('Широкая редакционная полоса',1,header(),[box(6,38,88,43,26)],'line');
+  for(let n=2;n<=6;n++){
+   const columns=n>=5?3:2,rows=Math.ceil(n/columns),height=(51-(rows-1)*3)/rows,grid=[];
+   for(let j=0;j<rows;j++){
+    const count=Math.min(columns,n-j*columns),w=(88-(count-1)*3)/count;
+    for(let k=0;k<count;k++)grid.push(box(6+k*(w+3),35+j*(height+3),w,height,n>=5?20:23,240));
+   }
+   add('Карточная сетка · '+n,n,header(),grid,'card');
+   const stacked=[],sh=(52-(n-1)*1.8)/n;
+   for(let j=0;j<n;j++)stacked.push(box(11,34+j*(sh+1.8),80,sh,n>=5?17:22,260));
+   add('Редакционный список · '+n,n,header(),stacked,'rail');
+   const asymmetric=[],levels=Math.ceil(n/2),ah=(51-(levels-1)*3)/levels;
+   for(let j=0;j<levels;j++){
+    const y=35+j*(ah+3),left=j%2?50:35;
+    if(j*2+1===n)asymmetric.push(box(6,y,88,ah,22,320));
+    else asymmetric.push(box(6,y,left,ah,22,240),box(9+left,y,85-left,ah,22,240));
+   }
+   add('Асимметричная композиция · '+n,n,header(),asymmetric,'line');
+  }
+  return out;
+ }
  function candidates(source,theme,layouts,index=0){
   if(!source||source.layout!=='body'||source.image||source.elements?.length||!source.heading?.trim()||!source.body?.trim()||
       theme.gradient||!window.isSafeVisualTransformation)return [];
@@ -105,6 +136,7 @@
   for(const template of layouts){
    if(out.length>=12)break;
    const slots=template.body;
+   if(template.builtin&&(rows.length!==template.count||rows.some(v=>/[|→]/u.test(v)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v))))continue;
    if(!slots.length||source.heading.length>template.heading.limit)continue;
    // Use exactly one slot for the full body or one slot for each original row.
    // Never split numbers, truncate text, infer facts, or fill with examples.
@@ -124,7 +156,23 @@
    // Source metadata stays visible and is not placed inside imported fields.
    if(source.kicker)text(source.kicker,{x:6,y:2,w:88,h:5},14,10);
    text(source.heading,template.heading,Math.max(22,template.heading.font),22,true,template.heading.align);
-   selected.forEach((v,i)=>text(values[i],v,Math.max(17,v.font),16,v.bold,v.align));
+   selected.forEach((v,i)=>{
+    if(!template.builtin){text(values[i],v,Math.max(17,v.font),16,v.bold,v.align);return}
+    const accent=theme.ac,mode=template.decoration;
+    // Keep decorations outside text rectangles or as a low-contrast background.
+    if(mode==='card'){
+     const fill=mix(theme.bg,accent,.09),fgOn=contrast(fill,fg)>=4.5;
+     if(fgOn)elements.push({kind:'roundRect',x:v.x,y:v.y,w:v.w,h:v.h,color:fill});
+     elements.push({kind:'rect',x:v.x,y:v.y,w:v.w,h:.5,color:accent});
+     text(values[i],{x:v.x+2,y:v.y+1.6,w:v.w-4,h:v.h-3.2},Math.max(17,v.font),16,v.bold,v.align);
+    }else if(mode==='rail'){
+     elements.push({kind:'rect',x:v.x-2,y:v.y,w:.6,h:v.h,color:accent});
+     text(values[i],v,Math.max(17,v.font),16,v.bold,v.align);
+    }else{
+     elements.push({kind:'rect',x:v.x,y:v.y-.6,w:v.w,h:.35,color:accent});
+     text(values[i],{...v,y:v.y+.8,h:v.h-.8},Math.max(17,v.font),16,v.bold,v.align);
+    }
+   });
    if(source.source)text(source.source,{x:6,y:91,w:88,h:6},12,10);
    if(failed)continue;
    // A local accent is added only in genuinely unused space, not over text.
@@ -171,7 +219,7 @@
    }catch(e){if(ticket===loadTicket)genStatus.textContent=e.message||'Не удалось прочитать файл.'}
   };
  }
- window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,generationLayouts,generationToken});
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,builtInLayouts,generationLayouts,generationToken});
  const open=$('templateGeometryOpen');if(!open)return;
  const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
  dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';

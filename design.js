@@ -440,7 +440,7 @@ function chooseRhythmicVisual(options,usage,last,rhythm){
 function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[]}={}){
  if(!['calm','balanced','varied'].includes(rhythm))rhythm='balanced';
  const deck=validate(original);if(deck.slides.length>max)throw Error('Получено больше слайдов, чем выбрано. Измените лимит или повторите генерацию.');if(!enabled)return {deck,report:''};
- let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0,importedCount=0;
+ let budget=Math.max(0,Math.min(100,max)-deck.slides.length),layoutsChanged=0,repaired=0,visuals=0,added=0,structuredCount=0,importedCount=0,builtInCount=0;
  const imported=Array.isArray(templateLayouts)?templateLayouts.slice(0,32):[];
  const result=[],imageCandidates=[],usedIcons=new Set(),editorialUsage=new Map(),infographicUsage=new Map(),silhouetteUsage=new Map();let lastEditorial=null,lastFamily=null,lastInfographic='',lastSilhouette='';
  const rememberSilhouette=slide=>{lastSilhouette=textSilhouette(slide);silhouetteUsage.set(lastSilhouette,(silhouetteUsage.get(lastSilhouette)||0)+1)};
@@ -490,6 +490,14 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
        const candidate=window.autoIconCandidate(part,part.theme,i,usedIcons);
        if(candidate&&safeVisual(part,candidate.slide,i)&&!repairIssues(candidate.slide,i).length)yield {slide:candidate.slide,kind:'icon',id:candidate.id};
       }
+      // More editorial geometries are bundled locally for every visitor.
+      // Keep specialized and icon-based compositions ahead of general cards.
+      if(n>=2&&n<=6){
+       const api=window.PresentationTemplateGeometry;
+       for(const option of api?.candidates(part,part.theme,api.builtInLayouts(),i)||[]){
+        if(safeVisual(part,option.next,i)&&!repairIssues(option.next,i).length)yield {slide:option.next,kind:'builtin'};
+       }
+      }
       if(window.editorialCandidate){
        for(const v of editorialVariantOrder(part,art,editorialUsage,lastEditorial,lastFamily,rhythm)){
         const next=window.editorialCandidate(part,part.theme,v);
@@ -504,6 +512,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
      if(chosen){
       visual=chosen.slide;
       if(chosen.kind==='imported')importedCount++;
+      if(chosen.kind==='builtin')builtInCount++;
       if(chosen.kind==='icon')usedIcons.add(chosen.id);
       if(chosen.kind==='editorial'){appliedEditorial=true;lastEditorial=key+':'+chosen.variant;lastFamily=editorialFamily(n,chosen.variant,art);editorialUsage.set(lastEditorial,(editorialUsage.get(lastEditorial)||0)+1)}
       if(chosen.kind==='infographic')appliedInfographic=chosen.styleKey;
@@ -519,7 +528,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
  }
  const final=validate({...deck,slides:result});
  const remaining=final.slides.filter((s,i)=>repairIssues({...s,theme:s.theme||final.theme},i).length).length;
- return {deck:final,imageCandidates,importedCount,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, импортированных макетов ${importedCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, геометрий текстовых блоков ${silhouetteUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
+ return {deck:final,imageCandidates,importedCount,builtInCount,report:`Визуальный ритм: ${{calm:'единообразный',balanced:'сбалансированный',varied:'разнообразный'}[rhythm]}. Автооформление: макетов ${layoutsChanged}, инфографика ${visuals}, научных и экономических макетов ${structuredCount}, импортированных макетов ${importedCount}, дополнительных композиций ${builtInCount}, разных редакционных композиций ${editorialUsage.size}, вариантов инфографики ${infographicUsage.size}, геометрий текстовых блоков ${silhouetteUsage.size}, тематических пиктограмм ${usedIcons.size}, исправлено ${repaired}, добавлено слайдов ${added}. Слайдов с замечаниями: ${remaining}. Факты требуют проверки.`};
 }
 window.finishNewDeck=(...args)=>{const previous=measurementCache;measurementCache=new Map();try{return finishNewDeck(...args)}finally{measurementCache=previous}};
 // Paginated visual review of actual slide compositions. Does not modify the project.
@@ -589,6 +598,14 @@ function compositionOptions(source,i,baseTheme){
   if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
    const n=lines(base.body).length;
    if(n>=1&&n<=6)for(const v of (n===1||n>=4?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v));
+  }
+  if(base.layout==='body'){
+   const api=window.PresentationTemplateGeometry;
+   let count=0;
+   for(const option of api?.candidates({...base,theme:baseTheme},baseTheme,api.builtInLayouts(),i)||[]){
+    const before=result.length;add(option.label,option.next);
+    if(result.length>before&&++count>=2)break;
+   }
   }
   for(const [art,label] of styles){
    const t=validTheme({...baseTheme,art}),candidate={...base,theme:t};
