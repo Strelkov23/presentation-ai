@@ -117,6 +117,34 @@
   const data=await query({titles:'File:'+name,prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:960},fetcher,true);
   return imageMetadata(data.pages?.[0],name);
  }
+ // Expand only to photographs actually linked from the chosen article.
+ // Prefer its lead image, then a bounded list of other raster illustrations.
+ function articleImageNames(article,pages){
+  const first=String(article?.imageName||''),names=[first,...(pages?.[0]?.images||[]).map(v=>String(v.title||'').replace(/^(?:File|Файл|Image|Изображение):/iu,''))];
+  const seen=new Set(),out=[];
+  for(const name of names){
+   if(!name||name.length>240||/[\r\n|]/u.test(name)||!/\.(?:jpe?g|png|webp)$/iu.test(name)||/(?:^|[ _.-])(?:logo|icon|flag|symbol|pictogram|commons-logo|wikimedia-logo|ambox|логотип|иконка|флаг)(?:[ _.-]|$)/iu.test(name))continue;
+   const k=key(name);if(seen.has(k))continue;seen.add(k);out.push(name);
+   if(out.length>=12)break;
+  }
+  return out;
+ }
+ const imageDiagnostic=(stage,detail={})=>window.PresentationOpenSources?.onDiagnostic?.({stage,...detail});
+ async function findIllustrations(article,fetcher=globalThis.fetch){
+  let pages=[];
+  try{
+   const linked=await query({pageids:article.id,prop:'images',imlimit:30},fetcher);
+   pages=linked.pages||[];
+  }catch(e){imageDiagnostic('article-images-unavailable',{message:String(e.message||e)})}
+  const names=articleImageNames(article,pages);
+  imageDiagnostic('article-images',{count:names.length});
+  if(!names.length)return [];
+  const data=await query({titles:names.map(n=>'File:'+n).join('|'),prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:960},fetcher,true);
+  const pagesByName=new Map((data.pages||[]).filter(p=>typeof p.title==='string').map(p=>[key(p.title.replace(/^File:/iu,'')),p]));
+  const valid=names.map(n=>imageMetadata(pagesByName.get(key(n)),n)).filter(Boolean);
+  imageDiagnostic('licensed-images',{count:valid.length});
+  return valid.slice(0,3);
+ }
  async function downloadIllustration(info,fetcher=globalThis.fetch){
   const u=new URL(info.url);
   if(u.origin!=='https://upload.wikimedia.org'||!u.pathname.startsWith('/wikipedia/commons/'))throw Error('Недопустимый адрес иллюстрации.');
@@ -135,24 +163,34 @@
   return new Blob(chunks,{type});
  }
  async function illustrateDeck(deck,article,theme,active=()=>true){
-  const info=await findIllustration(article);
-  if(!info||!active())return {deck,added:false};
-  const blob=await downloadIllustration(info);
-  if(!active())return {deck,added:false};
-  const image=await encodeLocalPhoto(blob,960,700000);
-  if(!active()||!validImage(image.data))return {deck,added:false};
-  for(let i=1;i<Math.min(deck.slides.length,4);i++){
-   const s=deck.slides[i];if(s.layout!=='body'||s.body.length>280||s.image||s.elements?.length)continue;
-   const credit='Иллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
-   const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
-   const candidate={...s,layout:'image',image:image.data,imageAlt:('Иллюстрация к статье: '+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
-   const options=window.creationImageAlternatives?.(candidate,theme,i)||[];
-   if(!options.length)continue;
-   const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
-   const next=options[preferred]?.slide||options[0].slide;
-   return {deck:{...deck,slides:deck.slides.map((v,j)=>j===i?next:v)},added:true};
+  const candidates=await findIllustrations(article);
+  if(!candidates.length||!active())return {deck,added:false};
+  const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length).sort((a,b)=>a.s.body.length-b.s.body.length||a.i-b.i).slice(0,5);
+  imageDiagnostic('available-layout-slots',{count:slots.length});
+  for(const info of candidates){
+   if(!active())break;
+   let image;
+   try{
+    const blob=await downloadIllustration(info);
+    if(!active())break;
+    image=await encodeLocalPhoto(blob,960,700000);
+    if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
+    imageDiagnostic('image-downloaded',{title:info.title,width:image.width,height:image.height});
+   }catch(e){imageDiagnostic('image-download-failed',{title:info.title,message:String(e.message||e)});continue}
+   for(const {s,i} of slots){
+    if(!active())return {deck,added:false};
+    const credit='Иллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
+    const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
+    const candidate={...s,layout:'image',image:image.data,imageAlt:('Иллюстрация к статье: '+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
+    const options=window.creationImageAlternatives?.(candidate,theme,i)||[];
+    if(!options.length){imageDiagnostic('layout-rejected',{slide:i+1,bodyLength:s.body.length});continue}
+    const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
+    const next=options[preferred]?.slide||options[0].slide;
+    imageDiagnostic('illustration-embedded',{slide:i+1,title:info.title,layout:next.layout});
+    return {deck:{...deck,slides:deck.slides.map((v,j)=>j===i?next:v)},added:true};
+   }
   }
   return {deck,added:false};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,imageMetadata,findIllustration,downloadIllustration,illustrateDeck};
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrateDeck};
 })();

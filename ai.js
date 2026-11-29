@@ -279,7 +279,7 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
    try{
     const visual=await window.PresentationOpenSources.illustrateDeck(draft,article,theme,active);
     draft=visual.deck;illustration=visual.added?' Добавлена иллюстрация из статьи с указанием авторства и лицензии.':' Подходящая свободная иллюстрация не найдена или не поместилась.';
-   }catch{illustration=' Иллюстрация недоступна; текст сохранён.'}
+   }catch(e){window.PresentationOpenSources?.onDiagnostic?.({stage:'illustration-error',message:String(e.message||e)});illustration=' Иллюстрация недоступна; текст сохранён.'}
   }
   if(!active())return;
   const warning='Конспект из русской Википедии, без нейросети. '+result.slides.length+' из '+count+' слайдов. '+(result.slides.length<count?'Недостаточно самостоятельных фрагментов; пустые слайды не добавлены. ':'')+'Источник: '+article.title+'. Проверьте актуальность и точность материала.'+illustration;

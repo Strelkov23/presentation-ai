@@ -15,13 +15,14 @@ with sync_playwright() as pw:
     try:
         p.goto('http://127.0.0.1:8765/',wait_until='load')
         p.evaluate('simplifyPublicStudio()')
+        p.evaluate('window.sourceImageDiagnostics=[];PresentationOpenSources.onDiagnostic=d=>sourceImageDiagnostics.push(d)')
         p.click('#generate')
         p.fill('#topic','Эйфелева башня')
         p.select_option('#count','5')
         p.locator('#createSources > summary').click()
         p.check('#sourceArticleImage')
         p.click('#sourceDeckNow')
-        p.wait_for_function("""()=>document.getElementById('gen').hidden||document.getElementById('aimsg').textContent.startsWith('Не удалось собрать конспект:')""",timeout=120000)
+        p.wait_for_function("""()=>document.getElementById('gen').hidden||document.getElementById('aimsg').textContent.startsWith('Не удалось собрать конспект:')""",timeout=180000)
         assert p.locator('#gen').is_hidden(),p.locator('#aimsg').text_content()
         deck=p.evaluate('project')
         assert len(deck['slides'])==5,len(deck['slides'])
@@ -40,6 +41,10 @@ with sync_playwright() as pw:
         assert all('Страница файла:' in s['notes'] and 'Автор:' in s['notes'] and 'Лицензия:' in s['notes'] for s in illustrated)
         print('PASS: live Wikimedia Commons photo with attribution')
     finally:
+        diagnostics=p.evaluate('window.sourceImageDiagnostics||[]')
+        (OUT/'image-diagnostics.json').write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2),encoding='utf-8')
+        for item in diagnostics:
+            print('Source image:',json.dumps(item,ensure_ascii=False),flush=True)
         p.screenshot(path=str(OUT/'final.png'))
         (OUT/'status.txt').write_text(p.locator('#aimsg').text_content() or '',encoding='utf-8')
         browser.close()
