@@ -31,5 +31,6 @@ with sync_playwright() as pw:
     assert page.evaluate('JSON.stringify(project)===before')
     page.click('#assistantChatClear')
     assert page.locator('#assistantChatLog').inner_text()==''
+    assert page.locator('#assistantChatThreads option').count()==2
     browser.close()
     print('PASS: assistant dialogue, follow-up, explicit slide context, no project mutation')

@@ -7,9 +7,120 @@
  const dialog=document.createElement('dialog');dialog.id='assistantChatDialog';
  dialog.setAttribute('aria-labelledby','assistantChatTitle');
  dialog.style.cssText='width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
- dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Чат не изменяет презентацию. Ответы требуют проверки.</p><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить видимый текст текущего слайда</label><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">История хранится в открытой вкладке; в запрос включаются последние четыре пары сообщений.</p>';
+ dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Чат не изменяет презентацию. Ответы требуют проверки.</p><div style="display:grid;gap:6px;margin:12px 0"><label for="assistantChatThreads">Диалоги</label><select id="assistantChatThreads"></select><div class="actions"><button id="assistantChatDelete" type="button">Удалить диалог</button><button id="assistantChatErase" type="button">Очистить все диалоги</button></div><label><input id="assistantChatRemember" type="checkbox" style="width:auto"> Сохранять диалоги на этом устройстве</label><p class="muted" id="assistantChatStorageStatus" role="status"></p></div><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить видимый текст текущего слайда</label><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">В каждом диалоге доступны последние 16 пар сообщений. В запрос включаются последние четыре пары выбранного диалога.</p>';
  document.body.append(dialog);
- let rows=[],busy=false,loading=false,controller=null,serial=0;
+ const STORAGE='presentation-ai-assistant-dialogs-v1',MAX_THREADS=10,MAX_ROWS=16,MAX_STORAGE=750000;
+ let busy=false,loading=false,controller=null,serial=0;
+ let threads=[],activeId='',remember=false,storageSnapshot=null,storageConflict=false;
+ const storageStatus=v=>by('assistantChatStorageStatus').textContent=v;
+ const active=()=>threads.find(t=>t.id===activeId);
+ const newThread=()=>{
+  // The ID is only a local key, not an authentication token.
+  let id;
+  do{id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12)}while(threads.some(t=>t.id===id));
+  return {id,rows:[]};
+ };
+ function read(){
+  try{
+   const raw=localStorage.getItem(STORAGE);
+   if(raw===null)return {raw,enabled:false,threads:[],activeId:''};
+   if(raw.length>MAX_STORAGE)throw Error('Размер истории превышен');
+   const data=JSON.parse(raw);
+   if(data?.version!==1||data.enabled!==true||!Array.isArray(data.threads)||data.threads.length>MAX_THREADS)throw Error('Некорректная история');
+   const seen=new Set(),safe=[];
+   for(const t of data.threads){
+    if(!t||typeof t.id!=='string'||!/^[a-z0-9-]{1,60}$/.test(t.id)||seen.has(t.id)||!Array.isArray(t.rows)||t.rows.length>MAX_ROWS)throw Error('Некорректный диалог');
+    const rows=t.rows.map(r=>{
+     if(!r||typeof r.question!=='string'||!r.question.trim()||r.question.length>1200||typeof r.answer!=='string'||!r.answer.trim()||r.answer.length>2500)throw Error('Некорректное сообщение');
+     return {question:r.question,answer:r.answer};
+    });
+    seen.add(t.id);safe.push({id:t.id,rows});
+   }
+   return {raw,enabled:true,threads:safe,activeId:typeof data.activeId==='string'&&seen.has(data.activeId)?data.activeId:safe[0]?.id||''};
+  }catch{return {enabled:false,threads:[],activeId:'',invalid:true}}
+ }
+ function persist(){
+  if(!remember||storageConflict)return false;
+  try{
+   // Avoid knowingly overwriting changes from another tab, including clear.
+   // localStorage has no atomic compare-and-swap; this is a best-effort guard.
+   if(localStorage.getItem(STORAGE)!==storageSnapshot){
+    remember=false;storageConflict=true;by('assistantChatRemember').checked=false;
+    storageStatus('История изменена в другой вкладке. Сохранение отключено; откройте страницу заново для восстановления.');
+    return false;
+   }
+   const raw=JSON.stringify({version:1,enabled:true,activeId,threads});
+   if(raw.length>MAX_STORAGE)throw Error('Размер истории превышен');
+   localStorage.setItem(STORAGE,raw);storageSnapshot=raw;
+   storageStatus('Диалоги сохраняются только в этом браузере.');
+   return true;
+  }catch{
+   remember=false;by('assistantChatRemember').checked=false;
+   storageStatus('Не удалось сохранить историю. Текущие диалоги доступны в этой вкладке; прежняя сохранённая копия может оставаться.');
+   return false;
+  }
+ }
+ function restore(){
+  const data=read();
+  if(data.invalid){
+   storageConflict=true;
+   storageStatus('Сохранённая история повреждена или недоступна. Очистите её перед новым сохранением.');
+  }else{
+   remember=data.enabled;storageSnapshot=data.raw;threads=data.threads;activeId=data.activeId;
+   storageStatus(remember?'Диалоги восстановлены из этого браузера.':'Сохранение отключено; диалоги доступны до закрытия страницы.');
+  }
+  if(!active()){const t=newThread();threads.push(t);activeId=t.id}
+  by('assistantChatRemember').checked=remember;
+ }
+ restore();
+ function eraseStored(){
+  try{localStorage.removeItem(STORAGE);storageSnapshot=null;storageConflict=false;return true}
+  catch{storageStatus('Не удалось удалить сохранённые данные. Проверьте настройки браузера.');return false}
+ }
+ function resetInput(){
+  by('assistantChatQuestion').value='';by('assistantChatContext').checked=false;
+ }
+ function choose(id){
+  if(!threads.some(t=>t.id===id))return;
+  activeId=id;resetInput();render();controls();persist();
+ }
+ function removeThread(){
+  threads=threads.filter(t=>t.id!==activeId);
+  if(!threads.length)threads.push(newThread());
+  choose(threads.at(-1).id);
+ }
+ by('assistantChatThreads').onchange=()=>{
+  if(!busy&&!loading)choose(by('assistantChatThreads').value);
+ };
+ by('assistantChatDelete').onclick=()=>{
+  if(busy||loading||!confirm('Удалить выбранный диалог?'))return;
+  removeThread();status('Диалог удалён.');
+ };
+ by('assistantChatErase').onclick=()=>{
+  if(busy||loading||!confirm('Очистить все диалоги, включая сохранённую историю этого браузера?'))return;
+  if(!eraseStored())return;
+  remember=false;by('assistantChatRemember').checked=false;
+  threads=[newThread()];activeId=threads[0].id;resetInput();render();controls();
+  storageStatus('Сохранённая история удалена.');status('Все диалоги очищены.');
+ };
+ by('assistantChatRemember').onchange=()=>{
+  if(busy||loading){by('assistantChatRemember').checked=remember;return}
+  if(by('assistantChatRemember').checked){
+   if(storageConflict){by('assistantChatRemember').checked=false;storageStatus('Сначала откройте страницу заново или очистите сохранённую историю.');return}
+   remember=true;persist();
+  }else{
+   if(!eraseStored()){by('assistantChatRemember').checked=remember;return}
+   remember=false;storageStatus('Сохранённая история удалена; диалоги доступны в текущей вкладке.');
+  }
+ };
+ window.addEventListener('storage',e=>{
+  if(e.key!==STORAGE&&e.key!==null)return;
+  // Ignore events older than a locally known write if the current data agrees.
+  try{if(localStorage.getItem(STORAGE)===storageSnapshot)return}catch{}
+  if(!remember&&!storageConflict)return;
+  remember=false;storageConflict=true;by('assistantChatRemember').checked=false;
+  storageStatus('История изменена в другой вкладке. Сохранение отключено; откройте страницу заново.');
+ });
  const status=v=>by('assistantChatStatus').textContent=v;
  const available=()=>local||hosted();
  function context(s){
@@ -20,8 +131,11 @@
  }
  window.assistantChatVisibleContext=context;
  function render(){
+  const list=by('assistantChatThreads');list.replaceChildren();
+  threads.forEach((t,i)=>list.append(new Option((t.rows[0]?.question||'Новый диалог').slice(0,65)+' · '+(i+1),t.id)));
+  list.value=activeId;
   const log=by('assistantChatLog');log.replaceChildren();
-  for(const row of rows)for(const [role,value] of [['Вы',row.question],['Помощник',row.answer]]){
+  for(const row of active()?.rows||[])for(const [role,value] of [['Вы',row.question],['Помощник',row.answer]]){
    const block=document.createElement('div'),label=document.createElement('strong'),text=document.createElement('p');
    label.textContent=role;text.textContent=value;text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0';
    block.style.cssText='border:1px solid var(--line);border-radius:10px;padding:10px';block.append(label,text);log.append(block);
@@ -34,6 +148,7 @@
   by('assistantChatModel').disabled=!local||busy||loading;
   by('assistantChatQuestion').disabled=busy;by('assistantChatContext').disabled=busy;
   by('assistantChatClear').disabled=busy||loading;
+  for(const id of ['assistantChatThreads','assistantChatDelete','assistantChatErase','assistantChatRemember'])by(id).disabled=busy||loading;
  }
  async function request(path,data,signal){
   const r=await fetch('/api/'+path,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal,cache:'no-store',credentials:'same-origin'});
@@ -65,20 +180,26 @@
   if(!question||question.length>1200||local&&!model){status('Введите вопрос и выберите модель.');return}
   const selectedContext=by('assistantChatContext').checked?context(slide()):'';
   if(selectedContext===null){status('Текст слайда слишком длинный. Снимите отметку или задайте вопрос с нужной выдержкой.');return}
-  const history=rows.slice(-4).map(r=>({question:r.question,answer:r.answer}));
+  const thread=active();if(!thread)return;
+  const history=thread.rows.slice(-4).map(r=>({question:r.question,answer:r.answer}));
   if(hosted()&&!confirm('Отправить вопрос, последние сообщения диалога'+(selectedContext?' и видимый текст текущего слайда':'')+' на сервер ИИ?'))return;
   const ticket=++serial,c=new AbortController();controller=c;busy=true;controls();status('ИИ готовит ответ…');
   const timer=setTimeout(()=>c.abort(),220000);
   try{
    const payload={question,history,context:selectedContext};
    const result=local?await request('chat',{...payload,model},c.signal):await window.PresentationHostedAI.chat(payload,c.signal);
-   if(ticket!==serial||!dialog.open||c.signal.aborted)return;
+   if(ticket!==serial||!dialog.open||c.signal.aborted||activeId!==thread.id)return;
    if(typeof result?.answer!=='string'||!result.answer.trim()||result.answer.length>2500)throw Error('Ответ модели не завершён.');
-   rows.push({question,answer:result.answer});rows=rows.slice(-16);by('assistantChatQuestion').value='';render();status('Ответ получен. Проверьте факты.');
+   thread.rows.push({question,answer:result.answer});thread.rows=thread.rows.slice(-MAX_ROWS);by('assistantChatQuestion').value='';render();persist();status('Ответ получен. Проверьте факты.');
   }catch(e){if(ticket===serial&&dialog.open)status(c.signal.aborted?'Запрос отменён или превышено время ожидания.':e.message||'Не удалось получить ответ.')}
   finally{clearTimeout(timer);if(controller===c){controller=null;busy=false;controls()}}
  };
- by('assistantChatClear').onclick=()=>{if(busy||loading)return;rows=[];by('assistantChatQuestion').value='';by('assistantChatContext').checked=false;render();status('Начат новый диалог.')};
+ by('assistantChatClear').onclick=()=>{
+  if(busy||loading)return;
+  if(!active()?.rows.length){resetInput();render();status('Диалог пуст.');return}
+  if(threads.length>=MAX_THREADS){status('Достигнут предел 10 диалогов. Удалите ненужный диалог.');return}
+  const t=newThread();threads.push(t);choose(t.id);status('Начат новый диалог.');
+ };
  by('assistantChatClose').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{serial++;controller?.abort();controller=null;busy=false;by('assistantChatContext').checked=false;controls()});
 })();
