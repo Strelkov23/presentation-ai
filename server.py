@@ -12,7 +12,7 @@ MAX_RESPONSE = 2_000_000
 ALLOWED_LAYOUTS = {'title', 'body', 'comparison', 'process'}
 LOCK = threading.BoundedSemaphore(1)
 DOCUMENT_LOCK = threading.BoundedSemaphore(1)
-STATIC = {'/': 'index.html', '/index.html':'index.html', '/app.js':'app.js', '/free.js':'free.js', '/library.js':'library.js', '/ai.js':'ai.js', '/browserai.js':'browserai.js', '/browserai-worker.js':'browserai-worker.js', '/browserai-cpu.js':'browserai-cpu.js', '/opensources.js':'opensources.js', '/documents.js':'documents.js', '/browserdocs.js':'browserdocs.js', '/design.js':'design.js', '/visuals.js':'visuals.js', '/datacharts.js':'datacharts.js', '/knowledge.js':'knowledge.js', '/photos.js':'photos.js', '/presenter.js':'presenter.js', '/autovisual.js':'autovisual.js', '/imagelibrary.js':'imagelibrary.js', '/imagegen.js':'imagegen.js', '/diagrams.js':'diagrams.js', '/creationimages.js':'creationimages.js', '/numbercheck.js':'numbercheck.js', '/vendor/pptxgen.bundle.js':'vendor/pptxgen.bundle.js'}
+STATIC = {'/': 'index.html', '/index.html':'index.html', '/about.html':'about.html', '/favicon.svg':'favicon.svg', '/sitemap.xml':'sitemap.xml', '/app.js':'app.js', '/free.js':'free.js', '/library.js':'library.js', '/ai.js':'ai.js', '/browserai.js':'browserai.js', '/browserai-worker.js':'browserai-worker.js', '/browserai-cpu.js':'browserai-cpu.js', '/opensources.js':'opensources.js', '/documents.js':'documents.js', '/browserdocs.js':'browserdocs.js', '/design.js':'design.js', '/visuals.js':'visuals.js', '/datacharts.js':'datacharts.js', '/knowledge.js':'knowledge.js', '/photos.js':'photos.js', '/presenter.js':'presenter.js', '/autovisual.js':'autovisual.js', '/imagelibrary.js':'imagelibrary.js', '/imagegen.js':'imagegen.js', '/diagrams.js':'diagrams.js', '/creationimages.js':'creationimages.js', '/numbercheck.js':'numbercheck.js', '/vendor/pptxgen.bundle.js':'vendor/pptxgen.bundle.js'}
 
 def local_api(path, payload=None):
     req = urllib.request.Request(MODEL_URL + path, data=None if payload is None else json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
@@ -261,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.reply(200,{'models':models()})
             except Exception: return self.reply(503,{'error':'Локальный Ollama недоступен. Запустите его и установите модель.'})
         if self.path not in STATIC:return self.reply(404,{'error':'Не найдено'})
-        name=STATIC[self.path]; mime='text/html; charset=utf-8' if name.endswith('.html') else 'application/javascript; charset=utf-8';self.reply(200,(ROOT/name).read_bytes(),mime)
+        name=STATIC[self.path]; mime={'.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8'}.get(Path(name).suffix,'application/javascript; charset=utf-8');self.reply(200,(ROOT/name).read_bytes(),mime)
     def do_POST(self):
         if not self.origin_ok():return self.reply(403,{'error':'Запрещённый источник'})
         if self.path not in ('/api/generate','/api/revise-text','/api/diagram','/api/image/generate','/api/extract','/api/knowledge/add','/api/knowledge/search','/api/knowledge/context','/api/knowledge/delete','/api/knowledge/semantic/status','/api/knowledge/semantic/index'):return self.reply(404,{'error':'Не найдено'})

@@ -7,7 +7,7 @@ s=editor_html()
 # Standalone HTML is generated in memory for the browser test.
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=b.new_page(viewport={'width':1400,'height':1000});errors=[];page.on('pageerror',lambda e: errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.set_content(s,wait_until='load');page.wait_for_timeout(300)
- assert page.locator('#themes .theme').count()==303,errors
+ assert page.locator('#themes .theme').count()==305,errors
  original=page.evaluate('JSON.parse(JSON.stringify(slide()))');page.select_option('#layout','free');base=page.locator('#stage .freeobj').count();assert base>=3
  assert page.evaluate('slide().layout')=='free';assert all(not original[k] or original[k] in page.evaluate('slide().elements.filter(o=>o.kind===\"text\").map(o=>o.text)') for k in ('heading','body','kicker','source'))
  page.click('#addRect');page.fill('#elementX','24');page.locator('#elementX').press('Tab');page.fill('#elementW','20');page.locator('#elementW').press('Tab');page.click('#addEllipse');page.fill('#elementY','50');page.locator('#elementY').press('Tab');page.click('#addText');page.fill('#elementText','Проверка свободного текста');page.locator('#elementText').press('Tab');assert page.locator('#stage .freeobj').count()==base+3
