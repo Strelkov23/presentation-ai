@@ -42,13 +42,13 @@
   const c=new AbortController();controller=c;
   const timer=setTimeout(()=>c.abort(),570000);
   try{
-   progress('Проверяем доступность сервера…');
+   progress('Проверяем доступность ИИ…');
    await status(false);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
-   progress('Запрос принят браузером. Сервер создаёт презентацию или ожидает освобождения модели…');
+   progress('ИИ создаёт презентацию. Можно отменить запрос.');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
-   return {slides:checkSlides(data,r.count),warning:'Презентация создана серверной моделью. Проверьте факты и источники.',report:data.report||null};
+   return {slides:checkSlides(data,r.count),warning:'Презентация создана с ИИ. Проверьте факты и источники.',report:data.report||null};
   }catch(e){readyAt=0;if(c.signal.aborted)throw Error('Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }

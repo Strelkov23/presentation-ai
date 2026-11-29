@@ -123,14 +123,20 @@ function renderEvidencePanel(){
 }
 reportClose.onclick=()=>reportDialog.close();
 reportSave.onclick=()=>{if(lastReport)download(JSON.stringify({topic:lastReport.topic,created:lastReport.created,scope:'Исходный черновик до автооформления',report:lastReport.report,current_project_terms:currentTermCoverage(project,requestedTerms()),proof_edited:!!lastReport.proofEdited,current_project_changed:JSON.stringify(project)!==lastReport.projectState},null,2),'application/json;charset=utf-8','ai-generation-report.json')};
-if(window.PresentationHostedAI?.enabled)ui('genmode').add(new Option('ИИ на сервере · без загрузок','hosted'),0);
+if(window.PresentationHostedAI?.enabled){
+ const modes=ui('genmode');
+ modes.add(new Option('Облачный ИИ · без загрузок','hosted'),0);
+ // A public cloud build must not offer local server modes that cannot run
+ // at its HTTPS origin. Explicit browser and non-AI fallbacks remain.
+ for(const option of [...modes.options])if(['ai','refine','pipeline','variants'].includes(option.value))option.remove();
+}
 function mode(){
  const selectedMode=ui('genmode').value,browser=selectedMode==='browser',hosted=selectedMode==='hosted',ordinary=['rules','summary'].includes(selectedMode);
  ui('contentVariants').hidden=selectedMode!=='variants';ui('aifields').hidden=ordinary;ui('make').hidden=!ordinary;
  ui('localModelFields').hidden=browser||hosted;ui('browserModelFields').hidden=!browser;
- ui('loadmodels').textContent=hosted?'Проверить доступность':browser?'Подготовить модель':'Найти модели';ui('makeai').textContent=browser?'✦ Создать с ИИ':'Создать с ИИ';
+ ui('loadmodels').hidden=hosted;ui('loadmodels').textContent=hosted?'Проверить доступность':browser?'Подготовить модель':'Найти модели';ui('makeai').textContent=browser||hosted?'✦ Создать с ИИ':'Создать с ИИ';
  ui('aiModeHelp').textContent=hosted?'Модель работает на сервере. Тема и введённые материалы передаются туда для генерации. Установка и загрузка весов не нужны.':browser?'ИИ работает на видеокарте вашего компьютера. При первом запуске загрузит движок и веса модели через интернет (до нескольких ГБ). Нужен WebGPU; ключ API и установка Python не нужны. Черновик требует проверки.':'Локальный сервер и установленная модель Ollama. Можно создать объяснение по теме без документа, но оно не подтверждено источниками.';
- if(hosted)message('Генерация на сервере. Скачивать модель не требуется.');
+ if(hosted)message('Всё готово для отправки задания. Установка модели не нужна.');
  else if(browser)message(navigator.gpu?'При первом создании потребуется загрузка модели. Установка программ не нужна.':'На этом устройстве недоступно ускорение видеокартой. Можно создать презентацию на процессоре; облегчённая модель работает медленнее и требует проверки содержания.');
  else if(!local&&!ordinary)message('Для этого режима требуется локальный сервер. Для работы по ссылке выберите «ИИ прямо в браузере».');
  else message('');
@@ -304,6 +310,7 @@ async function makeBrowserDeck(){
   const engine=hosted?window.PresentationHostedAI:window.PresentationBrowserAI;
   const d=await engine.generate({topic,count,material:ui('material').value,audience:ui('audience').value,task:ui('genTask').value,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
   if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
+  let summary='';
   if(d.report){
    const t=d.report.term_coverage,rows=['Проверка содержания (буквальные совпадения, не проверка фактов)'];
    if(t){rows.push('Обязательные понятия: '+t.visible.length+' из '+(t.visible.length+t.notes_only.length+t.absent.length));if(t.notes_only.length)rows.push('Только в заметках: '+t.notes_only.join(', '));if(t.absent.length)rows.push('Пропущено: '+t.absent.join(', '))}
@@ -312,9 +319,10 @@ async function makeBrowserDeck(){
    const defects=d.report.content_defects;
    if(defects){for(const [key,label] of Object.entries({filler_rows:'Заготовки вместо текста',duplicate_rows:'Повтор строк',repeated_theses:'Повтор тезисов между слайдами',title_only:'Повтор заголовка в тексте',markup:'Остатки разметки'})){if(Array.isArray(defects[key])&&defects[key].length)rows.push(label+': слайды '+defects[key].join(', '))}}
    const review={improved:'Содержание уточнено.',unchanged:'Сохранён исходный черновик: улучшение не подтверждено.',rejected:'Сохранён исходный черновик: правка не прошла проверку.',quota_exhausted:'Дополнительная проверка не выполнена: дневной лимит исчерпан.',not_completed:'Дополнительная проверка не завершена.'}[d.report.review_status];if(review)rows.push(review);
-   ui('aireport').textContent=rows.join('\n');ui('aireport').hidden=false;
+   summary=rows.join('\n');ui('aireport').textContent=summary;ui('aireport').hidden=false;
   }
-  if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish))message('Черновик не применён.');
+  if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish)){message('Черновик не применён.');return}
+  rememberReport(d.report,topic,summary);
  }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
   message('Не удалось создать презентацию: '+e.message);
   if(active()&&sourceFallback)sourceFallback.hidden=false;
@@ -590,7 +598,7 @@ ui('reviseApply').onclick=()=>{
 ui('reviseClose').onclick=()=>reviseDialog.close();
 reviseDialog.addEventListener('close',()=>{revisionAbort?.abort();revisionSerial++;revisionState=null;revisionScope='';invalidateRevision();refreshRevisionRun();renderRevisionHistory()});
 
-if(!local&&location.protocol==='https:')ui('genmode').value='browser';
+if(!local&&location.protocol==='https:')ui('genmode').value=window.PresentationHostedAI?.enabled?'hosted':'browser';
 mode();
 // Batch assistant uses a single bounded inference, with an explicit slide scope.
 // Existing single-object revision and protected free slides remain unchanged.
