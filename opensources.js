@@ -91,7 +91,7 @@
  }
  // CommonsMetadata labels may depend on language and license version.
  // Validate the canonical license URL as well as the human-readable label.
- const imageProps={prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:800,iiextmetadatalanguage:'en',iiextmetadatafilter:'Artist|LicenseShortName|LicenseUrl|Restrictions|Copyrighted'};
+ const imageProps={prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:800,iiextmetadatalanguage:'en',iiextmetadatafilter:'Artist|LicenseShortName|LicenseUrl|Restrictions|Copyrighted|ImageDescription'};
  function canonicalLicense(label,url,copyrighted){
   const name=String(label||'').trim().replace(/\s+/gu,' ').toUpperCase();
   let u=null;
@@ -147,7 +147,7 @@
   const mediaUrl=trustedMediaUrl(u.href);
   if(!mediaUrl)return reject('untrusted-image-url',{origin:u.origin,path:u.pathname.slice(0,160)});
   const title=page.title.slice(5);
-  return {title,author,...licensed,url:mediaUrl,fileUrl:'https://commons.wikimedia.org/wiki/'+encodeURIComponent('File:'+title.replace(/ /gu,'_'))};
+  return {title,author,...licensed,description:metadataText(m.ImageDescription?.value).slice(0,1000),url:mediaUrl,fileUrl:'https://commons.wikimedia.org/wiki/'+encodeURIComponent('File:'+title.replace(/ /gu,'_'))};
  }
  async function findIllustration(article,fetcher=globalThis.fetch){
   const name=String(article?.imageName||'');
@@ -185,6 +185,54 @@
   imageDiagnostic('licensed-images',{count:valid.length});
   return valid.slice(0,3);
  }
+ // Read article wikitext only as data. Never render its markup or execute
+ // templates. Track which sections explicitly contain each eligible file.
+ function articleImageSections(wikitext,names){
+  const wanted=new Map(names.map(n=>[key(n),n])),found=new Map();
+  let section='';
+  for(const raw of String(wikitext||'').slice(0,1000000).split(/\r?\n/u)){
+   const h=raw.match(/^(={2,6})\s*(.*?)\s*\1\s*$/u);
+   if(h){section=key(h[2].replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/gu,'$2').replace(/\[\[|\]\]/gu,''));continue}
+   // Standard file links, gallery entries, and infobox image filename fields.
+   const refs=[...raw.matchAll(/(?:\[\[|^\s*)(?:File|Image|Файл|Изображение):\s*([^|\]\n]{1,240}\.(?:jpe?g|png|webp))(?=\s*[|\]]|\s*$)/giu)].map(m=>m[1]);
+   const field=raw.match(/^\s*\|\s*(?:image|image_name|image_file|фото|изображение|картинка|файл)\s*=\s*([^{}\[\]|]{1,240}\.(?:jpe?g|png|webp))\s*$/iu);
+   if(field)refs.push(field[1]);
+   for(const name of refs){
+    const k=key(name);if(!wanted.has(k))continue;
+    if(!found.has(k))found.set(k,new Set());
+    found.get(k).add(section);
+   }
+  }
+  return new Map([...found].map(([k,v])=>[k,[...v]]));
+ }
+ async function loadImageSections(article,candidates,fetcher=globalThis.fetch){
+  if(!candidates.length)return new Map();
+  try{
+   const u=new URL(endpoint);
+   for(const [k,v] of Object.entries({action:'parse',pageid:article.id,prop:'wikitext',format:'json',formatversion:2,origin:'*'}))u.searchParams.set(k,String(v));
+   const response=await fetcher(u.href,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+   if(!response.ok)throw Error('Источник недоступен');
+   const d=await response.json(),raw=d?.parse?.wikitext;
+   if(typeof raw!=='string')return new Map();
+   return articleImageSections(raw,candidates.map(c=>c.title));
+  }catch(e){imageDiagnostic('image-section-context-unavailable',{message:String(e.message||e)});return new Map()}
+ }
+ const COMMON_IMAGE_WORDS=new Set(['image','photo','picture','photograph','file','commons','wikimedia','cropped','view','jpg','jpeg','png','webp','фото','изображение','фотография','вид','файл','слайд','тема','раздел','часть','история','описание','общий','основной','краткий','введение','выводы','это','который']);
+ function imageWords(value){
+  return new Set(key(value).split(' ').filter(w=>w.length>=4&&!COMMON_IMAGE_WORDS.has(w)&&!/^\d+$/u.test(w)).map(w=>w.length>=7?w.slice(0,w.length-2):w));
+ }
+ function imageRelevance(info,slot,article,sections){
+  const heading=key(slot.s.heading).replace(/\s+\d+$/u,'');
+  const locations=sections.get(key(info.title))||[];
+  const explicit=locations.some(v=>v&&v===heading)||locations.includes('')&&heading==='о теме';
+  if(explicit)return {score:120,kind:'section',words:[]};
+  const base=imageWords(article.title),img=imageWords(info.title+' '+(info.description||''));
+  const head=imageWords(slot.s.heading),body=imageWords(slot.s.body);
+  const hits=[...img].filter(w=>!base.has(w)&&(head.has(w)||body.has(w)));
+  const headingHits=hits.filter(w=>head.has(w));
+  const strong=headingHits.length>=1&&hits.length>=2||hits.length>=3;
+  return {score:strong?Math.min(90,35+headingHits.length*15+hits.length*5):0,kind:strong?'metadata':'general',words:strong?hits:[]};
+ }
  async function downloadIllustration(info,fetcher=globalThis.fetch){
   const url=trustedMediaUrl(info.url);
   if(!url)throw Error('Недопустимый адрес иллюстрации.');
@@ -205,11 +253,11 @@
  // Spread a small number of different article illustrations through the deck.
  // Avoid forcing an image onto every slide or suggesting it proves the text.
  function illustrationLimit(n){return n>=15?3:n>=10?2:1}
- function orderIllustrationSlots(slots,n,used,index,limit){
+ function orderIllustrationSlots(slots,n,used,index,limit,relevance=()=>({score:0})){
   const target=1+Math.round((n-2)*(index+.5)/limit);
   return slots.filter(v=>!used.has(v.i)).sort((a,b)=>{
    const score=v=>Math.abs(v.i-target)*35+v.s.body.length*.2;
-   return score(a)-score(b)||a.i-b.i;
+   return (relevance(b).score-relevance(a).score)||score(a)-score(b)||a.i-b.i;
   });
  }
  async function illustrateDeck(deck,article,theme,active=()=>true){
@@ -217,6 +265,11 @@
   if(!candidates.length||!active())return {deck,added:false};
   const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length);
   const limit=illustrationLimit(deck.slides.length),usedSlots=new Set(),usedImages=new Set(),slides=deck.slides.slice();
+  const sections=await loadImageSections(article,candidates);
+  if(!active())return {deck,added:false,count:0};
+  imageDiagnostic('image-section-context',{matchedFiles:sections.size});
+  const priority=info=>Math.max(0,...slots.map(slot=>imageRelevance(info,slot,article,sections).score));
+  candidates.sort((a,b)=>priority(b)-priority(a));
   imageDiagnostic('available-layout-slots',{count:slots.length,limit});
   for(const info of candidates){
    if(!active())return {deck,added:false,count:0};
@@ -230,21 +283,24 @@
     if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
     imageDiagnostic('image-downloaded',{title:info.title,width:image.width,height:image.height});
    }catch(e){imageDiagnostic('image-download-failed',{title:info.title,message:String(e.message||e)});continue}
-   for(const {s,i} of orderIllustrationSlots(slots,deck.slides.length,usedSlots,usedSlots.size,limit).slice(0,5)){
+   const relevance=slot=>imageRelevance(info,slot,article,sections);
+   for(const {s,i} of orderIllustrationSlots(slots,deck.slides.length,usedSlots,usedSlots.size,limit,relevance).slice(0,5)){
     if(!active())return {deck,added:false,count:0};
-    const credit='Иллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
+    const match=relevance({s,i});
+    const relation=match.kind==='section'?'Изображение размещено в соответствующем разделе исходной статьи.':match.kind==='metadata'?'Подобрано по совпадениям в названии и описании; проверьте соответствие тезису.':'Общая иллюстрация к теме статьи, не к конкретному утверждению.';
+    const credit=relation+'\nИллюстрация к исходной статье: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения на слайде; не является самостоятельным доказательством тезиса.';
     const visible='Википедия · https://ru.wikipedia.org/?curid='+article.id+' · Фото: '+info.author.slice(0,42)+' · '+info.license;
-    const candidate={...s,layout:'image',image:image.data,imageAlt:('Иллюстрация к статье: '+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
+    const candidate={...s,layout:'image',image:image.data,imageAlt:((match.kind==='general'?'Общая иллюстрация к теме: ':'Иллюстрация к разделу статьи: ')+info.title).slice(0,200),source:visible.slice(0,160),notes:s.notes+'\n\n'+credit};
     const options=window.creationImageAlternatives?.(candidate,theme,i)||[];
     if(!options.length){imageDiagnostic('layout-rejected',{slide:i+1,bodyLength:s.body.length});continue}
     const preferred=window.recommendCreationImageLayout?.(candidate,options,i)??0;
     const next=options[preferred]?.slide||options[0].slide;
-    imageDiagnostic('illustration-embedded',{slide:i+1,title:info.title,layout:next.layout});
+    imageDiagnostic('illustration-embedded',{slide:i+1,title:info.title,layout:next.layout,relation:match.kind});
     slides[i]=next;usedSlots.add(i);usedImages.add(key(info.title));break;
    }
   }
   if(!active())return {deck,added:false,count:0};
   return {deck:usedSlots.size?{...deck,slides}:deck,added:usedSlots.size>0,count:usedSlots.size};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck};
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,articleImageSections,imageRelevance,loadImageSections,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck};
 })();
