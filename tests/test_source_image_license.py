@@ -21,6 +21,18 @@ const api=PresentationOpenSources;
   p=>p.imageinfo[0].extmetadata.Artist.value=''
  ]){const p=structuredClone(page);mutate(p);assert.equal(api.imageMetadata(p,'Example.jpg'),null)}
  assert.equal(api.imageMetadata(page,'Unrelated.jpg'),null);
+ const old=structuredClone(page);old.imageinfo[0].extmetadata.LicenseShortName.value='CC BY-SA 2.5';old.imageinfo[0].extmetadata.LicenseUrl.value='http://creativecommons.org/licenses/by-sa/2.5';
+ assert.equal(api.imageMetadata(old,'Example.jpg').license,'CC BY-SA 2.5');
+ old.imageinfo[0].extmetadata.Restrictions={value:'None'};
+ assert.ok(api.imageMetadata(old,'Example.jpg'));
+ assert.equal(api.canonicalLicense('Public domain','','False').license,'Public domain');
+ assert.equal(api.canonicalLicense('Public domain','','True'),null);
+ assert.equal(api.canonicalLicense('Public domain','https://commons.wikimedia.org/wiki/Help:Public_domain','False').license,'Public domain');
+ assert.equal(api.canonicalLicense('CC BY-SA 4.0','https://creativecommons.org/licenses/by/4.0/'),null);
+ assert.equal(api.canonicalLicense('CC BY-NC 4.0','https://creativecommons.org/licenses/by-nc/4.0/'),null);
+ assert.equal(api.canonicalLicense('CC BY-SA 4.0','https://creativecommons.org.evil.example/licenses/by-sa/4.0/'),null);
+ const rejected=[];api.imageMetadata(null,'Example.jpg',d=>rejected.push(d));
+ assert.equal(rejected[0].reason,'missing-page');
  let requests=0;
  assert.equal(await api.findIllustration({imageName:''},async()=>{requests++;throw Error('unexpected')}),null);
  assert.equal(requests,0);

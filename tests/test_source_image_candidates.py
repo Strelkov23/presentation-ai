@@ -23,6 +23,8 @@ const image=(name,license)=>({title:'File:'+name,imageinfo:[{mime:'image/jpeg',t
  assert.equal(calls[1].searchParams.get('titles'),'File:Main.jpg|File:Second.jpg|File:Third.png');
  assert.deepEqual(results.map(r=>r.title),['Second.jpg','Third.png']);
  assert.equal(diagnostics.at(-1).count,2);
+ assert.equal(diagnostics.find(d=>d.stage==='image-metadata-rejected').reason,'unsupported-license');
+ assert.equal(calls[1].searchParams.get('iiextmetadatalanguage'),'en');
  assert.ok(api.articleImageNames({imageName:'Main.jpg'},[{images:Array.from({length:50},(_,i)=>({title:'File:Picture '+i+'.jpg'}))}]).length<=12);
  console.log('PASS: article-bound alternatives, bounded candidates, license filtering and deterministic order');
 })().catch(e=>{console.error(e);process.exit(1)});
