@@ -58,19 +58,25 @@ def check(case, project):
     slides = project.get('slides')
     if not isinstance(slides, list) or not all(isinstance(s, dict) for s in slides):
         raise ValueError('Expected slides array of objects')
-    combined = '\n'.join(visible_text(s) for s in slides).casefold()
-    all_visible = '\n'.join(visible_text(s,include_source=True) for s in slides).casefold()
-    notes = '\n'.join(str(s.get('notes','')) for s in slides).casefold()
-    missing = [x for x in case['required'] if not contains(combined,x)]
+    visible = [visible_text(s) for s in slides]
+    all_visible = [visible_text(s,include_source=True) for s in slides]
+    notes = [str(s.get('notes','')) for s in slides]
+    # Do not let a phrase or a number with a unit span two different slides.
+    # Record actual slide indices so reviewers can locate each requirement.
+    def locations(texts, fragment):
+        return [i+1 for i,value in enumerate(texts) if contains(value,fragment)]
+    coverage = {x:locations(visible,x) for x in case['required']}
+    missing = [x for x in case['required'] if not coverage[x]]
     return {
         'expected_count': case['count'], 'actual_count': len(slides),
         'count_ok': len(slides) == case['count'],
         'empty_headings': [i+1 for i,s in enumerate(slides) if not str(s.get('heading','')).strip()],
         'missing_fragments': missing,
-        'notes_only_fragments': [x for x in missing if contains(notes,x)],
-        'source_only_fragments': [x for x in missing if contains(all_visible,x)],
-        'forbidden_fragments': [x for x in case['forbidden'] if contains(all_visible,x)],
-        'forbidden_in_notes': [x for x in case['forbidden'] if contains(notes,x)],
+        'visible_fragment_locations': coverage,
+        'notes_only_fragments': [x for x in missing if locations(notes,x)],
+        'source_only_fragments': [x for x in missing if locations(all_visible,x)],
+        'forbidden_fragments': [x for x in case['forbidden'] if locations(all_visible,x)],
+        'forbidden_in_notes': [x for x in case['forbidden'] if locations(notes,x)],
         'limitations': 'Text model only; actual rendering, factual context and visual quality require separate checks.',
     }
 
