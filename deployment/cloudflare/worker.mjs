@@ -249,6 +249,10 @@ export default {async fetch(req,env){
   const headers=new Headers(req.headers);headers.delete('Authorization');
   const response=await env.ASSETS.fetch(new Request(req,{headers}));
   const safe=new Headers(response.headers);safe.set('Cache-Control','private, no-store');safe.set('X-Robots-Tag','noindex, nofollow');
+  safe.set('X-Content-Type-Options','nosniff');safe.set('X-Frame-Options','DENY');safe.set('Referrer-Policy','no-referrer');
+  // Prevent a third-party page from embedding the authenticated editor.
+  const csp=safe.get('Content-Security-Policy');
+  if(!csp)safe.set('Content-Security-Policy',"frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
   return new Response(response.body,{status:response.status,headers:safe});
  }
  if(url.search)return error(404,'Не найдено.');
