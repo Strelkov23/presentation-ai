@@ -28,6 +28,27 @@ const literal=diagnoseDeck([
 assert.deepEqual(literal.term_coverage.visible,['C++','(A+B)','3.14','$5']);
 assert.deepEqual(literal.term_coverage.notes_only,['[A]','A*B']);
 assert.deepEqual(literal.term_coverage.absent,['3.15','A+B+C']);
+// Distinguish near-duplicate long theses from similar statements with different numbers.
+const sample=[
+ {heading:'Тема',body:'',notes:''},
+ {heading:'Ресурсы',body:'Производственное планирование согласует доступные ресурсы предприятия с потребностями подразделений и производственными задачами.',notes:''},
+ {heading:'Координация',body:'Производственное планирование согласует ресурсы предприятия с потребностями подразделений и производственными задачами.',notes:''},
+ {heading:'Показатели А',body:'Годовой выпуск продукции предприятия достиг 120 тонн при стабильном уровне загрузки оборудования.',notes:''},
+ {heading:'Показатели Б',body:'Годовой выпуск продукции предприятия достиг 150 тонн при стабильном уровне загрузки оборудования.',notes:''},
+ {heading:'Выводы',body:'Выводы.',notes:''}
+].map(s=>({...s,source:''}));
+const quality=diagnoseDeck(sample);
+assert.deepEqual(quality.content_defects.similar_theses,[3]);
+assert.deepEqual(quality.content_defects.title_only,[6]);
+assert.deepEqual(reviewTargets(sample,quality).map(t=>t.id),[3,6]);
+const sampleTargets=reviewTargets(sample,quality);
+const fixed=acceptReview({required_terms:''},sample,sampleTargets,{response:{revisions:[
+ {id:3,body:'Координация подразделений помогает выявить несовместимые решения.'},
+ {id:6,body:'При выборе плана необходимо учитывать ограничения производственных мощностей.'}
+]}});
+assert(fixed);
+assert.deepEqual(fixed.report.content_defects.similar_theses,[]);
+assert.deepEqual(fixed.report.content_defects.title_only,[]);
 const targets=reviewTargets(result.slides,result.report);
 assert.deepEqual(targets.map(t=>t.id),[2,5]);
 const good={response:{revisions:[
