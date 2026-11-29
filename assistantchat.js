@@ -7,7 +7,7 @@
  const dialog=document.createElement('dialog');dialog.id='assistantChatDialog';
  dialog.setAttribute('aria-labelledby','assistantChatTitle');
  dialog.style.cssText='width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
- dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Чат не изменяет презентацию. Ответы требуют проверки.</p><div style="display:grid;gap:6px;margin:12px 0"><label for="assistantChatThreads">Диалоги</label><select id="assistantChatThreads"></select><div class="actions"><button id="assistantChatDelete" type="button">Удалить диалог</button><button id="assistantChatErase" type="button">Очистить все диалоги</button></div><label><input id="assistantChatRemember" type="checkbox" style="width:auto"> Сохранять диалоги на этом устройстве</label><p class="muted" id="assistantChatStorageStatus" role="status"></p></div><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить видимый текст текущего слайда</label><details id="assistantChatKnowledgePanel" style="margin:10px 0"><summary>Ответ по моим документам</summary><label><input id="assistantChatKnowledge" type="checkbox" style="width:auto"> Искать в локальной базе знаний</label><p class="muted" id="assistantChatKnowledgeStatus" role="status">Выберите документы из локальной базы.</p><button id="assistantChatKnowledgeRefresh" type="button">Обновить список документов</button><label for="assistantChatDocuments">Документы для поиска</label><select id="assistantChatDocuments" multiple size="4"></select><label for="assistantChatSearch">Поисковые слова (необязательно)</label><input id="assistantChatSearch" maxlength="500" placeholder="Например: выпуск продукции"><p class="muted">Если не указаны, используются слова вопроса. В режиме документов показываются только ответы с проверенными выдержками.</p></details><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">В каждом диалоге доступны последние 16 пар сообщений. В запрос включаются последние четыре пары выбранного диалога.</p>';
+ dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Чат не изменяет презентацию. Ответы требуют проверки.</p><div style="display:grid;gap:6px;margin:12px 0"><label for="assistantChatThreads">Диалоги</label><select id="assistantChatThreads"></select><div class="actions"><button id="assistantChatDelete" type="button">Удалить диалог</button><button id="assistantChatErase" type="button">Очистить все диалоги</button></div><label><input id="assistantChatRemember" type="checkbox" style="width:auto"> Сохранять диалоги на этом устройстве</label><p class="muted" id="assistantChatStorageStatus" role="status"></p></div><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить видимый текст текущего слайда</label><details id="assistantChatWebPanel" style="margin:10px 0"><summary>Поиск в интернете</summary><label><input id="assistantChatWeb" type="checkbox" style="width:auto"> Найти материалы в русской Википедии</label><label for="assistantChatWebQuery">Поисковые слова</label><input id="assistantChatWebQuery" maxlength="180" placeholder="Например: межотраслевой баланс"><p class="muted">Передаются только введённые поисковые слова. Режим возвращает выдержки со ссылками без обращения к модели. Это энциклопедический поиск, не поиск по всему интернету.</p></details><details id="assistantChatKnowledgePanel" style="margin:10px 0"><summary>Ответ по моим документам</summary><label><input id="assistantChatKnowledge" type="checkbox" style="width:auto"> Искать в локальной базе знаний</label><p class="muted" id="assistantChatKnowledgeStatus" role="status">Выберите документы из локальной базы.</p><button id="assistantChatKnowledgeRefresh" type="button">Обновить список документов</button><label for="assistantChatDocuments">Документы для поиска</label><select id="assistantChatDocuments" multiple size="4"></select><label for="assistantChatSearch">Поисковые слова (необязательно)</label><input id="assistantChatSearch" maxlength="500" placeholder="Например: выпуск продукции"><p class="muted">Если не указаны, используются слова вопроса. В режиме документов показываются только ответы с проверенными выдержками.</p></details><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">В каждом диалоге доступны последние 16 пар сообщений. В запрос включаются последние четыре пары выбранного диалога.</p>';
  document.body.append(dialog);
  const STORAGE='presentation-ai-assistant-dialogs-v1',MAX_THREADS=10,MAX_ROWS=16,MAX_STORAGE=1200000;
  let busy=false,loading=false,knowledgeLoading=false,controller=null,serial=0;
@@ -29,6 +29,15 @@
   }
   return out;
  }
+ function safeWebSources(value){
+  if(!Array.isArray(value)||value.length>4)return [];
+  const seen=new Set(),out=[];
+  for(const s of value){
+   if(!s||!Number.isSafeInteger(s.pageId)||s.pageId<1||seen.has(s.pageId)||typeof s.title!=='string'||!s.title.trim()||s.title.length>180||typeof s.excerpt!=='string'||s.excerpt.length<75||s.excerpt.length>320||typeof s.accessed!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s.accessed))return [];
+   seen.add(s.pageId);out.push({pageId:s.pageId,title:s.title,excerpt:s.excerpt,accessed:s.accessed});
+  }
+  return out;
+ }
  function read(){
   try{
    const raw=localStorage.getItem(STORAGE);
@@ -41,7 +50,7 @@
     if(!t||typeof t.id!=='string'||!/^[a-z0-9-]{1,60}$/.test(t.id)||seen.has(t.id)||!Array.isArray(t.rows)||t.rows.length>MAX_ROWS)throw Error('Некорректный диалог');
     const rows=t.rows.map(r=>{
      if(!r||typeof r.question!=='string'||!r.question.trim()||r.question.length>1200||typeof r.answer!=='string'||!r.answer.trim()||r.answer.length>2500)throw Error('Некорректное сообщение');
-     return {question:r.question,answer:r.answer,...(safeSources(r.sources).length?{sources:safeSources(r.sources)}:{})};
+     return {question:r.question,answer:r.answer,...(safeSources(r.sources).length?{sources:safeSources(r.sources)}:{}),...(safeWebSources(r.webSources).length?{webSources:safeWebSources(r.webSources)}:{})};
     });
     seen.add(t.id);safe.push({id:t.id,rows});
    }
@@ -87,7 +96,7 @@
   catch{storageStatus('Не удалось удалить сохранённые данные. Проверьте настройки браузера.');return false}
  }
  function resetInput(){
-  by('assistantChatQuestion').value='';by('assistantChatContext').checked=false;by('assistantChatKnowledge').checked=false;by('assistantChatSearch').value='';
+  by('assistantChatQuestion').value='';by('assistantChatContext').checked=false;by('assistantChatKnowledge').checked=false;by('assistantChatSearch').value='';by('assistantChatWeb').checked=false;by('assistantChatWebQuery').value='';
  }
  function choose(id){
   if(!threads.some(t=>t.id===id))return;
@@ -149,19 +158,32 @@
    label.textContent=role;text.textContent=value;text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0';
    block.style.cssText='border:1px solid var(--line);border-radius:10px;padding:10px';block.append(label,text);
    if(role==='Помощник'&&row.sources?.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Выдержки из документов ('+row.sources.length+')';details.append(summary);for(const source of row.sources){const p=document.createElement('p');p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';p.textContent='['+source.id+'] '+source.name+(source.location?' · '+source.location:'')+' · фрагмент '+source.position+'\n«'+source.quote+'»';details.append(p)}block.append(details)}
+   if(role==='Помощник'&&row.webSources?.length){
+    const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Статьи и ссылки ('+row.webSources.length+')';details.append(summary);
+    for(const source of row.webSources){
+     const p=document.createElement('p'),a=document.createElement('a'),credit=document.createElement('small');
+     a.href='https://ru.wikipedia.org/?curid='+source.pageId;a.target='_blank';a.rel='noopener noreferrer';a.textContent=source.title;
+     credit.textContent=' · Русская Википедия, CC BY-SA 4.0 · получено '+source.accessed;
+     p.style.cssText='overflow-wrap:anywhere';p.append(a,credit);details.append(p);
+    }
+    block.append(details);
+   }
    log.append(block);
   }
   log.scrollTop=log.scrollHeight;
  }
  function controls(){
-  by('assistantChatSend').disabled=busy||loading||knowledgeLoading||(by('assistantChatKnowledge').checked&&!selectedDocuments().length)||!available()||(local&&!by('assistantChatModel').value);
-  by('assistantChatModels').disabled=!local||busy||loading;
-  by('assistantChatModel').disabled=!local||busy||loading;
-  by('assistantChatQuestion').disabled=busy;by('assistantChatContext').disabled=busy;
+  const web=by('assistantChatWeb').checked;
+  by('assistantChatSend').disabled=busy||loading||knowledgeLoading||(!web&&((by('assistantChatKnowledge').checked&&!selectedDocuments().length)||!available()||(local&&!by('assistantChatModel').value)));
+  by('assistantChatModels').disabled=web||!local||busy||loading;
+  by('assistantChatModel').disabled=web||!local||busy||loading;
+  by('assistantChatQuestion').disabled=busy;by('assistantChatContext').disabled=busy||web;
+  by('assistantChatWeb').disabled=busy||knowledgeLoading;
+  by('assistantChatWebQuery').disabled=busy||!web;
   by('assistantChatClear').disabled=busy||loading;
   for(const id of ['assistantChatThreads','assistantChatDelete','assistantChatErase','assistantChatRemember'])by(id).disabled=busy||loading;
-  by('assistantChatKnowledge').disabled=!local||busy||knowledgeLoading;
-  for(const id of ['assistantChatKnowledgeRefresh','assistantChatDocuments','assistantChatSearch'])by(id).disabled=!local||busy||knowledgeLoading||!by('assistantChatKnowledge').checked;
+  by('assistantChatKnowledge').disabled=web||!local||busy||knowledgeLoading;
+  for(const id of ['assistantChatKnowledgeRefresh','assistantChatDocuments','assistantChatSearch'])by(id).disabled=web||!local||busy||knowledgeLoading||!by('assistantChatKnowledge').checked;
  }
  async function request(path,data,signal){
   const r=await fetch('/api/'+path,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal,cache:'no-store',credentials:'same-origin'});
@@ -186,6 +208,10 @@
   }catch(e){if(ticket===serial){by('assistantChatDocuments').replaceChildren();knowledgeStatus(e.message||'База недоступна.')}}
   finally{knowledgeLoading=false;controls()}
  }
+ by('assistantChatWeb').onchange=()=>{
+  if(by('assistantChatWeb').checked){by('assistantChatKnowledge').checked=false;by('assistantChatContext').checked=false;status('Введите поисковые слова. Нейросеть для поиска не нужна.');}
+  controls();
+ };
  by('assistantChatKnowledge').onchange=()=>{
   if(by('assistantChatKnowledge').checked)void refreshDocuments();
   controls();
@@ -210,11 +236,32 @@
  open.onclick=()=>{
   if(dialog.open)return;
   render();controls();dialog.showModal();
-  status(available()?(local?'Выберите локальную модель.':'Серверный диалог.'): 'Чат требует подключённой локальной или серверной модели.');
+  status(available()?(local?'Выберите локальную модель.':'Серверный диалог.'): 'Для ответов ИИ нужна модель. Поиск в Википедии доступен без неё.');
   if(local&&!by('assistantChatModel').options.length)by('assistantChatModels').click();
  };
  by('assistantChatSend').onclick=async()=>{
-  if(busy||loading||!available()||!dialog.open)return;
+  if(busy||loading||knowledgeLoading||!dialog.open)return;
+  if(by('assistantChatWeb').checked){
+   const search=by('assistantChatWebQuery').value.trim();
+   if(!search||search.length>180){status('Введите поисковые слова длиной до 180 символов.');return}
+   const thread=active();if(!thread)return;
+   if(!confirm('Передать только эти поисковые слова в русскую Википедию?\n\n'+search))return;
+   const ticket=++serial,c=new AbortController();controller=c;busy=true;controls();status('Поиск статей…');
+   const timer=setTimeout(()=>c.abort(),25000);
+   try{
+    const found=await window.PresentationOpenSources.searchArticles(search,globalThis.fetch,c.signal);
+    if(ticket!==serial||!dialog.open||c.signal.aborted||activeId!==thread.id)return;
+    const sources=safeWebSources(found);
+    if(!Array.isArray(found)||sources.length!==found.length)throw Error('Некорректные результаты поиска.');
+    const answer=sources.length?'Найденные выдержки из русской Википедии (не ответ нейросети):\n\n'+sources.map(s=>s.title+'\n'+s.excerpt).join('\n\n')+'\n\nПроверьте первоисточники. Для пояснения можно вернуться к обычному диалогу с ИИ.':'Подходящих статей не найдено. Уточните поисковые слова.';
+    if(answer.length>2500)throw Error('Результаты превышают лимит диалога.');
+    thread.rows.push({question:'Поиск: '+search,answer,...(sources.length?{webSources:sources}:{})});thread.rows=thread.rows.slice(-MAX_ROWS);
+    render();persist();status(sources.length?'Найдено статей: '+sources.length+'.':'Совпадений нет.');
+   }catch(e){if(ticket===serial&&dialog.open)status(c.signal.aborted?'Поиск отменён.':e.message||'Поиск недоступен.')}
+   finally{clearTimeout(timer);if(controller===c){controller=null;busy=false;controls()}}
+   return;
+  }
+  if(!available())return;
   const question=by('assistantChatQuestion').value.trim(),model=by('assistantChatModel').value;
   if(!question||question.length>1200||local&&!model){status('Введите вопрос и выберите модель.');return}
   const selectedContext=by('assistantChatContext').checked?context(slide()):'';
@@ -246,5 +293,5 @@
   const t=newThread();threads.push(t);choose(t.id);status('Начат новый диалог.');
  };
  by('assistantChatClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{serial++;controller?.abort();controller=null;busy=false;by('assistantChatContext').checked=false;by('assistantChatKnowledge').checked=false;controls()});
+ dialog.addEventListener('close',()=>{serial++;controller?.abort();controller=null;busy=false;by('assistantChatContext').checked=false;by('assistantChatKnowledge').checked=false;by('assistantChatWeb').checked=false;controls()});
 })();

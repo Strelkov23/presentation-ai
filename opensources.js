@@ -55,6 +55,30 @@
   }
   return out;
  }
+ // A bounded encyclopedic lookup, independent of the model. Only explicit
+ // search terms go to Wikipedia; no conversation, notes or slide contents.
+ async function searchArticles(search,fetcher=globalThis.fetch,signal){
+  const words=String(search||'').trim();
+  if(!words||words.length>180)throw Error('Введите поисковые слова длиной до 180 символов.');
+  const fetchWithSignal=(url,options)=>fetcher(url,signal?{...options,signal:AbortSignal.any([signal,options.signal])}:options);
+  const data=await query({generator:'search',gsrsearch:words,gsrnamespace:0,gsrlimit:4,prop:'extracts|pageprops',exintro:1,explaintext:1,exchars:1000,exlimit:4},fetchWithSignal);
+  if(signal?.aborted)throw Error('Поиск отменён.');
+  const pages=Array.isArray(data.pages)?data.pages.slice(0,8):[];
+  const result=[],seen=new Set(),terms=key(words).split(' ').filter(w=>w.length>=4).slice(0,12);
+  for(const p of pages.sort((a,b)=>(Number.isSafeInteger(a?.index)?a.index:999)-(Number.isSafeInteger(b?.index)?b.index:999))){
+   if(!p||p.missing||p.ns!==0||!Number.isSafeInteger(p.pageid)||p.pageid<=0||seen.has(p.pageid)||typeof p.title!=='string'||!p.title.trim()||p.title.length>180||Object.hasOwn(p.pageprops||{},'disambiguation')||typeof p.extract!=='string')continue;
+   seen.add(p.pageid);
+   const options=excerpts(p.extract.slice(0,3000));
+   if(!options.length)continue;
+   const score=v=>terms.reduce((n,w)=>n+Number(key(v.body).includes(w)),0);
+   options.sort((a,b)=>score(b)-score(a));
+   const body=options[0].body;
+   if(!terms.some(w=>key(p.title+' '+body).includes(w))&&terms.length)continue;
+   result.push({pageId:p.pageid,title:p.title,excerpt:body,accessed:new Date().toISOString().slice(0,10)});
+   if(result.length>=4)break;
+  }
+  return result;
+ }
  function buildDeck(topic,article,count){
   if(![5,10,15,20].includes(Number(count))||!Number.isSafeInteger(article?.id)||article.id<=0||typeof article.title!=='string')throw Error('Некорректный источник.');
   const url='https://ru.wikipedia.org/?curid='+article.id;
@@ -330,5 +354,5 @@
   if(!active())return {deck,added:false,count:0};
   return {deck:usedSlots.size?{...deck,slides}:deck,added:usedSlots.size>0,count:usedSlots.size};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,articleImageSections,imageRelevance,loadImageSections,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck,commonsSearchTerms,searchSlideImages};
+ window.PresentationOpenSources={findArticle,searchArticles,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,articleImageSections,imageRelevance,loadImageSections,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck,commonsSearchTerms,searchSlideImages};
 })();
