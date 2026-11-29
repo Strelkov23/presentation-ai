@@ -19,6 +19,28 @@ with sync_playwright() as pw:
     assert p.evaluate('JSON.stringify(project)')==before
     p.select_option('#quickStyle','system-studio')
     assert p.locator('[data-system=system-studio]').get_attribute('aria-pressed')=='true'
+    palettes=p.evaluate("""()=>{
+      const list=themes.filter(t=>String(t.family).startsWith('system-')&&t.id!==t.family);
+      return list.map(t=>{
+        const theme=validTheme(t);
+        const source={...blank(),layout:'title',heading:'Идеи и решения',body:'От анализа к выводам',theme};
+        const cover=systemComposition(source,theme,0);
+        const body={...blank(),heading:'Ключевые направления',body:'Первый тезис\\nВторой тезис',theme};
+        const content=systemComposition(body,theme,1);
+        return {id:t.id,family:t.family,text:contrast(t.bg,t.fg),accent:contrast(t.bg,t.ac),
+          native:!!cover&&!!content&&isSafeVisualTransformation(source,cover)&&isSafeVisualTransformation(body,content)};
+      });
+    }""")
+    assert len(palettes)==10 and len({t['id'] for t in palettes})==10
+    assert len({t['family'] for t in palettes})==5
+    assert all(t['text']>=4.5 and t['accent']>=4.5 and t['native'] for t in palettes),palettes
+    for t in palettes:
+        p.select_option('#quickStyle',t['id'])
+        assert p.input_value('#genTheme')==t['id']
+        assert p.evaluate('generatedTheme().id')==t['id']
+        assert p.evaluate('generatedTheme().family')==t['family']
+        assert p.locator('#systemLivePreview .slide.free').count()==2
+    assert p.evaluate('JSON.stringify(project)')==before
     p.set_viewport_size({'width':390,'height':850})
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
     browser.close()
