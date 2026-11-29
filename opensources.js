@@ -239,6 +239,28 @@
   const strong=headingHits.length>=1&&hits.length>=2||hits.length>=3;
   return {score:strong?Math.min(90,35+headingHits.length*15+hits.length*5):0,kind:strong?'metadata':'general',words:strong?hits:[]};
  }
+ // Independent image search, explicitly enabled by the visitor. The search
+ // request contains only bounded words from the slide heading, not its body.
+ function commonsSearchTerms(heading){
+  return [...imageWords(heading)].filter(w=>!['исследование','результаты','анализ','данные','доклад','заключение','презентация','research','analysis','results','report','data'].includes(w)).slice(0,6).join(' ');
+ }
+ async function searchSlideImages(slide,fetcher=globalThis.fetch){
+  const search=commonsSearchTerms(slide?.heading);
+  if(!search||search.length>180)return [];
+  const data=await query({generator:'search',gsrsearch:search,gsrnamespace:6,gsrlimit:12,...imageProps},fetcher,true);
+  const pages=Array.isArray(data.pages)?data.pages.slice(0,12):[];
+  const result=[],seen=new Set();
+  for(const page of pages){
+   const name=typeof page?.title==='string'&&page.title.startsWith('File:')?page.title.slice(5):'';
+   if(!articleImageNames({imageName:name},[]).length||seen.has(key(name)))continue;
+   seen.add(key(name));
+   const info=imageMetadata(page,name);if(!info)continue;
+   const match=imageRelevance(info,{s:slide},{title:''},new Map());
+   if(match.kind!=='metadata')continue;
+   result.push({...info,match});
+  }
+  return result.sort((a,b)=>b.match.score-a.match.score||a.title.localeCompare(b.title,'ru')).slice(0,3);
+ }
  async function downloadIllustration(info,fetcher=globalThis.fetch){
   const url=trustedMediaUrl(info.url);
   if(!url)throw Error('Недопустимый адрес иллюстрации.');
@@ -308,5 +330,5 @@
   if(!active())return {deck,added:false,count:0};
   return {deck:usedSlots.size?{...deck,slides}:deck,added:usedSlots.size>0,count:usedSlots.size};
  }
- window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,articleImageSections,imageRelevance,loadImageSections,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck};
+ window.PresentationOpenSources={findArticle,buildDeck,excerpts,key,canonicalLicense,trustedMediaUrl,imageMetadata,findIllustration,findIllustrations,articleImageNames,articleImageSections,imageRelevance,loadImageSections,downloadIllustration,illustrationLimit,orderIllustrationSlots,illustrateDeck,commonsSearchTerms,searchSlideImages};
 })();

@@ -184,7 +184,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
  const panel=by('creationImageReview'),list=by('creationImageList'),accept=by('creationImageAccept'),skip=by('creationImageSkip'),stopButton=by('creationImageStop');
  const disabled=new Map();for(const id of ['make','makeai','doccreate','creationImages','creationImageCount','creationImageDistribution','creationImageStyle','creationImageShape','creationImageComposition']){const el=by(id);disabled.set(el,el.disabled);el.disabled=true;}
  panel.hidden=false;list.replaceChildren();accept.disabled=skip.disabled=true;stopButton.disabled=false;status('Подбор иллюстраций для нового черновика…');panel.scrollIntoView({block:'nearest'});
- let chars=0,assets=[],ready=false,attempts=0,reviewReady=false,reviewStatus='';
+ let chars=0,assets=[],ready=false,attempts=0,onlineSearches=0,onlineDownloads=0,reviewReady=false,reviewStatus='';
  const updateSelection=()=>{
   if(!reviewReady)return;
   const conflicts=selectedImageConflicts(rows);
@@ -196,6 +196,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   if(!current())return null;
   if(mode==='model'||mode==='both'){if(local()){try{ready=!!(await api('/api/image/status')).ready;if(!ready)errors.push('Графическая модель не настроена.');}catch(e){errors.push('Графическая модель недоступна: '+e.message);}}else errors.push('Для графической модели требуется локальный сервер.');}
   const used=new Set();
+  const onlineCache=new Map();
   const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value,composition=by('creationImageComposition').value;
   const generated=new Set(generatedIndices);
   const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
@@ -235,6 +236,47 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
      }
     }
    }
+   if(!next&&mode==='commons'&&onlineSearches<Math.min(8,limit*2)&&onlineDownloads<Math.min(16,limit*3)){
+    const source=window.PresentationOpenSources;
+    try{
+     if(!source?.searchSlideImages)throw Error('Поиск изображений недоступен.');
+     if(!source.commonsSearchTerms(s.heading))continue;
+     onlineSearches++;
+     status('Слайд '+(i+1)+': поиск свободных иллюстраций…');
+     const found=await source.searchSlideImages(s);
+     if(!current())return null;
+     for(const info of found.slice(0,3)){
+      if(session.stop||!current()||onlineDownloads>=Math.min(16,limit*3))break;
+      const id='commons:'+info.fileUrl;
+      if(used.has(id))continue;
+      try{
+       let image=onlineCache.get(id);
+       if(!image){
+        onlineDownloads++;
+        const blob=await source.downloadIllustration(info);
+        if(!current())return null;
+        image=await encodeLocalPhoto(blob,960,700000);
+        if(!current())return null;
+        if(!validImage(image.data))throw Error('Не удалось встроить изображение.');
+        if(onlineCache.size<8&&[...onlineCache.values()].reduce((n,v)=>n+v.data.length,0)+image.data.length<=BUDGET)onlineCache.set(id,image);
+       }
+       if(chars+image.data.length>BUDGET)continue;
+       // Preserve the text source separately from the image attribution.
+       // Do not truncate notes: refuse if the full license record will not fit.
+       const attribution='Иллюстрация Wikimedia Commons: '+info.title+'\nАвтор: '+info.author+'\nЛицензия: '+info.license+' — '+info.licenseUrl+'\nСтраница файла: '+info.fileUrl+'\nИзображение уменьшено для размещения. Подбор по метаданным; не доказательство утверждения.';
+       const notes=[s.notes,attribution].filter(Boolean).join('\n\n');
+       if(notes.length>10000)continue;
+       const candidate={...s,layout:'image',image:image.data,imageAlt:clean(info.title+' · '+info.author+' · '+info.license,200),notes};
+       const options=alternatives(candidate,deck.theme,i);
+       if(!options.length)continue;
+       imageChoices.push({id,label:info.title,slide:candidate,options,caption:attribution});
+      }catch(e){if(!current())return null;errors.push('Слайд '+(i+1)+': не удалось встроить найденную иллюстрацию.')}
+     }
+     if(imageChoices.length){
+      assetId=imageChoices[0].id;next=imageChoices[0].slide;nextOptions=imageChoices[0].options;caption=imageChoices[0].caption;
+     }
+    }catch(e){if(!current())return null;errors.push('Слайд '+(i+1)+': '+(e.message||'поиск недоступен'))}
+   }
    if(!next&&ready&&attempts<limit){attempts++;status(`Слайд ${i+1}: локальная генерация (${attempts} из ${limit})…`);try{
     const direction=imageArtDirection(s,deck.theme,style,genre,shape);
     const out=await api('/api/image/generate',{prompt:direction.prompt,shape:direction.shape,steps:20,seed:null});
@@ -256,7 +298,7 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
     const select=E('select');select.className='creationImageChoice';select.setAttribute('aria-label','Выбор изображения для слайда '+(i+1));
     imageChoices.forEach((v,j)=>select.append(new Option(v.label,String(j))));
     select.onchange=()=>{const v=imageChoices[Number(select.value)];row.assetId=v.id;setImage(v.slide,v.caption,v.options);check.checked=true;updateSelection()};
-    card.append(E('p','muted','Требуется ручной выбор: совпадения неоднозначны, лучший вариант не помещается или подходит другому слайду. Выберите изображение и отметьте слайд.'),select);
+    card.append(E('p','muted',mode==='commons'?'Проверьте соответствие фотографии тезису и условия лицензии. Выберите изображение и отметьте слайд.':'Требуется ручной выбор: совпадения неоднозначны, лучший вариант не помещается или подходит другому слайду. Выберите изображение и отметьте слайд.'),select);
    }
    layout.onchange=show;setImage(next,caption,nextOptions);card.append(layout,preview,credit);card.dataset.slideIndex=String(i);list.append(card);rows.push(row);
   }
