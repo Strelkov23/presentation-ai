@@ -13,7 +13,10 @@ async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disa
 async function list(){const d=await call('list'),root=by('kbDocs'),scope=by('kbScope'),selected=new Set(scopeIds());root.replaceChildren();
  scope.replaceChildren(new Option('Вся база знаний',''));
  for(const {id,label} of sourceOptions(d.documents.map(f=>({doc_id:f.id,name:f.name})))){const opt=new Option(label,id);opt.selected=selected.has(id);scope.append(opt)}
- if(!scopeIds().length)scope.options[0].selected=true;for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
+ const missing=[...selected].filter(id=>!d.documents.some(f=>f.id===id));
+ for(const id of missing){const opt=new Option('Недоступный документ · '+id.slice(0,10),id);opt.selected=true;scope.append(opt)}
+ if(scopeIds().length)scope.options[0].selected=false;else scope.options[0].selected=true;
+ if(missing.length)resetResults();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
 const b64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(Error('Не удалось прочитать файл'));r.readAsDataURL(file)});
 by('kbList').onclick=()=>run(async()=>{await list();msg('Список документов обновлён.')});
 by('kbAdd').onclick=()=>run(async()=>{const files=Array.from(by('docfiles').files||[]);if(!files.length||files.length>10)throw Error('Выберите от 1 до 10 файлов в поле импорта');const logs=[];for(const f of files){try{if(!f.size||f.size>8*1024*1024)throw Error('Допустимый размер — до 8 МБ');const d=await call('add',{name:f.name,base64:await b64(f)});logs.push(f.name+': '+(d.duplicate?'уже в базе':`${d.characters} символов добавлено`)+(d.truncated?' (не весь документ)':'')+'\n'+d.warnings.join('\n'))}catch(e){logs.push(f.name+': '+e.message)}msg(logs.join('\n\n'))}await list()});
@@ -107,11 +110,11 @@ for(const id of ['make','makeai']){
   if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или локальный ИИ.';return}
   const query=resolveTopic(),material=by('material'),before=material.value;
   if(!query){autoStatus.textContent='Введите тему или исходный текст.';return}
-  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genTerms').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('creationImageStyle').value,by('creationImageShape').value,by('creationImageComposition').value,by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,scopeIds(),project]);
+  const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genTerms').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('creationImageStyle').value,by('creationImageShape').value,by('creationImageComposition').value,by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,scopeIds(),window.PresentationTemplateGeometry?.generationToken?.()||[],project]);
   const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в локальной базе…';
   let proceed=false;
   try{
-   const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked,...scopeRequest()});
+   const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked,slide_count:Number(by('count').value),...scopeRequest()});
    if(by('gen').hidden||state()!==snapshot){autoStatus.textContent='Настройки изменились. Повторите создание.';return}
    if(!d.sources.length){
     const reason=d.found?'Новые фрагменты не добавлены: повторы или лимит.':'В базе нет совпадений.';
@@ -123,7 +126,7 @@ for(const id of ['make','makeai']){
    }else{
     const docs=new Set(d.sources.map(f=>f.doc_id));
     const references=d.sources.map(f=>f.name+' · '+f.doc_id.slice(0,10)+(f.location?' · '+f.location:'')+' · фрагмент '+f.position);
-    const summary='Подобрано фрагментов: '+d.sources.length+'; документов: '+docs.size+'.\n'+references.join('\n')+'\nИтоговый объём: '+d.characters+' символов.';
+    const summary='Подобрано фрагментов: '+d.sources.length+'; документов: '+docs.size+'.'+(d.duplicate_fragments?' Пропущено одинаковых фрагментов: '+d.duplicate_fragments+'.':'')+'\n'+references.join('\n')+'\nИтоговый объём: '+d.characters+' символов.';
     autoStatus.textContent=summary;
     if(!confirm(summary+'\n\nИспользовать эти источники?')){autoStatus.textContent='Подбор отменён. Материал не изменён.';return}
     material.value=d.material;material.dispatchEvent(new Event('input',{bubbles:true}));

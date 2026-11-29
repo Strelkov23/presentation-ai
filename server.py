@@ -446,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                 if type(use_semantic) is not bool or type(expanded) is not bool:raise ValueError('Некорректный режим поиска')
                 scope=knowledge.document_scope(data.get('doc_ids'))
                 results=semantic.search(local_api,query,expanded,scope) if use_semantic else knowledge.search(query,expanded,scope)
-                self.reply(200,{'results':results} if self.path.endswith('/search') else knowledge.context(query,data.get('material',''),expanded,results))
+                self.reply(200,{'results':results} if self.path.endswith('/search') else knowledge.context(query,data.get('material',''),expanded,results,slide_count=data.get('slide_count')))
             elif self.path=='/api/knowledge/delete':self.reply(200,knowledge.delete(data.get('id')))
             else:self.reply(200,generate(data))
         except (ValueError, KeyError, TypeError) as e:self.reply(422,{'error':str(e)[:250]})

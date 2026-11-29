@@ -124,16 +124,54 @@ def search(query,expanded=True,doc_ids=None):
         selected.append(r);counts[k]=counts.get(k,0)+1
     return [{k:v for k,v in r.items() if k!='rank'} for r in (selected+deferred)[:15]]
 
-def context(query,material='',expanded=True,results=None):
+def context_rank(query,results,expanded=True):
+    """Keep the leading ranked result, then favor uncovered query terms among
+    similarly relevant candidates. No extra inference or external requests.
+    Semantic-only matches keep their original rank when lexical novelty is absent.
+    """
+    pairs=terms(query,expanded)
+    def hits(row):
+        tokens=set(re.findall(r'[^\W_]+',row['body'].lower(),re.UNICODE))
+        return {word for word,stem in pairs if
+                any(t.startswith(stem) for t in tokens) if expanded and len(stem)>=4} | {
+                word for word,stem in pairs if not (expanded and len(stem)>=4) and stem in tokens}
+    remaining=[(i,r,hits(r)) for i,r in enumerate(results)]
+    ordered=[];covered=set()
+    while remaining:
+        # Only reorder within the next four original ranks and at most one
+        # matched term below the highest-ranked candidate.
+        _,_,top=remaining[0]
+        eligible=[v for v in remaining[:4] if len(v[2])>=len(top)-1]
+        chosen=max(eligible,key=lambda v:(len(v[2]-covered),-v[0])) if ordered else remaining[0]
+        remaining.remove(chosen)
+        ordered.append(chosen[1]);covered.update(chosen[2])
+    return ordered
+
+
+def context(query,material='',expanded=True,results=None,slide_count=None):
     if not isinstance(material,str) or len(material)>20000:raise ValueError('Материал должен содержать не более 20 000 символов')
-    results=search(query,expanded) if results is None else results;new=material;chosen=[];skipped=0;counts={}
+    if slide_count is not None and (type(slide_count) is not int or slide_count not in (5,10,15,20)):
+        raise ValueError('Недопустимое число слайдов')
+    results=search(query,expanded) if results is None else results
+    new=material;chosen=[];skipped=0;counts={}
+    limit={5:4,10:6,15:8,20:8}.get(slide_count,8)
+    ordered=context_rank(query,results,expanded) if slide_count is not None else results
+    # Exact repeated text from imported versions should not fill the context.
+    # Do not strip punctuation, case, signs or numbers.
+    seen_bodies=set()
+    duplicate_fragments=0
     # Prefer broad coverage of the available source documents without inventing facts.
-    for r in results:
-        if len(chosen)>=8:break
+    for r in ordered:
+        if len(chosen)>=limit:break
+        fingerprint=' '.join(r['body'].split())
+        if slide_count is not None and fingerprint in seen_bodies:
+            skipped+=1;duplicate_fragments+=1;continue
         name=re.sub(r'[\r\n\[\]]','_',r['name'])
         block=f'[Источник: {name}]\n'+(r['location']+'\n' if r['location'] else '')+r['body']
         addition=('\n\n' if new else '')+block
         if block in new or counts.get(r['doc_id'],0)>=3 or len(new)+len(addition)>20000:
             skipped+=1;continue
         new+=addition;chosen.append({k:r[k] for k in ('name','doc_id','position','location','matched_terms','total_terms')});counts[r['doc_id']]=counts.get(r['doc_id'],0)+1
-    return {'material':new,'sources':chosen,'found':len(results),'skipped':skipped,'characters':len(new)}
+        seen_bodies.add(fingerprint)
+    return {'material':new,'sources':chosen,'found':len(results),'skipped':skipped,'characters':len(new),
+            **({'fragment_limit':limit,'duplicate_fragments':duplicate_fragments} if slide_count is not None else {})}
