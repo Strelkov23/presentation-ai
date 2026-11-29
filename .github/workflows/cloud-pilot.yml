@@ -5,10 +5,15 @@ on:
     paths:
       - 'deployment/cloudflare/**'
       - '.github/workflows/cloud-pilot.yml'
+      - 'tests/test_cloudflare_*.py'
   workflow_dispatch:
     inputs:
       deploy:
         description: 'Deploy private pilot (requires configured Cloudflare account and secrets)'
+        type: boolean
+        default: false
+      smoke:
+        description: 'Run real AI smoke test on configured private pilot (up to 5 model calls; may incur charges)'
         type: boolean
         default: false
       daily_calls:
@@ -99,3 +104,21 @@ jobs:
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
         run: python deployment/cloudflare/verify_pilot.py
+  smoke:
+    needs: [validate, deploy]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: cloud-pilot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify real AI endpoints with synthetic data (no inference retries)
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+        run: python deployment/cloudflare/smoke_pilot.py
