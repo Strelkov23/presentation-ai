@@ -12,6 +12,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'enabled:true' in (target/'public'/'hosted-config.js').read_text()
     assert not (target/'public'/'server.py').exists()
     assert 'Disallow: /' in (target/'public'/'robots.txt').read_text()
+    for name in ('index.html','about.html'):
+        assert 'name="robots" content="noindex, nofollow"' in (target/'public'/name).read_text(encoding='utf-8')
+        assert 'name="robots" content="index, follow"' in (ROOT/name).read_text(encoding='utf-8')
 script=r"""
 import assert from 'node:assert/strict';
 import worker,{DailyQuota,MODEL,payload,checkedOutput} from './deployment/cloudflare/worker.mjs';
@@ -32,7 +35,16 @@ const env={PILOT_PASSWORD:password,PUBLIC_ORIGIN:origin,DAILY_CALLS:'3',
 const send=(path,body,h=headers)=>worker.fetch(new Request(origin+'/api/public/'+path,{method:body?'POST':'GET',headers:h,...(body?{body:JSON.stringify(body)}:{})}),env);
 assert.equal((await worker.fetch(new Request(origin),{...env,PILOT_PASSWORD:''})).status,503);
 assert.equal((await send('status',null,{})).status,401);
-assert.equal((await worker.fetch(new Request(origin,{headers}),env)).status,200);
+for(const path of ['/','/about.html','/hosted-config.js']){
+ const asset=await worker.fetch(new Request(origin+path,{headers}),env);
+ assert.equal(asset.status,200);
+ assert.equal(asset.headers.get('X-Frame-Options'),'DENY');
+ assert.equal(asset.headers.get('Referrer-Policy'),'no-referrer');
+ assert.equal(asset.headers.get('X-Content-Type-Options'),'nosniff');
+ assert.equal(asset.headers.get('Cache-Control'),'private, no-store');
+ assert.equal(asset.headers.get('X-Robots-Tag'),'noindex, nofollow');
+ assert(asset.headers.get('Content-Security-Policy').includes("frame-ancestors 'none'"));
+}
 assert.equal((await send('status')).status,200);
 assert.equal((await send('generate',{topic:'Тема',count:5,model:'other'})).status,422);
 assert.equal((await send('generate',{topic:'Тема',count:5},{...headers,Origin:'https://other.example'})).status,403);
