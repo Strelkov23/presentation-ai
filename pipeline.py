@@ -249,10 +249,39 @@ def repeated_thesis_rows(slides):
     return duplicates
 
 
+# Deliberately narrow full-row patterns. Do not flag substantive sentences
+# just because they begin with a conventional phrase.
+FILLER_ROW = re.compile(
+    r'(?:данная тема (?:является актуальной|имеет большое значение|очень важна)'
+    r'|(?:этот|данный) вопрос (?:является важным|требует особого внимания)'
+    r'|необходимо (?:уделить особое внимание этому вопросу|отметить важность данной темы)'
+    r'|рассмотрим (?:данную тему|основные аспекты данной темы)'
+    r'|(?:в заключение|подводя итоги)[,:]? можно сказать,? что (?:данная тема важна|этот вопрос важен)'
+    r'|this topic is (?:very important|of great importance)'
+    r'|this issue requires special attention)[.!…]*', re.I)
+
+def body_row_diagnostics(slide):
+    """Identify exact filler rows and within-slide repeats, not semantic quality."""
+    if slide['layout'] != 'body':
+        return {'filler_rows': [], 'duplicate_rows': []}
+    seen=set()
+    filler=[]; repeated=[]
+    for i,raw in enumerate(slide['body'].splitlines(),1):
+        row=normalized_prose(raw)
+        if not row:continue
+        # Ignore short labels, separators and structured key/value rows.
+        if FILLER_ROW.fullmatch(row):filler.append(i)
+        if len(row)>=25 and len(re.findall(r'[^\W\d_]+',row))>=4:
+            if row in seen:repeated.append(i)
+            seen.add(row)
+    return {'filler_rows':filler,'duplicate_rows':repeated}
+
+
 def content_defects(slides):
     """Observable content defects, not a score for factual or semantic quality."""
     out={k:[] for k in ('empty_body','repeated_heading','generic_heading','title_only',
-                        'copied_notes','invalid_structure','markup','repeated_body','repeated_theses')}
+                        'copied_notes','invalid_structure','markup','repeated_body','repeated_theses',
+                        'filler_rows','duplicate_rows')}
     seen=set()
     norm = normalized_prose
     for i,slide in enumerate(slides,1):
@@ -265,6 +294,8 @@ def content_defects(slides):
                 out['generic_heading'].append(i)
             if len(h.split())>=4 and h==b:out['title_only'].append(i)
             if len(b)>=60 and b==n:out['copied_notes'].append(i)
+            for kind,positions in body_row_diagnostics(slide).items():
+                if positions:out[kind].append(i)
         seen.add(h)
         if re.search(r'(?m)^\s*#{1,6}\s|\*\*[^*\n]+\*\*',heading+'\n'+body):
             out['markup'].append(i)
@@ -287,7 +318,7 @@ def content_regressions(draft,revised):
     # A newly duplicated slide is a regression even when an older duplicate
     # disappeared. Keep the existing count-based policy for other categories.
     return [k for k in before if len(after[k])>len(before[k]) or
-            (k in ('repeated_body','repeated_theses') and set(after[k])-set(before[k]))]
+            (k in ('repeated_body','repeated_theses','filler_rows','duplicate_rows') and set(after[k])-set(before[k]))]
 
 
 def outline_content_report(outline,slides,count):
@@ -345,7 +376,10 @@ def outline_review_context(outline, slides, count):
         if i<=len(outline):
             row['planned_heading']=outline[i-1]['heading']
             row['planned_purpose']=outline[i-1].get('purpose','')
-        if i<=len(slides):row['current_heading']=slides[i-1]['heading']
+        if i<=len(slides):
+            row['current_heading']=slides[i-1]['heading']
+            details=body_row_diagnostics(slides[i-1])
+            if any(details.values()):row['body_row_targets']=details
         if i in repeated:row['repeats_slides']=repeated[i]
         if i in missing:row['missing']=True
         if i>len(outline):row['unplanned']=True
@@ -505,6 +539,8 @@ def audit(slides, material, count):
         if i not in defects['repeated_body']:warn(i,'Повтор существенных тезисов слайдов '+', '.join(map(str,sources))+'. Раскройте отдельную мысль.')
     for i in defects['title_only']:warn(i,'Основной текст повторяет заголовок без пояснения.')
     for i in defects['copied_notes']:warn(i,'Заметки докладчика дословно повторяют основной текст.')
+    for i in defects['filler_rows']:warn(i,'Шаблонная фраза без самостоятельного тезиса: строки '+', '.join(map(str,body_row_diagnostics(slides[i-1])['filler_rows']))+'. Уточните конкретный смысл.')
+    for i in defects['duplicate_rows']:warn(i,'Дословный повтор внутри слайда: строки '+', '.join(map(str,body_row_diagnostics(slides[i-1])['duplicate_rows']))+'.')
     for first,second in repetitive_slide_pairs(slides):
         if second not in defects['repeated_body'] and second not in defects['repeated_theses']:
             warn(second,f'Возможный лексический повтор слайда {first}: уточните самостоятельную мысль.')
@@ -774,7 +810,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     items=outline.get('outline')
     if not isinstance(items,list) or not 1<=len(items)<=count or any(not isinstance(x,dict) or not isinstance(x.get('heading'),str) or not x['heading'].strip() or len(x['heading'])>180 or not isinstance(x.get('purpose',''),str) or len(x.get('purpose',''))>350 for x in items):raise ValueError('Не удалось получить корректный план')
     items=normalize_outline(items,fragments)
-    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 800 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Каждый содержательный слайд должен отвечать на отдельный вопрос аудитории или раскрывать отдельное утверждение. Заголовок формулирует главную мысль; тезисы объясняют её конкретными деталями, а не пересказывают заголовок. В заметках добавляй пояснение или связь со следующим слайдом, не копируй body. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
+    schema='JSON {"slides":[{"layout":"title|body|comparison|process","heading":"...","body":"...","notes":"...","fragment":"M01 или пусто","quote":"точная цитата 12–100 символов или пусто"}]}. Ровно count слайдов, первый титульный. Заголовок до 100, body до 350, notes до 800 символов. Сравнение: колонки через отдельную строку ---. Процесс: строки Название | Описание. Цитата должна буквально встречаться в указанном фрагменте. Следуй порядку плана; используй один из запланированных фрагментов для цитаты, если он подтверждает тезис. Не подгоняй цитату под неподтверждённое утверждение. Без Markdown и служебных полей статьи. На слайде 1–3 коротких тезиса, кроме явно разрешённых четырёхполейных композиций; подробности перенеси в notes. Не заменяй аргументы общими словами. Не используй отдельные фразы «данная тема важна» или «вопрос требует особого внимания» вместо объяснения. Не повторяй одинаковые строки внутри одного слайда. Каждый содержательный слайд должен отвечать на отдельный вопрос аудитории или раскрывать отдельное утверждение. Заголовок формулирует главную мысль; тезисы объясняют её конкретными деталями, а не пересказывают заголовок. В заметках добавляй пояснение или связь со следующим слайдом, не копируй body. Избегай повторения одного и того же тезиса и цитаты на разных слайдах. Используй разные фрагменты материала, если это нужно для раскрытия темы. Точная цитата должна содержать числа, приведённые на слайде; если это невозможно, раздели материал на несколько слайдов или явно обозначь необходимость проверки. При рецензировании сохрани ранее использованные фрагменты, если они подтверждают содержание. Не выдумывай факты или библиографию; при отсутствии данных явно укажи, что они отсутствуют.' + ' ' + editorial_guidance()
     plan_instruction=' Если план содержит меньше count позиций, дополни недостающие содержательные позиции по теме и материалам, не повторяй уже раскрытые мысли и не добавляй вымышленные факты.' if len(items)<count else ''
     draft,slides,retried=draft_with_retry(ask,'Создай презентацию по плану и материалам. '+schema+plan_instruction,{**context,'outline':items},validate,count,fragments,metrics)
     before=audit(slides,material,count)+term_warnings(slides,terms)
@@ -801,7 +837,7 @@ def run(model, topic, audience, material, count, call, validate, perspective=Non
     elif not retried:
         try:
             review_context=outline_review_context(items,slides,count)
-            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Поле repeats_slides показывает ранее раскрытые тезисы: сформулируй самостоятельную мысль на основе материала, сохраняя значимые факты, а не просто заменяя слова синонимами. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
+            review=ask('Проверь черновик на соответствие материалу, логике, аудитории, повторы и перегруженность. В review_targets указаны позиции для адресного исправления. Поле body_row_targets содержит номера шаблонных или повторных строк; замени их конкретным объяснением из материала, не придумывая факты. Поле repeats_slides показывает ранее раскрытые тезисы: сформулируй самостоятельную мысль на основе материала, сохраняя значимые факты, а не просто заменяя слова синонимами. Сверяй смысл с планом и источниками; слабое буквальное совпадение не является доказательством ошибки, не добавляй слова только ради совпадения. Не заменяй раскрытые темы посторонними. Восстанови недостающие позиции, если можешь раскрыть их без вымышленных фактов. Исправь черновик, не добавляя неподтверждённых фактов. '+schema,{**context,'outline':items,'draft':draft,'warnings':before,'review_targets':review_context,'missing_numeric_evidence':missing_numeric_evidence(slides,material,fragments)},'Рецензия')
             revised=evidence(review.get('slides',[]),validate(review,count),fragments)
             after=audit(revised,material,count)+term_warnings(revised,terms)
             # Do not silently adopt a worse result on measurable checks.
