@@ -34,5 +34,39 @@ with sync_playwright() as pw:
       const a=project.slides[0].elements;
       return transformSelectionGeometry([{...a[0],locked:true},a[1]],{x:0,y:0,w:40,h:20})===null;
     }""")
+    equal=page.evaluate("""()=>{
+      const objects=validElements([
+        {kind:'rect',x:5,y:5,w:10,h:8,group:'a'},
+        {kind:'text',x:15,y:5,w:10,h:8,font:24,text:'Текст',group:'a'},
+        {kind:'rect',x:40,y:20,w:30,h:12},
+        {kind:'rect',x:82,y:5,w:10,h:8},
+        {kind:'rect',x:31,y:6,w:3,h:5}
+      ]);
+      const frozen=JSON.stringify(objects);
+      const candidate=equalSizeCandidate(objects,[0,1,2],'both');
+      const a=candidate?.elements;
+      return {
+        group:!!a&&a[0].x===5&&a[0].w===15&&a[1].x===20&&a[1].w===15&&a[0].h===12&&a[1].h===12&&a[1].font===24&&a[1].text==='Текст'&&a[1].group==='a',
+        unchanged:JSON.stringify(objects)===frozen&&JSON.stringify(a?.[3])===JSON.stringify(objects[3]),
+        overflow:equalSizeCandidate(objects,[2,3],'width')===null,
+        incomplete:equalSizeCandidate(objects,[0,2],'width')===null,
+        locked:equalSizeCandidate(objects.map((o,i)=>i===2?{...o,locked:true}:o),[0,1,2],'width')===null,
+        warned:candidate?.newOverlap===true,
+        single:equalSizeCandidate(objects,[0,1],'height')===null
+      };
+    }""")
+    assert all(equal.values()),equal
+    page.evaluate("""()=>{
+      project=validate({theme:themes[0],slides:[{...blank(),layout:'free',elements:validElements([
+        {kind:'rect',x:5,y:5,w:12,h:10},
+        {kind:'rect',x:45,y:40,w:20,h:15}
+      ])}]});selected=0;refresh();changed();
+      document.getElementById('selectAllObjects').click();
+    }""")
+    page.locator('[data-equal-size=width]').click()
+    assert page.evaluate("project.slides[0].elements.every(o=>o.w===20)")
+    assert page.evaluate("project.slides[0].elements[0].h===10")
+    page.click('#undo')
+    assert page.evaluate("project.slides[0].elements[0].w===12")
     browser.close()
     print('PASS: precise group transform, proportion lock, font scaling and invalid geometry rejection')
