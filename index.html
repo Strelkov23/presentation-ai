@@ -1228,6 +1228,8 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const quick=document.createElement('div'),quickLabel=document.createElement('label'),style=document.createElement('select');
   quickLabel.htmlFor=style.id='quickStyle';quickLabel.textContent='Стиль';
   const styles=[['auto-topic','Автоматический'],['minimal','Минималистичный'],['science','Научный'],['business','Деловой'],['education','Учебный'],['history','Исторический'],['editorial','Журнальный'],['tech','Современный тёмный'],['system-journal','Журнал · авторская композиция'],['system-studio','Студия · контраст и типографика'],['system-academic','Монография · научный стиль'],['system-brief','Бриф · деловой стиль'],['system-atlas','Атлас · природная композиция']];
+  // Curated variants retain the geometry and live preview of their parent system.
+  for(const t of themes.filter(t=>String(t.family).startsWith('system-')&&t.id!==t.family))styles.push([t.id,t.name]);
   for(const [id,title] of styles)style.add(new Option(title,id));
   const other=new Option('Особый дизайн','custom');other.disabled=true;style.add(other);
   quick.append(quickLabel,style);
