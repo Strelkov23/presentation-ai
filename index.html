@@ -1031,9 +1031,14 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   material.append(sourceAdvanced);
   material.querySelector('label[for="material"]').textContent='Исходный текст';
   const materialInput=by('material');materialInput.rows=4;
-  const sourceDetails=details('Добавить текст или загрузить PDF, Word, Excel',[material],'createSources');
+  const sourceDetails=details('Добавить текст, документ или найти статью',[material],'createSources');
+  const publicSearch=E('button','','Найти открытую статью и собрать конспект');
+  publicSearch.type='button';publicSearch.id='sourceDeckNow';
+  publicSearch.title='Без загрузки нейросети; только введённая тема отправляется в Википедию';
+  publicSearch.onclick=()=>by('openSourceDeck')?.click();
+  material.append(publicSearch);
   const sourceTitle=sourceDetails.querySelector('summary');
-  const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Добавить текст или загрузить PDF, Word, Excel'};
+  const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Добавить текст, документ или найти статью'};
   materialInput.addEventListener('input',sourceSummary);
   input.addEventListener('change',()=>{if(input.files?.length&&!input.disabled)by(by('material').value.trim()?'docappend':'docreplace').click()});
 
