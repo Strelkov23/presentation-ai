@@ -64,6 +64,7 @@ jobs:
           python tests/test_cloud_balanced_anchors.py
           python tests/test_cloud_operator_reserve.py
           python tests/test_hosted_response_integrity.py
+          python tests/test_cloud_public_config.py
       - name: Build private pilot
         run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
       - name: Validate Wrangler bundle without cloud credentials
@@ -145,6 +146,21 @@ jobs:
           EDITOR_API_TOKEN: ${{ secrets.EDITOR_API_TOKEN }}
           PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
         run: python deployment/cloudflare/verify_external.py
+      - name: Prepare verified public configuration and offline rollback
+        if: inputs.public_daily_calls > 0
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
+        run: |
+          python deployment/cloudflare/prepare_public_config.py --origin "$PILOT_ORIGIN" --public-daily-calls "$PUBLIC_DAILY_CALLS" --output public-config/activate/hosted-config.js
+          python deployment/cloudflare/prepare_public_config.py --rollback --output public-config/rollback/hosted-config.js
+      - name: Upload configuration for explicit publication
+        if: inputs.public_daily_calls > 0
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-cloud-config
+          path: public-config/
+          if-no-files-found: error
   smoke:
     needs: [validate, deploy]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
