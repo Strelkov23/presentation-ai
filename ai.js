@@ -136,7 +136,7 @@ function mode(){
  ui('localModelFields').hidden=browser||hosted;ui('browserModelFields').hidden=!browser;
  ui('loadmodels').hidden=hosted;ui('loadmodels').textContent=hosted?'Проверить доступность':browser?'Подготовить модель':'Найти модели';ui('makeai').textContent=browser||hosted?'✦ Создать с ИИ':'Создать с ИИ';
  ui('aiModeHelp').textContent=hosted?'Модель работает на сервере. Тема и введённые материалы передаются туда для генерации. Установка и загрузка весов не нужны.':browser?'ИИ работает на видеокарте вашего компьютера. При первом запуске загрузит движок и веса модели через интернет (до нескольких ГБ). Нужен WebGPU; ключ API и установка Python не нужны. Черновик требует проверки.':'Локальный сервер и установленная модель Ollama. Можно создать объяснение по теме без документа, но оно не подтверждено источниками.';
- if(hosted)message('Всё готово для отправки задания. Установка модели не нужна.');
+ if(hosted)message('Для облачного ИИ установка модели не нужна. Доступность проверяется перед генерацией.');
  else if(browser)message(navigator.gpu?'При первом создании потребуется загрузка модели. Установка программ не нужна.':'На этом устройстве недоступно ускорение видеокартой. Можно создать презентацию на процессоре; облегчённая модель работает медленнее и требует проверки содержания.');
  else if(!local&&!ordinary)message('Для этого режима требуется локальный сервер. Для работы по ссылке выберите «ИИ прямо в браузере».');
  else message('');
@@ -261,7 +261,17 @@ ui('loadmodels').onclick=async()=>{
 };
 let partialBrowserDeck=null;
 const partialButton=ui('openPartialDeck'),sourceFallback=ui('openSourceDeck');
-function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true;if(sourceFallback)sourceFallback.hidden=true}
+const cloudFallback=document.createElement('div');cloudFallback.id='cloudFallback';cloudFallback.className='actions';cloudFallback.hidden=true;
+const fallbackBrowser=document.createElement('button'),fallbackText=document.createElement('button');
+fallbackBrowser.type=fallbackText.type='button';fallbackBrowser.textContent='ИИ на устройстве';fallbackText.textContent='Создать без ИИ';
+cloudFallback.append(fallbackBrowser,fallbackText);sourceFallback?.after(cloudFallback);
+function chooseFallback(value){
+ if(busy||window.creationImagesBusy||ui('gen').hidden||cloudFallback.hidden||ui('genmode').value!=='hosted')return;
+ ui('genmode').value=value;ui('genmode').dispatchEvent(new Event('change',{bubbles:true}));
+ message(value==='browser'?'Выбран ИИ на устройстве. Для первого запуска может понадобиться загрузка модели. Нажмите «Создать с ИИ», чтобы продолжить.':'Выбрана сборка без ИИ. Тема, материал и стиль сохранены. Проверьте настройки и нажмите кнопку создания.');
+}
+fallbackBrowser.onclick=()=>chooseFallback('browser');fallbackText.onclick=()=>chooseFallback('summary');
+function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true;if(sourceFallback)sourceFallback.hidden=true;cloudFallback.hidden=true}
 for(const id of ['generate','cancelgen','genmode'])ui(id).addEventListener(id==='genmode'?'change':'click',clearPartialBrowserDeck);
 if(partialButton)partialButton.onclick=async()=>{
  const saved=partialBrowserDeck;
@@ -326,7 +336,7 @@ async function makeBrowserDeck(){
    if(d.report.generic_headings?.length)rows.push('Общие заголовки: '+d.report.generic_headings.join(', '));
    const defects=d.report.content_defects;
    if(defects){for(const [key,label] of Object.entries({filler_rows:'Заготовки вместо текста',duplicate_rows:'Повтор строк',repeated_theses:'Повтор тезисов между слайдами',similar_theses:'Лексически близкие тезисы (проверьте смысл)',title_only:'Повтор заголовка в тексте',markup:'Остатки разметки'})){if(Array.isArray(defects[key])&&defects[key].length)rows.push(label+': слайды '+defects[key].join(', '))}}
-   const review={improved:'Содержание уточнено.',unchanged:'Сохранён исходный черновик: улучшение не подтверждено.',rejected:'Сохранён исходный черновик: правка не прошла проверку.',quota_exhausted:'Дополнительная проверка не выполнена: дневной лимит исчерпан.',not_completed:'Дополнительная проверка не завершена.'}[d.report.review_status];if(review)rows.push(review);
+   const review={improved:'Содержание уточнено.',unchanged:'Сохранён исходный черновик: улучшение не подтверждено.',rejected:'Сохранён исходный черновик: правка не прошла проверку.',quota_exhausted:'Дополнительная проверка не выполнена: дневной лимит исчерпан.',not_completed:'Дополнительная проверка не завершена.',public_limit:'В ограниченном публичном режиме дополнительная рецензия не выполняется.'}[d.report.review_status];if(review)rows.push(review);
    summary=rows.join('\n');ui('aireport').textContent=summary;ui('aireport').hidden=false;
   }
   if(!await commitGenerated(validate({theme,slides:d.slides}),count,d.warning,autoFinish)){message('Черновик не применён.');return}
@@ -334,6 +344,7 @@ async function makeBrowserDeck(){
  }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
   message('Не удалось создать презентацию: '+e.message);
   if(active()&&sourceFallback)sourceFallback.hidden=false;
+  if(active()&&hosted&&['access','network','quota','unavailable'].includes(e.code))cloudFallback.hidden=false;
   if(active()&&partialButton&&Array.isArray(e.partialDeck?.slides)&&e.partialDeck.slides.length>1&&e.partialDeck.slides.length<count){
    partialBrowserDeck={snapshot:original,theme,autoFinish,deck:e.partialDeck};
    partialButton.textContent='Открыть черновик ('+e.partialDeck.slides.length+' из '+count+' слайдов)';partialButton.hidden=false;
