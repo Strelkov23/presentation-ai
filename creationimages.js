@@ -48,6 +48,39 @@ function spacedOrder(entries,limit,mode){
  return chosen;
 }
 window.creationImageOrder=spacedOrder;
+// Avoid replacing a diagram, a data table or an explicitly labelled
+// comparison with an unrelated photograph, even when automatic design
+// could not produce a suitable structured layout.
+function illustrationEligible(s){
+ if(!eligible(s))return false;
+ const rows=lines(s.body);
+ if(rows.some(r=>/[|→]/u.test(r)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(r)))return false;
+ if(window.rhetoricalRole?.(s)||window.explanationPattern?.(s))return false;
+ if(/^(?:\d+(?:\.\d+)*\.?\s+)?(?:выводы|заключение|итоги|резюме|источники|список литературы|библиография|references|bibliography|conclusions?|summary)(?:\s*[:.—–-].*)?$/iu.test(s.heading.trim()))return false;
+ const numeric=rows.filter(v=>/^[^:：]{1,45}[:：]\s*[+\-−]?\d[\d\s.,]*(?:%|‰|₽|руб\.?|млн|млрд|тонн[а-я]*|кг|шт\.?|чел\.?)?\s*$/iu.test(v));
+ return numeric.length<2;
+}
+// Distribute preferred slots around the interior of the deck. Unlike
+// farthest-first placement, this does not favor the first and last pages.
+// A confident library match can beat a nearby weaker slot within each band.
+function planIllustrationOrder(entries,limit,mode,rank=null){
+ if(mode!=='spread'||entries.length<=limit)return entries.slice();
+ const n=Math.max(1,Math.min(entries.length,Number.isInteger(limit)?limit:1));
+ const sorted=entries.slice().sort((a,b)=>a.i-b.i),used=new Set(),preferred=[];
+ const strength=e=>{const value=rank?.(e)?.choice?.match?.n;return Number.isFinite(value)?Math.min(30,Math.max(0,value)):0};
+ const scores=new Map(sorted.map(e=>[e.i,strength(e)]));
+ for(let k=0;k<n;k++){
+  const start=Math.floor(k*sorted.length/n),end=Math.floor((k+1)*sorted.length/n),band=sorted.slice(start,end);
+  const target=(band[0].i+band.at(-1).i)/2;
+  const cost=e=>Math.abs(e.i-target)*3-(scores.get(e.i)||0)*.35+e.s.body.length/260;
+  band.sort((a,b)=>cost(a)-cost(b)||a.i-b.i);
+  const best=band[0];preferred.push(best);used.add(best.i);
+ }
+ const rest=sorted.filter(e=>!used.has(e.i));
+ return [...preferred,...rest.sort((a,b)=>(scores.get(b.i)||0)-(scores.get(a.i)||0)||a.i-b.i)];
+}
+window.creationIllustrationEligible=illustrationEligible;
+window.creationIllustrationPlan=planIllustrationOrder;
 // Reserve a shared asset for a clearly stronger, confident slide match.
 // Equal or ambiguous claims remain available for explicit human selection.
 // Scores are lexical metadata signals, not recognition or factual evidence.
@@ -224,9 +257,9 @@ window.reviewCreationImages=async (original,generatedIndices=[])=>{
   const onlineCache=new Map();
   const style=by('creationImageStyle').value,shape=by('creationImageShape').value,genre=by('genGenre').value,composition=by('creationImageComposition').value;
   const generated=new Set(generatedIndices);
-  const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>eligible(e.s));
-  const order=spacedOrder(entries,limit,distribution);
+  const entries=deck.slides.map((originalSlide,i)=>({i,s:generated.has(i)&&originalSlide.layout==='free'?{...originalSlide,layout:'body',elements:[]}:originalSlide})).filter(e=>illustrationEligible(e.s));
   const planningAssets=assets.filter(a=>validImage(a.data)&&!usedBitmaps.has(a.data)&&a.data.length<=BUDGET);
+  const order=planIllustrationOrder(entries,limit,distribution,planningAssets.length?e=>window.creationLibraryRank(e.s,planningAssets):null);
   // Only reserve within the preferred positions; fallback slides must not
   // consume the budget of the requested illustration distribution.
   const plan=libraryReservations(order.slice(0,limit),planningAssets,window.creationLibraryRank);
