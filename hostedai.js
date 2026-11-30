@@ -143,6 +143,7 @@
   const defects=raw.content_defects,dk=['filler_rows','duplicate_rows','repeated_theses','similar_theses','title_only','markup'];
   if(object(defects)&&dk.every(k=>ids(defects[k])))out.content_defects=Object.fromEntries(dk.map(k=>[k,defects[k].slice()]));
   if(ids(raw.literal_cleanup))out.literal_cleanup=raw.literal_cleanup.slice();
+  for(const key of ['generic_headings','long_body'])if(ids(raw[key]))out[key]=raw[key].slice();
   if(['improved','unchanged','rejected','quota_exhausted','not_completed','not_needed','public_limit'].includes(raw.review_status))out.review_status=raw.review_status;
   return Object.keys(out).length?out:null;
  }
