@@ -27,6 +27,8 @@ history_checks=r"""
 const deck=heading=>({slides:[{heading}]});
 let project=deck('A'),selected=0,lastSelected=0,lastState=JSON.stringify(project),history=[],future=[],saves=0;
 const controls={undo:{},redo:{},file:{files:[],value:''}};
+let typingSession=null;
+const typingSaves={cancel(){},push(){}};
 const $=id=>controls[id],historyButtons=()=>{},refresh=()=>{},saveLocal=()=>{saves++};
 let messages=[],confirmCalls=0,applied=0;
 const notice=v=>messages.push(v),validate=d=>d,confirm=()=>{confirmCalls++;return true},alert=v=>{throw Error(v)},changed=()=>{applied++};
