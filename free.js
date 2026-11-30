@@ -72,7 +72,7 @@ for(const [key,id] of Object.entries({text:'elementText',x:'elementX',y:'element
  }
  items[elementIndex]=validElements([{...item,[key]:key==='bold'?$(id).checked:$(id).value}])[0];changed()};
 $('stage').addEventListener('pointerdown',e=>{const node=e.target.closest('[data-element]');if(!node||slide().layout!=='free'||e.button!==0)return;e.preventDefault();elementIndex=Number(node.dataset.element);syncFree();const target=slide(),item=freeItems()[elementIndex],r=node.parentElement.getBoundingClientRect(),startX=e.clientX,startY=e.clientY,x=item.x,y=item.y;node.setPointerCapture(e.pointerId);const move=ev=>{item.x=Math.round(clamp(x+(ev.clientX-startX)/r.width*100,0,100-item.w,x)*10)/10;item.y=Math.round(clamp(y+(ev.clientY-startY)/r.height*100,0,100-item.h,y)*10)/10;node.style.left=item.x+'%';node.style.top=item.y+'%';$('elementX').value=item.x;$('elementY').value=item.y};const end=()=>{node.removeEventListener('pointermove',move);node.removeEventListener('pointerup',end);node.removeEventListener('pointercancel',end);if(slide()===target&&(item.x!==x||item.y!==y))changed()};node.addEventListener('pointermove',move);node.addEventListener('pointerup',end);node.addEventListener('pointercancel',end)});
-function exportFree(p,ppt,s,t,warn=()=>{}){
+function exportFree(p,ppt,s,t,warn=()=>{},pictureSizes=new Map()){
  for(const o of s.elements||[]){
   if(o.hidden)continue;
   const geo={x:o.x*13.333333/100,y:o.y*7.5/100,w:o.w*13.333333/100,h:o.h*7.5/100},transparency=100-effectOpacity(o);
@@ -92,7 +92,7 @@ function exportFree(p,ppt,s,t,warn=()=>{}){
    }
    p.addText(o.text,{...geo,fontFace:font,fontSize:actual,color:col(o.color),transparency,bold:o.bold,italic:!!o.italic,underline:o.underline?{style:'sng'}:false,align:o.align||'left',margin:0,fit:'shrink',valign:o.verticalAlign||'mid',lineSpacingMultiple:(o.lineSpacing??115)/100,charSpacing:o.letterSpacing??0});
   }else if(o.kind==='photo'){
-   p.addImage({data:o.image,...imageFit(o.image,geo.x,geo.y,geo.w,geo.h),transparency,altText:o.alt||'Иллюстрация'});
+   p.addImage({data:o.image,...imageFit(o.image,geo.x,geo.y,geo.w,geo.h,pictureSizes),transparency,altText:o.alt||'Иллюстрация'});
   }else{
    p.addShape(ppt.ShapeType[o.kind]||ppt.ShapeType.rect,{...geo,fill:{color:col(o.color),transparency},line:{color:col(o.color),transparency:100},...(shadowSpec[o.shadow]?{shadow:{...shadowSpec[o.shadow]}}:{})});
   }
