@@ -56,15 +56,16 @@ with sync_playwright() as pw:
       }finally{thumbnailVisualKey=key;filterSlideList=filter}
     }""")
     assert work=={'direct':{'scans':1,'searches':0,'changed':1},'filtered':{'scans':1,'searches':1,'noMatches':True}},work
-    # A typing burst uses a single undo snapshot, but every input is saved.
+    # A typing burst uses a single undo snapshot, with a bounded autosave queue flushed on blur.
     typing=page.evaluate("""()=>{
       project=validate({theme:themes[0],slides:[{...blank(),heading:'Тема',body:'Начало'},{...blank(),heading:'Другой слайд',body:'Другой текст'}]});
       selected=0;changed();history.length=0;future.length=0;
       const write=(id,value)=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))};
       write('body','Начало А');write('body','Начало АБ');write('body','Начало АБВ');
       const merged=history.length===1;
-      const saved=JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].body==='Начало АБВ';
+      const queued=typingSaves.pending;
       document.getElementById('body').dispatchEvent(new Event('blur'));
+      const saved=queued&&!typingSaves.pending&&JSON.parse(localStorage.getItem('presentation-ai-v1')).slides[0].body==='Начало АБВ';
       write('body','Начало АБВГ');
       const separated=history.length===2;
       document.getElementById('undo').click();
