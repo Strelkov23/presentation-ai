@@ -109,27 +109,66 @@ function createBrowserKnowledge(storage=null){
   const d={id:'web-'+(serial+1).toString(36),name:safeName,text:clean,parts,warnings:notices,truncated:value.length>MAX_EXCERPT||notices.some(w=>/огранич|сокращ|лимит/iu.test(w))};
   const next=new Map(docs);next.set(d.id,d);commit(next,serial+1);return {...meta(d),duplicate:false};
  }
+ // Lexical ranking, not semantic retrieval. Cache only derived token lists
+ // in memory; rebuilt fragments and validated originals remain authoritative.
+ const indexCache=new WeakMap();
+ const stopWords=new Set('что как для это этот эта эти того том при над под или где когда который которая которые какие какой какая можно нужно нужно ли если чем чего есть быть были была будет между через также about with from this that what which when where how the and for are was were'.split(' '));
+ const sequence=value=>(String(value||'').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[]);
+ const queryWords=value=>{
+  const all=tokens(value),useful=all.filter(w=>!stopWords.has(w));return (useful.length?useful:all).slice(0,24);
+ };
+ function indexed(p){
+  let entry=indexCache.get(p);
+  if(!entry){
+   const seq=sequence(p.body),bag=new Map(),prefixes=new Set();
+   seq.forEach((v,i)=>{if(v.length<3)return;if(!bag.has(v))bag.set(v,[]);bag.get(v).push(i);if(v.length>=6)prefixes.add(v.slice(0,5))});
+   entry={seq,bag,prefixes};indexCache.set(p,entry);
+  }
+  return entry;
+ }
  function search({query,expanded=false,doc_ids}={}){
   checkStorage();
   if(typeof query!=='string'||query.length>500)throw Error('Введите поисковые слова (до 500 символов).');
-  const words=tokens(query).slice(0,24);
+  const words=queryWords(query);
   if(!words.length)throw Error('Введите поисковые слова длиной от трёх символов.');
+  if(doc_ids!==undefined&&(!Array.isArray(doc_ids)||doc_ids.length>MAX_DOCS))throw Error('Некорректная область поиска.');
   const scope=doc_ids===undefined?null:new Set(doc_ids);
   if(scope&&[...scope].some(id=>!docs.has(id)))throw Error('Выбранный документ недоступен. Обновите список.');
-  const hits=[];
+  const entries=[];
   for(const d of docs.values()){
    if(scope&&!scope.has(d.id))continue;
-   for(const p of d.parts){
-    const bag=new Set(tokens(p.body));let exact=0,approx=0;
-    for(const word of words){
-     if(bag.has(word))exact++;
-     else if(expanded&&word.length>=6&&[...bag].some(v=>v.length>=6&&v.slice(0,5)===word.slice(0,5)))approx++;
-    }
-    if(!exact&&!approx)continue;
-    hits.push({doc_id:d.id,name:d.name,...p,matched_terms:exact+approx,total_terms:words.length,score:exact*3+approx});
-   }
+   for(const p of d.parts)entries.push({d,p,index:indexed(p)});
   }
-  return hits.sort((a,b)=>b.score-a.score||b.matched_terms-a.matched_terms||a.doc_id.localeCompare(b.doc_id)||a.position-b.position).slice(0,24);
+  // Fragment document frequency is calculated within the selected scope.
+  const df=new Map(words.map(w=>[w,0]));
+  for(const {index} of entries)for(const w of words)if(index.bag.has(w))df.set(w,df.get(w)+1);
+  const weight=w=>1+Math.log(1+(entries.length-df.get(w)+.5)/(df.get(w)+.5));
+  const hits=[];
+  for(const {d,p,index} of entries){
+   let exact=0,approx=0,score=0;
+   const positions=[];
+   for(const w of words){
+    const matches=index.bag.get(w);
+    if(matches){
+     exact++;score+=weight(w)*(3+Math.min(2,matches.length-1)*.25);
+     for(const pos of matches)positions.push({pos,w});
+    }else if(expanded&&w.length>=6&&index.prefixes.has(w.slice(0,5))){
+     approx++;score+=.65;
+    }
+   }
+   if(!exact&&!approx)continue;
+   // Reward proximity between DISTINCT exact terms, not repeated words.
+   positions.sort((a,b)=>a.pos-b.pos);
+   let distance=Infinity;
+   for(let i=1;i<positions.length;i++)if(positions[i].w!==positions[i-1].w)distance=Math.min(distance,positions[i].pos-positions[i-1].pos);
+   if(distance<=8)score+=2/distance;
+   if(words.length>1&&words.every(w=>index.bag.has(w)))score+=2;
+   // Exact phrase bonus uses the original query sequence, including stopwords.
+   const phrase=sequence(query).slice(0,24);
+   if(phrase.length>=2&&phrase.length<=8&&index.seq.some((_,i)=>phrase.every((w,j)=>index.seq[i+j]===w)))score+=3;
+   hits.push({doc_id:d.id,name:d.name,...p,matched_terms:exact+approx,total_terms:words.length,exact_terms:exact,score});
+  }
+  return hits.sort((a,b)=>b.score-a.score||b.exact_terms-a.exact_terms||b.matched_terms-a.matched_terms||a.doc_id.localeCompare(b.doc_id)||a.position-b.position).slice(0,24);
  }
  // Build a bounded context from ranked excerpts. Prefer diverse documents
  // among matching results, without replacing existing user material.
@@ -153,7 +192,7 @@ function createBrowserKnowledge(storage=null){
  // answer or sends document contents to an inference provider.
  function excerpts({query,doc_ids}={}){
   if(!Array.isArray(doc_ids)||!doc_ids.length)throw Error('Выберите документы для поиска.');
-  const words=tokens(query),hits=search({query,expanded:true,doc_ids}),out=[],seen=new Set();
+  const words=queryWords(query),hits=search({query,expanded:true,doc_ids}),out=[],seen=new Set();
   for(const hit of hits){
    if(out.length>=4)break;
    const body=hit.body;let best='';
