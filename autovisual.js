@@ -50,6 +50,10 @@ function classify(s){
  const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
  if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return rows.length<=4?{type:'process',name:'Последовательность',rows}:null;
  const items=labelledRows(rows);
+ // A membership diagram requires an explicit composition heading. No arrows,
+ // implied reporting lines, ranking or causal links between components.
+ const membership=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:структура|состав|компоненты|элементы|structure|composition|components)(?:\s|[:.—–-]|$)/iu.test(heading.trim());
+ if(membership&&rows.length<=4&&rows.every(r=>r.length<=65&&!/[?？→←↔]/u.test(r)&&!/^\d/u.test(r))&&new Set(rows.map(r=>r.toLocaleLowerCase('ru').replace(/ё/g,'е'))).size===rows.length&&(!items||!items.some(v=>metricValue(v.value))))return {type:'structure',name:'Состав и структура',rows};
  if(items&&rows.length<=4){
   if(items.every(v=>v.label.length<=26&&v.value.length<=34&&metricValue(v.value)))return {type:'metrics',name:'Числовые показатели',rows,items,comparison:comparableMetrics(s.heading,items)};
   return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
@@ -83,6 +87,28 @@ function build(s,info,t,style='adaptive'){
   });
   // An editable reference line at zero, including signed data.
   put('rect',Math.max(trackX,Math.min(trackX+trackW-.2,zero-.1)),32,.2,53,titleColor);
+ }else if(info.type==='structure'&&!classic){
+  // The title is the common parent; the rail indicates membership only.
+  if(style==='rows'){
+   const h=(49-(n-1)*2)/n;
+   put('rect',10,30,.5,4+h/2+(n-1)*(h+2),accent);
+   info.rows.forEach((v,i)=>{
+    const y=34+i*(h+2),g='auto-'+i;
+    put('rect',10,y+h/2,6,.45,accent);
+    put('roundRect',16,y,78,h,tint,'',24,false,g);
+    txt(v,19,y+1,72,h-2,22,false,g);
+   });
+  }else{
+   const gap=3,w=(88-(n-1)*gap)/n,first=6+w/2,last=94-w/2;
+   put('rect',49.75,28,.5,10,accent);
+   put('rect',first,37.5,last-first,.5,accent);
+   info.rows.forEach((v,i)=>{
+    const x=6+i*(w+gap),g='auto-'+i;
+    put('rect',x+w/2-.25,38,.5,7,accent);
+    put('roundRect',x,45,w,37,tint,'',24,false,g);
+    txt(v,x+2,48,w-4,31,n===4?20:24,false,g);
+   });
+  }
  }else if(info.type==='metrics'&&!classic){
   const stacked=style==='rows',gap=3,columns=stacked?1:2,levels=Math.ceil(n/columns);
   const h=(52-(levels-1)*gap)/levels;
@@ -196,7 +222,7 @@ function build(s,info,t,style='adaptive'){
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Every alternative is derived from the same unmodified source.
 function visualStyleChoices(info){
- const extra={metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
+ const extra={structure:[['rows','Вертикальная схема состава']],metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
  return [...(info.comparison?[['bars','Сравнение · полосы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
 }
 // Rank only equivalent compositions of the same identified content type.
