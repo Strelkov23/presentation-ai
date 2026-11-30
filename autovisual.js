@@ -34,8 +34,25 @@ function comparableMetrics(heading,items){
  if(bars.some(b=>b.width>0&&b.width*40<.2))return null;
  return {zero,bars};
 }
+// Strict rectangular comparison matrix. No inferred headings, scores or weights.
+function comparisonMatrix(s){
+ if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim()||s.heading.length>85)return null;
+ if(!/^(?:\d+(?:\.\d+)*\.?\s+)?(?:сравнени[ея]|сопоставлени[ея]|матрица|comparison|matrix)(?:\s|[:.—–-]|$)/iu.test(s.heading.trim()))return null;
+ const rows=lines(s.body);
+ if(rows.length<3||rows.length>5)return null;
+ const grid=rows.map(r=>r.split('|').map(v=>v.trim()));
+ const cols=grid[0].length;
+ if(cols<3||cols>4||cols*grid.length>16||grid.some(r=>r.length!==cols||r.some(v=>!v||v.length>42||v==='---'||v.includes('→'))))return null;
+ if(!/^(?:критерий|критерии|параметр|показатель|criterion|criteria|metric|parameter)$/iu.test(grid[0][0]))return null;
+ const unique=arr=>new Set(arr.map(v=>v.toLocaleLowerCase('ru').replace(/ё/g,'е'))).size===arr.length;
+ if(!unique(grid[0])||!unique(grid.slice(1).map(r=>r[0])))return null;
+ return grid;
+}
+window.presentationComparisonMatrix=comparisonMatrix;
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
+ const matrix=comparisonMatrix(s);
+ if(matrix)return {type:'matrix',name:'Матрица сравнения',rows:lines(s.body),matrix};
  const rows=lines(s.body);if(rows.length<2||rows.length>6||rows.some(r=>r.length>(rows.length>4?65:95)||r==='---'))return null;
  // A pipe-delimited table belongs in the chart tool, not in this transformation.
  if(rows.some(r=>r.includes('|')))return null;
@@ -76,7 +93,19 @@ function build(s,info,t,style='adaptive'){
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(info.type==='metrics'&&style==='bars'&&info.comparison){
+ if(info.type==='matrix'){
+  const grid=info.matrix,cols=grid[0].length, gap=1.1,headerW=25,w=(88-headerW-gap*(cols-1))/(cols-1),h=(52-gap*(grid.length-1))/grid.length;
+  const headerInk=[titleColor,'#ffffff','#000000'].find(c=>contrast(accent,c)>=4.5);
+  if(!headerInk)return null;
+  grid.forEach((row,i)=>row.forEach((v,j)=>{
+   const x=j===0?6:6+headerW+gap+(j-1)*(w+gap),y=32+i*(h+gap),cw=j===0?headerW:w,g='matrix-'+i+'-'+j;
+   const dark=i===0&&style!=='classic';
+   const fill=dark?accent:(j===0||i%2===1?tint:t.bg);
+   put('rect',x,y,cw,h,fill,'',24,false,g);
+   if(style==='classic'&&i===0)put('rect',x,y+h-.5,cw,.5,accent,'',24,false,g);
+   txt(v,x+1.4,y+.7,cw-2.8,h-1.6,cols===4?17:20,i===0||j===0,g,dark?headerInk:titleColor,14);
+  }));
+ }else if(info.type==='metrics'&&style==='bars'&&info.comparison){
   const gap=2,h=(51-(n-1)*gap)/n,trackX=35,trackW=40,zero=trackX+trackW*info.comparison.zero;
   info.items.forEach((v,i)=>{
    const y=33+i*(h+gap),g='auto-'+i,b=info.comparison.bars[i];
