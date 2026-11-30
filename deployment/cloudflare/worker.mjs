@@ -385,7 +385,7 @@ function cors(response,origin){
  const headers=new Headers(response.headers);
  headers.set('Access-Control-Allow-Origin',origin);
  headers.set('Vary','Origin');
- headers.set('Access-Control-Expose-Headers','Retry-After');
+ headers.set('Access-Control-Expose-Headers','Retry-After, X-Quota-Reason');
  return new Response(response.body,{status:response.status,headers});
 }
 async function authorized(req,env){
@@ -417,7 +417,8 @@ export class DailyQuota{
    // An absent record is valid only for a newly initialized counter.
    if(old!==undefined&&(!isObject(old)||typeof old.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(old.day)||old.day>day||!Number.isSafeInteger(old.used)||old.used<0))return 'invalid';
    const used=old?.day===day?old.used:0;
-   if(used>=limit)return 'limit';
+   // Public requests may not consume the last global slot reserved for the operator.
+   if(used>=limit||anonymous&&used>=limit-1)return 'limit';
    if(anonymous){
     const previous=await txn.get('public-daily');
     if(previous!==undefined&&(!isObject(previous)||typeof previous.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(previous.day)||previous.day>day||
@@ -495,7 +496,7 @@ async function serve(req,env,url,allowedOrigin,anonymous=null){
   const reserved=await quota.fetch(anonymous?'https://quota.internal/reserve-public':'https://quota.internal/reserve',{method:'POST',body:anonymous?JSON.stringify({limit:Number(env.DAILY_CALLS),publicLimit:anonymous.limit,client:anonymous.client}):env.DAILY_CALLS});
   if(reserved.status===429){
    const retry=reserved.headers.get('Retry-After'),cooldown=reserved.headers.get('X-Quota-Reason')==='cooldown';
-   return json({error:cooldown?'Между запросами нужна небольшая пауза.':'Дневной лимит облачного ИИ исчерпан.'},429,retry&&/^\d{1,5}$/.test(retry)?{'Retry-After':retry}:{});
+   return json({error:cooldown?'Между запросами нужна небольшая пауза.':'Дневной лимит облачного ИИ исчерпан.'},429,{'X-Quota-Reason':cooldown?'cooldown':'daily',...(retry&&/^\d{1,5}$/.test(retry)?{'Retry-After':retry}:{})});
   }
   if(reserved.status!==204)return error(503,'Не удалось проверить лимит.');
   if(req.signal.aborted)return error(408,'Запрос отменён.');
