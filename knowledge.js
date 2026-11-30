@@ -8,7 +8,75 @@ const scopeIds=()=>[...by('kbScope').selectedOptions].map(o=>o.value).filter(Boo
 const scopeRequest=()=>{const ids=scopeIds();return ids.length?{doc_ids:ids}:{}};
 const msg=t=>status.textContent=t;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
-async function call(path,payload){if(!local)throw Error('Запустите локальный сервер server.py');const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
+// Browser-only document collection. Session memory, no network search or
+// automatic upload. The browser importer explicitly reports its own limits.
+function createBrowserKnowledge(){
+ const docs=new Map(),MAX_DOCS=30,MAX_CHARS=600000,MAX_EXCERPT=20000;
+ let serial=0;
+ const tokens=value=>[...new Set(String(value||'').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[])].filter(w=>w.length>=3);
+ function fragments(value){
+  const out=[];let location='',rows=[],length=0;
+  const flush=()=>{if(rows.length){out.push({position:out.length+1,location,body:rows.join('\n')});rows=[];length=0}};
+  for(const raw of value.split(/\r?\n/u)){
+   const row=raw.trim();if(!row){flush();continue}
+   if(/^\[(?:Источник|Страница|Лист)\s*:?\s+[^\]\r\n]+\]$/u.test(row)){flush();location=row.slice(0,120);continue}
+   // Keep complete table rows and sentences whenever possible. A long
+   // unbroken line is cut at a whitespace boundary, without inventing text.
+   let rest=row;
+   while(rest){
+    let cut=Math.min(rest.length,900);
+    if(cut<rest.length){const boundary=rest.lastIndexOf(' ',cut);if(boundary>450)cut=boundary;else if(/[\uD800-\uDBFF]/u.test(rest[cut-1]))cut--}
+    const part=rest.slice(0,cut).trim();rest=rest.slice(cut).trimStart();
+    if(length+part.length+(rows.length?1:0)>900)flush();
+    if(part){rows.push(part);length+=part.length+(rows.length>1?1:0)}
+    if(rest)flush();
+   }
+  }
+  flush();return out;
+ }
+ const meta=d=>({id:d.id,name:d.name,characters:d.text.length,truncated:d.truncated,warnings:[...d.warnings]});
+ function add(name,value,warnings=[]){
+  if(typeof name!=='string'||!name.trim()||typeof value!=='string'||!value.trim()||value.includes('\0'))throw Error('Нет читаемого текста.');
+  const clean=value.slice(0,MAX_EXCERPT),safeName=name.replace(/[\r\n\[\]]/g,'_').slice(0,180);
+  for(const d of docs.values())if(d.text===clean)return {...meta(d),duplicate:true};
+  if(docs.size>=MAX_DOCS||[...docs.values()].reduce((n,d)=>n+d.text.length,0)+clean.length>MAX_CHARS)throw Error('Лимит базы: 30 документов и 600 000 символов. Удалите ненужные материалы.');
+  const parts=fragments(clean);if(!parts.length)throw Error('Не найдены текстовые фрагменты.');
+  const notices=Array.isArray(warnings)?warnings.filter(w=>typeof w==='string').slice(0,20).map(w=>w.slice(0,300)):[];
+  const d={id:'web-'+(++serial).toString(36),name:safeName,text:clean,parts,warnings:notices,truncated:value.length>MAX_EXCERPT||notices.some(w=>/огранич|сокращ|лимит/iu.test(w))};
+  docs.set(d.id,d);return {...meta(d),duplicate:false};
+ }
+ function search({query,expanded=false,doc_ids}={}){
+  if(typeof query!=='string'||query.length>500)throw Error('Введите поисковые слова (до 500 символов).');
+  const words=tokens(query).slice(0,24);
+  if(!words.length)throw Error('Введите поисковые слова длиной от трёх символов.');
+  const scope=doc_ids===undefined?null:new Set(doc_ids);
+  if(scope&&[...scope].some(id=>!docs.has(id)))throw Error('Выбранный документ недоступен. Обновите список.');
+  const hits=[];
+  for(const d of docs.values()){
+   if(scope&&!scope.has(d.id))continue;
+   for(const p of d.parts){
+    const bag=new Set(tokens(p.body));let exact=0,approx=0;
+    for(const word of words){
+     if(bag.has(word))exact++;
+     else if(expanded&&word.length>=6&&[...bag].some(v=>v.length>=6&&v.slice(0,5)===word.slice(0,5)))approx++;
+    }
+    if(!exact&&!approx)continue;
+    hits.push({doc_id:d.id,name:d.name,...p,matched_terms:exact+approx,total_terms:words.length,score:exact*3+approx});
+   }
+  }
+  return hits.sort((a,b)=>b.score-a.score||b.matched_terms-a.matched_terms||a.doc_id.localeCompare(b.doc_id)||a.position-b.position).slice(0,24);
+ }
+ return {add,list:()=>[...docs.values()].map(meta),search,remove:id=>docs.delete(id)};
+}
+const browserKnowledge=createBrowserKnowledge();
+window.PresentationBrowserKnowledge=browserKnowledge;
+async function browserCall(path,payload){
+ if(path==='list')return {documents:browserKnowledge.list()};
+ if(path==='delete'){browserKnowledge.remove(payload.id);return {ok:true}}
+ if(path==='search')return {results:browserKnowledge.search(payload)};
+ throw Error('Эта функция доступна только в локальном редакторе.');
+}
+async function call(path,payload){if(!local)return browserCall(path,payload);const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
 async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');updateSelection()}}
 async function list(){const d=await call('list'),root=by('kbDocs'),scope=by('kbScope'),selected=new Set(scopeIds());root.replaceChildren();
  scope.replaceChildren(new Option('Вся база знаний',''));
@@ -16,10 +84,12 @@ async function list(){const d=await call('list'),root=by('kbDocs'),scope=by('kbS
  const missing=[...selected].filter(id=>!d.documents.some(f=>f.id===id));
  for(const id of missing){const opt=new Option('Недоступный документ · '+id.slice(0,10),id);opt.selected=true;scope.append(opt)}
  if(scopeIds().length)scope.options[0].selected=false;else scope.options[0].selected=true;
- if(missing.length)resetResults();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из локальной базы?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
+ if(missing.length)resetResults();for(const f of d.documents){const row=el('div');row.style.cssText='padding:6px;border-bottom:1px solid #aeb8c8';row.append(el('div',`${f.name} · ${f.characters.toLocaleString('ru-RU')} символов${f.truncated?' · часть документа':''}`));if(f.warnings.length)row.append(el('small',f.warnings.join(' ')));const del=el('button','Удалить');del.type='button';del.onclick=()=>{if(!confirm('Удалить документ из базы знаний?'))return;run(async()=>{await call('delete',{id:f.id});resetResults();await list();msg('Документ удалён из базы. Ранее вставленный текст не удаляется.')})};row.append(del);root.append(row)}if(!d.documents.length)root.append(el('p','База пуста.'))}
 const b64=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(Error('Не удалось прочитать файл'));r.readAsDataURL(file)});
 by('kbList').onclick=()=>run(async()=>{await list();msg('Список документов обновлён.')});
-by('kbAdd').onclick=()=>run(async()=>{const files=Array.from(by('docfiles').files||[]);if(!files.length||files.length>10)throw Error('Выберите от 1 до 10 файлов в поле импорта');const logs=[];for(const f of files){try{if(!f.size||f.size>8*1024*1024)throw Error('Допустимый размер — до 8 МБ');const d=await call('add',{name:f.name,base64:await b64(f)});logs.push(f.name+': '+(d.duplicate?'уже в базе':`${d.characters} символов добавлено`)+(d.truncated?' (не весь документ)':'')+'\n'+d.warnings.join('\n'))}catch(e){logs.push(f.name+': '+e.message)}msg(logs.join('\n\n'))}await list()});
+by('kbAdd').onclick=()=>run(async()=>{const files=Array.from(by('docfiles').files||[]);if(!files.length||files.length>10)throw Error('Выберите от 1 до 10 файлов в поле импорта');const logs=[];for(const f of files){try{if(!f.size||f.size>8*1024*1024)throw Error('Допустимый размер — до 8 МБ');let d;
+ if(local)d=await call('add',{name:f.name,base64:await b64(f)});
+ else{if(!window.PresentationBrowserDocuments)throw Error('Импорт документов недоступен.');const parsed=await window.PresentationBrowserDocuments.extract(f);d=browserKnowledge.add(f.name,parsed.text,parsed.warnings)}logs.push(f.name+': '+(d.duplicate?'уже в базе':`${d.characters} символов добавлено`)+(d.truncated?' (не весь документ)':'')+'\n'+d.warnings.join('\n'))}catch(e){logs.push(f.name+': '+e.message)}msg(logs.join('\n\n'))}await list()});
 function sourceOptions(results){
  const docs=new Map();
  for(const f of results)if(!docs.has(f.doc_id))docs.set(f.doc_id,f.name);
@@ -90,7 +160,7 @@ by('kbIndex').onclick=()=>run(async()=>{
  if(stopIndex&&!d.complete)semanticStatus.textContent+=' · приостановлено, можно продолжить';
  }catch(e){semanticStatus.textContent='Индекс: '+e.message}finally{by('kbIndexStop').disabled=true}
 });
-if(!local){by('kbSemantic').disabled=true;by('kbIndex').disabled=true;}
+if(!local){by('kbSemantic').checked=false;by('kbSemantic').disabled=true;by('kbIndex').disabled=true;by('kbSemanticStatus').textContent='Поиск по словам в документах этой вкладки. Смысловой индекс доступен только в локальном редакторе.';const panel=by('knowledgePanel');panel.querySelector('summary').textContent='Мои документы';panel.querySelector('p').textContent='Добавьте выбранные файлы в базу этой вкладки и найдите нужные выдержки. До 30 документов; данные не сохраняются после перезагрузки.';}
 by('kbSearch').onclick=()=>run(search);by('kbTopic').onclick=()=>{by('kbQuery').value=by('topic').value.trim();run(search)};
 by('kbApply').onclick=()=>{
  if(busy)return;
@@ -138,5 +208,5 @@ for(const id of ['make','makeai']){
   if(proceed)return original.call(button);
  };
 }
-if(!local)msg('Для постоянной базы знаний требуется локальный сервер.');
+if(!local)msg('База документов доступна в этой вкладке. Для генерации добавляйте выбранные выдержки в исходный материал.');
 })();
