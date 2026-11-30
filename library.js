@@ -2,7 +2,31 @@
 const libraryKey='presentation-ai-library-v3', templateKey='presentation-ai-themes-v3';
 function storedArray(key){try{const arr=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(arr)?arr:[]}catch{return []}}
 function writeArray(key,data){try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}}
-let library=storedArray(libraryKey).filter(x=>x&&typeof x.name==='string'&&typeof x.id==='string'&&x.project).slice(0,50);
+// Compare with the last loaded copy before modifying the archive. A broken
+// archive must never be treated as an empty writable library.
+function createLibraryStore(read,write){
+ let baseline=null,known=false,items=[],status='unavailable';
+ function reload(){
+  try{
+   const raw=read(),next=raw===null?[]:JSON.parse(raw);
+   if(!Array.isArray(next)||next.length>50||next.some(x=>!x||typeof x.name!=='string'||typeof x.id!=='string'||!x.id||!x.project||typeof x.project!=='object'||Array.isArray(x.project))||new Set(next.map(x=>x.id)).size!==next.length){
+    known=false;status='invalid';return false;
+   }
+   items=next;baseline=raw;known=true;status='ready';return true;
+  }catch(e){known=false;status=e instanceof SyntaxError?'invalid':'unavailable';return false}
+ }
+ function save(next){
+  if(!known)return false;
+  try{
+   if(read()!==baseline){known=false;status='conflict';return false}
+   const value=JSON.stringify(next);write(value);baseline=value;items=next;status='saved';return true;
+  }catch(e){status='unavailable';return false}
+ }
+ reload();
+ return {reload,save,get items(){return items},get status(){return status}};
+}
+const libraryStore=createLibraryStore(()=>localStorage.getItem(libraryKey),v=>localStorage.setItem(libraryKey,v));
+let library=libraryStore.items;
 let customThemes=storedArray(templateKey).filter(t=>t&&typeof t.id==='string'&&t.id.startsWith('own-')).slice(0,100).map(t=>({...validTheme(t),family:'own'}));
 function uniqueId(){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)}
 const ownOption=E('option','','Мои шаблоны');ownOption.value='own';$('family').append(ownOption);
@@ -10,9 +34,10 @@ function syncCustom(){for(let i=themes.length-1;i>=0;i--)if(themes[i].family==='
 $('saveTheme').onclick=()=>{const name=prompt('Название вашего дизайна',activeTheme().name||'Мой дизайн')?.trim();if(!name)return;if(customThemes.length>=100){notice('Достигнут лимит 100 собственных шаблонов');return}const t={...validTheme(activeTheme()),id:'own-'+uniqueId(),name:name.slice(0,80),family:'own'};const next=[...customThemes,t];if(!writeArray(templateKey,next)){notice('Не удалось сохранить шаблон: хранилище недоступно или заполнено');return}customThemes=next;$('family').value='own';$('themeSearch').value='';syncCustom();applyTheme(t);notice('Собственный дизайн сохранён')};
 $('deleteTheme').onclick=()=>{const t=activeTheme();if(!customThemes.some(x=>x.id===t.id)){notice('Сначала примените собственный шаблон');return}if(!confirm('Удалить дизайн из библиотеки? Оформление существующих слайдов сохранится.'))return;const next=customThemes.filter(x=>x.id!==t.id);if(!writeArray(templateKey,next)){notice('Не удалось удалить шаблон');return}customThemes=next;syncCustom();notice('Дизайн удалён из библиотеки')};
 function libMsg(t){$('libraryMessage').textContent=t}
-function renderLibrary(){const list=$('libraryList');list.replaceChildren();if(!library.length)list.append(E('p','muted','Пока нет сохранённых копий.'));for(const item of [...library].reverse()){const row=E('div','libraryentry');row.append(E('strong','',item.name));const open=E('button','','Открыть'),remove=E('button','danger','Удалить'),exportBtn=E('button','','JSON');open.onclick=()=>{try{const next=validate(item.project);if(!confirm('Открыть сохранённую копию? Текущий черновик будет заменён.'))return;project=next;selected=0;$('libraryDialog').hidden=true;changed();notice('Открыта копия: '+item.name)}catch(e){libMsg('Не удалось открыть: '+e.message)}};remove.onclick=()=>{if(!confirm('Удалить сохранённую копию?'))return;const next=library.filter(x=>x.id!==item.id);if(!writeArray(libraryKey,next)){libMsg('Не удалось удалить копию');return}library=next;renderLibrary();libMsg('Копия удалена')};exportBtn.onclick=()=>{try{download(JSON.stringify(validate(item.project),null,2),'application/json',item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.json')}catch(e){libMsg(e.message)}};row.append(open,exportBtn,remove);list.append(row)}}
-$('library').onclick=()=>{$('projectName').value=(project.slides[0].heading||'Презентация').slice(0,80);libMsg('');renderLibrary();$('libraryDialog').hidden=false};$('closeLibrary').onclick=()=>$('libraryDialog').hidden=true;
-$('archive').onclick=()=>{const name=$('projectName').value.trim();if(!name){libMsg('Введите название');return}const existing=library.find(x=>x.name===name);if(existing&&!confirm('Заменить сохранённую копию с таким названием?'))return;if(!existing&&library.length>=50){libMsg('Достигнут лимит 50 копий');return}const item={id:existing?.id||uniqueId(),name,project:validate(project),updated:new Date().toISOString()};const next=[...library.filter(x=>x.id!==item.id),item];if(!writeArray(libraryKey,next)){libMsg('Хранилище браузера заполнено или недоступно. Скачайте проект JSON.');return}library=next;renderLibrary();libMsg('Копия сохранена')};
+function libraryFailure(){return libraryStore.status==='conflict'?'Библиотека изменилась в другой вкладке. Закройте и снова откройте «Мои проекты».':libraryStore.status==='invalid'?'Сохранённая библиотека повреждена. Она защищена от перезаписи.':'Хранилище браузера заполнено или недоступно. Скачайте проект JSON.'}
+function renderLibrary(){const list=$('libraryList');list.replaceChildren();if(!library.length)list.append(E('p','muted','Пока нет сохранённых копий.'));for(const item of [...library].reverse()){const row=E('div','libraryentry');row.append(E('strong','',item.name));const open=E('button','','Открыть'),remove=E('button','danger','Удалить'),exportBtn=E('button','','JSON');open.onclick=()=>{try{const next=validate(item.project);if(!confirm('Открыть сохранённую копию? Текущий черновик будет заменён.'))return;project=next;selected=0;$('libraryDialog').hidden=true;changed();notice('Открыта копия: '+item.name)}catch(e){libMsg('Не удалось открыть: '+e.message)}};remove.onclick=()=>{if(!confirm('Удалить сохранённую копию?'))return;const next=library.filter(x=>x.id!==item.id);if(!libraryStore.save(next)){libMsg(libraryFailure());return}library=next;renderLibrary();libMsg('Копия удалена')};exportBtn.onclick=()=>{try{download(JSON.stringify(validate(item.project),null,2),'application/json',item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.json')}catch(e){libMsg(e.message)}};row.append(open,exportBtn,remove);list.append(row)}}
+$('library').onclick=()=>{$('projectName').value=(project.slides[0].heading||'Презентация').slice(0,80);const loaded=libraryStore.reload();library=libraryStore.items;libMsg(loaded?'':libraryFailure());renderLibrary();$('libraryDialog').hidden=false};$('closeLibrary').onclick=()=>$('libraryDialog').hidden=true;
+$('archive').onclick=()=>{const name=$('projectName').value.trim();if(!name){libMsg('Введите название');return}const existing=library.find(x=>x.name===name);if(existing&&!confirm('Заменить сохранённую копию с таким названием?'))return;if(!existing&&library.length>=50){libMsg('Достигнут лимит 50 копий');return}const item={id:existing?.id||uniqueId(),name,project:validate(project),updated:new Date().toISOString()};const next=[...library.filter(x=>x.id!==item.id),item];if(!libraryStore.save(next)){libMsg(libraryFailure());return}library=next;renderLibrary();libMsg('Копия сохранена')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('libraryDialog').hidden=true;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&$('show').hidden){e.preventDefault();$('save').click()}});
 syncCustom();
 
