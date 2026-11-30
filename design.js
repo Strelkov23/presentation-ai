@@ -426,6 +426,17 @@ function textSilhouette(s){
 // Candidates arrive in content-appropriate order and are already checked.
 // Stop as soon as a suitable geometry is found; only inspect further options
 // when repetition would otherwise be excessive.
+// Small coordinate adjustments in imported templates are not a new layout.
+// Compare the quantized text geometry only; different block counts remain
+// distinct. The tight tolerance protects genuinely different reading paths.
+function similarSilhouette(a,b){
+ if(a===b)return true;
+ let x,y;try{x=JSON.parse(a);y=JSON.parse(b)}catch{return false}
+ if(x[0]!=='free'||y[0]!=='free'||x.length!==y.length||x.length<2)return false;
+ return x.slice(1).every((box,i)=>Array.isArray(box)&&Array.isArray(y[i+1])&&box.length===4&&
+  box.every((v,j)=>Number.isFinite(v)&&Math.abs(v-y[i+1][j])<=5));
+}
+window.similarSilhouette=similarSilhouette;
 function chooseRhythmicVisual(options,usage,recent,rhythm){
  let best=null,bestCost=Infinity,index=0;
  // Balanced avoids ABAB; varied also avoids ABCA. A short recent window
@@ -438,7 +449,8 @@ function chooseRhythmicVisual(options,usage,recent,rhythm){
   // Color/decorative aliases must not consume the geometry ranking budget.
   if(inspected.has(key))continue;
   inspected.add(key);
-  const seen=usage.get(key)||0,age=history.indexOf(key);
+  const exact=usage.get(key)||0,near=[...usage].reduce((n,[k,v])=>k!==key&&similarSilhouette(key,k)?n+v:n,0);
+  const seen=exact+near,age=history.findIndex(k=>similarSilhouette(key,k));
   if(age<0&&seen===0)return option;
   const recentCost=age<0?0:(windowSize-age)*(rhythm==='varied'?6:4);
   const cost=recentCost+(rhythm==='varied'?5:3)*Math.min(seen,6)+index;
