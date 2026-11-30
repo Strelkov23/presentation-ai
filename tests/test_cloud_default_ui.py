@@ -79,7 +79,15 @@ with sync_playwright() as pw:
         error=page.evaluate("""async()=>{try{await PresentationHostedAI.status();return ''}catch(e){return e.message}}""")
         assert expected in error,error
     error=page.evaluate("""async()=>{try{await PresentationHostedAI.generate({topic:'Тест',count:5});return ''}catch(e){return e.message}}""")
-    assert 'Лимит запросов' in error,error
+    assert 'ограничил запросы' in error,error
+    # The fallback five-second cooldown must suppress a new inference call.
+    before=len(failures)
+    error=page.evaluate("""async()=>{try{await PresentationHostedAI.chat({question:'Тест',context:'',history:[]});return ''}catch(e){return e.message}}""")
+    assert 'ограничил запросы' in error,error
+    assert len(failures)==before
+    page.wait_for_function("PresentationHostedAI.retrySeconds()===0",timeout=10000)
+    # Force readiness expiry only for this simulated failure sequence.
+    page.evaluate("()=>{const now=Date.now.bind(Date);Date.now=()=>now()+20000}")
     error=page.evaluate("""async()=>{try{await PresentationHostedAI.chat({question:'Тест',context:'',history:[]});return ''}catch(e){return e.message}}""")
     assert 'временно недоступен' in error,error
     answer=page.evaluate("""async()=>await PresentationHostedAI.chat({question:'Тест',context:'',history:[]})""")
