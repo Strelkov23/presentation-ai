@@ -182,7 +182,7 @@ function persist(save=true,typingField=null){
  }
  lastSelected=selected;historyButtons();if(save){if(typingField===null)saveLocal(next);else{typingSaves.push(next);if(!['conflict','invalid','unavailable'].includes(projectStore.status))notice('Сохранение изменений…')}}
 }
-function restore(from,to){typingSession=null;if(!from.length)return;typingSaves.cancel();to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal()}
+function restore(from,to){typingSession=null;if(!from.length)return;typingSaves.cancel();to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal(lastState)}
 $('undo').onclick=()=>restore(history,future);$('redo').onclick=()=>restore(future,history);
 function activeTheme(){return scope==='slide'?themeOf(slide()):project.theme}
 function applyTheme(t){if(scope==='slide')slide().theme={...t};else project.theme={...t};refresh();persist()}
@@ -473,7 +473,16 @@ $('imageFile').onchange=async()=>{
   changed();
  }catch(e){if(serial===imageUploadSerial)notice(e.message||'Не удалось загрузить фото')}
 };
-$('clearImage').onclick=()=>{slide().image='';changed()};$('imageAlt').oninput=()=>{slide().imageAlt=$('imageAlt').value;updateStage();persist()};
+$('clearImage').onclick=()=>{slide().image='';changed()};
+$('imageAlt').addEventListener('blur',endTyping);
+$('imageAlt').oninput=()=>{
+ const s=slide(),value=$('imageAlt').value;
+ if(s.imageAlt===value)return;
+ s.imageAlt=value;
+ if(s.layout==='image')updateStage(true);
+ else if($('slideSearch').value.trim())filterSlideList();
+ persist(true,'imageAlt');
+};
 
 // A metadata field is directly editable on a free canvas only when it maps
 // unambiguously to one visible, editable object. Never edit invisible metadata.
@@ -509,10 +518,14 @@ function syncFieldEditors(){
  }
 }
 function hint(){const l=slide().layout;$('bodylabel').textContent=l==='chart'?'Данные диаграммы':l==='process'||l==='metrics'?'Карточки':'Текст';$('hint').textContent=l==='comparison'?'Заголовок и текст первой колонки, строка --- , затем заголовок и текст второй колонки.':l==='chart'?'Строка: категория | число. До 7 строк.':l==='process'||l==='metrics'?'Строка: заголовок | пояснение. До 4 карточек.':l==='body'?'Каждая строка — отдельный тезис. До 8 строк.':l==='free'?'Поля связаны с видимым текстом только при однозначном совпадении. Сложные блоки редактируйте на холсте.':'Введите текст.';syncFieldEditors();}
-function refresh(){
- // Navigation without a document edit must update the undo anchor. A refresh
- // following a mutation must keep the previous anchor until persist records it.
- if(selected!==lastSelected){endTyping();if(JSON.stringify(project)===lastState)lastSelected=selected;}
+function refresh(committing=false){
+ // Navigation alone must update the undo anchor. changed() already calls
+ // persist synchronously: avoid a second full serialization and an obsolete
+ // queued save when the edit also changes the selected slide.
+ if(selected!==lastSelected){
+  if(committing)typingSession=null;
+  else{endTyping();if(JSON.stringify(project)===lastState)lastSelected=selected;}
+ }
  $('size').value=validSize(slide().size);$('imageSide').value=slide().imageSide||'left';$('imageAlt').value=slide().imageAlt||'';$('clearImage').disabled=!slide().image;for(const k of ['layout','kicker','heading','body','source','notes'])$(k).value=slide()[k];hint();themePanel();updateStage()}
 for(const k of ['kicker','heading','body','source','notes']){
  const input=$(k);
@@ -535,7 +548,7 @@ for(const k of ['kicker','heading','body','source','notes']){
  });
 }$('layout').onchange=()=>{slide().layout=$('layout').value;if(slide().layout!=='free')delete slide().cover;hint();updateStage();persist()};for(const k of ['bg','fg','ac','font','style'])$(k).addEventListener('input',()=>applyTheme({...activeTheme(),[k]:$(k).value,id:'custom',name:'Свой дизайн'}));
 $('size').onchange=()=>{slide().size=validSize($('size').value);changed()};$('imageSide').onchange=()=>{slide().imageSide=$('imageSide').value;changed()};
-function changed(){refresh();persist()}
+function changed(){refresh(true);persist()}
 $('add').onclick=()=>{if(project.slides.length>=100)return;project.slides.splice(++selected,0,blank());changed()};$('copy').onclick=()=>{if(project.slides.length>=100)return;const s=JSON.parse(JSON.stringify(slide()));project.slides.splice(++selected,0,s);changed()};$('remove').onclick=()=>{if(project.slides.length>1&&confirm('Удалить текущий слайд?')){project.slides.splice(selected,1);selected=Math.min(selected,project.slides.length-1);changed()}};function move(dir){const n=selected+dir;if(n<0||n>=project.slides.length)return;[project.slides[n],project.slides[selected]]=[project.slides[selected],project.slides[n]];selected=n;changed()}$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);$('new').onclick=()=>{if(confirm('Создать новый проект? Текущий будет заменён.')){project={version:4,theme:{...project.theme},slides:[{...blank(),layout:'title',heading:'Новая презентация'}]};selected=0;changed()}};
 function download(data,type,name){const url=URL.createObjectURL(new Blob([data],{type})),a=E('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}function filename(){return (project.slides[0].heading||'presentation').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,80)||'presentation'}$('save').onclick=()=>download(JSON.stringify(project,null,2),'application/json',filename()+'.json');$('import').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;const before=JSON.stringify(project);try{if(f.size>110e6)throw Error('Файл слишком большой');const next=validate(JSON.parse(await f.text()));if(JSON.stringify(project)!==before){notice('Проект изменился во время чтения файла. Откройте файл заново, чтобы не потерять правки.');return}if(confirm('Заменить текущий проект открытым файлом?')){project=next;selected=0;changed()}}catch(e){alert('Не удалось открыть: '+e.message)}finally{$('file').value=''}};
 for(const id of ['gradientMode','gradientEnd'])$(id).addEventListener('change',()=>{const t=activeTheme(),mode=$('gradientMode').value;applyTheme(validTheme({...t,id:'custom',name:'Свой дизайн',gradient:mode,gradientEnd:$('gradientEnd').value}))});
