@@ -131,8 +131,55 @@ function createBrowserKnowledge(storage=null){
   }
   return hits.sort((a,b)=>b.score-a.score||b.matched_terms-a.matched_terms||a.doc_id.localeCompare(b.doc_id)||a.position-b.position).slice(0,24);
  }
+ // Build a bounded context from ranked excerpts. Prefer diverse documents
+ // among matching results, without replacing existing user material.
+ function context({query,material='',expanded=false,doc_ids,slide_count=5}={}){
+  if(typeof material!=='string'||material.length>20000)throw Error('Материал превышает 20 000 символов.');
+  const hits=search({query,expanded,doc_ids}),limit=Math.min(10,Math.max(3,Number.isInteger(slide_count)?Math.ceil(slide_count/2):3));
+  const distinct=new Set(),first=[],rest=[];
+  for(const hit of hits){if(distinct.has(hit.doc_id))rest.push(hit);else{distinct.add(hit.doc_id);first.push(hit)}}
+  const sources=[],seen=new Set();let next=material,duplicates=0;
+  for(const hit of [...first,...rest]){
+   if(sources.length>=limit)break;
+   const key=hit.body.trim().replace(/\s+/gu,' ');
+   if(seen.has(key)||next.includes(hit.body)){duplicates++;continue}
+   const plan=planSourceInsertion(next,[hit],new Set([0]));
+   if(!plan.added){duplicates+=plan.duplicate;continue}
+   next=plan.material;seen.add(key);sources.push(hit);
+  }
+  return {material:next,sources,found:hits.length,duplicate_fragments:duplicates,characters:next.length};
+ }
+ // Local chat search returns exact excerpts only. It never fabricates an
+ // answer or sends document contents to an inference provider.
+ function excerpts({query,doc_ids}={}){
+  if(!Array.isArray(doc_ids)||!doc_ids.length)throw Error('Выберите документы для поиска.');
+  const words=tokens(query),hits=search({query,expanded:true,doc_ids}),out=[],seen=new Set();
+  for(const hit of hits){
+   if(out.length>=4)break;
+   const body=hit.body;let best='';
+   const segments=body.match(/[^\n.!?…]+(?:[.!?…]+(?=\s|$)|$)/gu)||[];
+   let score=-1;
+   for(const segment of segments){
+    const q=segment.trim();if(q.length<12||q.length>180)continue;
+    const bag=tokens(q),n=words.filter(w=>bag.some(v=>v===w||w.length>=6&&v.slice(0,5)===w.slice(0,5))).length;
+    if(n>score){best=q;score=n}
+   }
+   if(!best||score===0){
+    const matches=[...body.matchAll(/[\p{L}\p{N}]+/gu)];
+    const match=matches.find(m=>{const v=tokens(m[0])[0]||'';return words.some(w=>v===w||w.length>=6&&v.slice(0,5)===w.slice(0,5))});
+    let start=Math.max(0,(match?.index||0)-45);
+    if(start){const boundary=body.indexOf(' ',start);if(boundary>=start&&boundary<(match?.index||0))start=boundary+1}
+    let end=Math.min(body.length,start+180);
+    if(end<body.length){const boundary=body.lastIndexOf(' ',end);if(boundary>start+80)end=boundary;else if(/[\uD800-\uDBFF]/u.test(body[end-1]))end--}
+    best=body.slice(start,end).trim();
+   }
+   if(best.length<12||best.length>180||!body.includes(best)||seen.has(best))continue;
+   seen.add(best);out.push({id:'K'+(out.length+1),name:hit.name,location:hit.location,position:hit.position,quote:best});
+  }
+  return out;
+ }
  function remove(id){checkStorage();if(!docs.has(id))return false;const next=new Map(docs);next.delete(id);commit(next);return true}
- return {add,list:()=>{checkStorage();return [...docs.values()].map(meta)},search,remove,setRemember,eraseAll,state,externalChange,storageKey:STORAGE};
+ return {add,list:()=>{checkStorage();return [...docs.values()].map(meta)},search,context,excerpts,remove,setRemember,eraseAll,state,externalChange,storageKey:STORAGE};
 }
 let documentStorage=null;
 if(!local){try{documentStorage=window.localStorage}catch{}}
@@ -142,6 +189,7 @@ async function browserCall(path,payload){
  if(path==='list')return {documents:browserKnowledge.list()};
  if(path==='delete'){browserKnowledge.remove(payload.id);return {ok:true}}
  if(path==='search')return {results:browserKnowledge.search(payload)};
+ if(path==='context')return browserKnowledge.context(payload);
  throw Error('Эта функция доступна только в локальном редакторе.');
 }
 async function call(path,payload){if(!local)return browserCall(path,payload);const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
@@ -268,17 +316,17 @@ by('kbApply').onclick=()=>{
 // Explicit opt-in; route both generation buttons through source retrieval without changing the existing generators.
 let preparing=false;
 const auto=by('kbAuto'), autoStatus=by('kbAutoStatus');
-if(!local){auto.disabled=true;autoStatus.textContent='Автоподбор доступен при запуске server.py.'}
+if(!local){auto.disabled=false;autoStatus.textContent='Автоподбор по вашим документам в браузере. Перед использованием покажем выбранные выдержки.';const hint=auto.closest('label')?.nextElementSibling;if(hint)hint.textContent='Для выжимки или ИИ. Существующий текст сохраняется; выбранные выдержки нужно подтвердить.';}
 for(const id of ['make','makeai']){
  const button=by(id),original=button.onclick;
  button.onclick=async function(){
   if(!auto.checked)return original.call(button);
   if(preparing||window.creationImagesBusy)return;
-  if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или локальный ИИ.';return}
+  if(by('genmode').value==='rules'){autoStatus.textContent='Для автоподбора выберите краткую выжимку или ИИ.';return}
   const query=resolveTopic(),material=by('material'),before=material.value;
   if(!query){autoStatus.textContent='Введите тему или исходный текст.';return}
   const state=()=>JSON.stringify([by('topic').value,material.value,by('genmode').value,by('genTheme').value,by('genArt').value,by('genRhythm').value,by('genGradient').value,by('count').value,by('audience').value,by('genTask').value,by('genTerms').value,by('genGenre').value,by('aimodel').value,by('creationImages').value,by('creationImageCount').value,by('creationImageDistribution').value,by('creationImageStyle').value,by('creationImageShape').value,by('creationImageComposition').value,by('autoFinish').checked,by('genProof').checked,by('genIcons').checked,auto.checked,by('kbExpanded').checked,by('kbSemantic').checked,scopeIds(),window.PresentationTemplateGeometry?.generationToken?.()||[],project]);
-  const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в локальной базе…';
+  const snapshot=state();preparing=true;button.disabled=true;autoStatus.textContent='Поиск источников в вашей базе…';
   let proceed=false;
   try{
    const d=await call('context',{query,material:before,expanded:by('kbExpanded').checked,semantic:by('kbSemantic').checked,slide_count:Number(by('count').value),...scopeRequest()});
@@ -295,7 +343,8 @@ for(const id of ['make','makeai']){
     const references=d.sources.map(f=>f.name+' · '+f.doc_id.slice(0,10)+(f.location?' · '+f.location:'')+' · фрагмент '+f.position);
     const summary='Подобрано фрагментов: '+d.sources.length+'; документов: '+docs.size+'.'+(d.duplicate_fragments?' Пропущено одинаковых фрагментов: '+d.duplicate_fragments+'.':'')+'\n'+references.join('\n')+'\nИтоговый объём: '+d.characters+' символов.';
     autoStatus.textContent=summary;
-    if(!confirm(summary+'\n\nИспользовать эти источники?')){autoStatus.textContent='Подбор отменён. Материал не изменён.';return}
+    const preview=local?'': '\n\nВыдержки:\n'+d.sources.map(f=>f.name+'\n'+f.body).join('\n\n');
+    if(!confirm(summary+preview+'\n\nИспользовать эти источники?')){autoStatus.textContent='Подбор отменён. Материал не изменён.';return}
     material.value=d.material;material.dispatchEvent(new Event('input',{bubbles:true}));
     if(!by('topic').value.trim()){by('topic').value=query;by('topic').dispatchEvent(new Event('input',{bubbles:true}))}
     proceed=true;
