@@ -17,6 +17,10 @@ on:
         description: 'Deploy private pilot (requires configured Cloudflare account and secrets)'
         type: boolean
         default: false
+      verify_only:
+        description: 'Check an already deployed Worker without deployment or model calls; select expected editor and public access modes below'
+        type: boolean
+        default: false
       smoke:
         description: 'Run real AI smoke test on configured private pilot (up to 5 model calls; may incur charges)'
         type: boolean
@@ -74,7 +78,7 @@ jobs:
         run: npx --yes wrangler@4.169.0 deploy --dry-run --outdir ../cloud-dry-run
   deploy:
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && !inputs.verify_only && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: cloud-pilot
@@ -161,9 +165,31 @@ jobs:
           name: verified-public-cloud-config
           path: public-config/
           if-no-files-found: error
+  verify-existing:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only && !inputs.deploy && !inputs.smoke && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: cloud-pilot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify existing private site and external API without inference
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+          EDITOR_PILOT: ${{ inputs.editor_pilot }}
+          EDITOR_API_TOKEN: ${{ secrets.EDITOR_API_TOKEN }}
+          PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
+        run: |
+          python deployment/cloudflare/verify_pilot.py
+          python deployment/cloudflare/verify_external.py
   smoke:
     needs: [validate, deploy]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke && !inputs.verify_only && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: cloud-pilot
