@@ -4,6 +4,7 @@ Does not deploy, register a domain, obtain certificates or start a service.
 """
 import argparse
 import hashlib
+import json
 import tarfile
 import re
 import shutil
@@ -58,8 +59,20 @@ def stage_konva(stage, archive, root):
                     ('konva.min.js','konva-prototype.js','konva-editor-ui.js'))
     index.write_text(html.replace(anchor,anchor+scripts),encoding='utf-8')
 
-def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None):
+def checked_api_origin(origin):
+    # Match the strict browser transport contract. Do not silently normalize
+    # a path, trailing slash, user information, IP literal or port.
+    validated = checked_origin(origin)
+    if origin != validated or not re.match(r'[a-z]', validated.rsplit('.',1)[-1]):
+        raise ValueError('Specify an exact HTTPS API origin with a DNS hostname.')
+    return validated
+
+def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, api_origin=None):
     origin = checked_origin(origin)
+    if api_origin is not None:
+        if not enable_ai:
+            raise ValueError('An external API origin requires explicit --enable-ai.')
+        api_origin = checked_api_origin(api_origin)
     target = Path(destination).resolve()
     root = Path(root).resolve()
     if target.exists() or target == root or target in root.parents:
@@ -76,7 +89,10 @@ def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None):
             if name in ('index.html','about.html','sitemap.xml'):
                 dest.write_text(source.read_text(encoding='utf-8').replace(CURRENT,origin+'/'),encoding='utf-8')
             elif name == 'hosted-config.js':
-                dest.write_text('window.PRESENTATION_HOSTED_CONFIG=Object.freeze({enabled:'+str(bool(enable_ai)).lower()+'});\n',encoding='utf-8')
+                config = '{enabled:'+str(bool(enable_ai)).lower()
+                if api_origin is not None:
+                    config += ',apiOrigin:'+json.dumps(api_origin,ensure_ascii=True)
+                dest.write_text('window.PRESENTATION_HOSTED_CONFIG=Object.freeze('+config+'});\n',encoding='utf-8')
             else:
                 shutil.copyfile(source,dest)
         if konva_archive is not None:stage_konva(stage,konva_archive,root)
@@ -96,7 +112,8 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--origin',required=True)
     parser.add_argument('--output',required=True)
-    parser.add_argument('--enable-ai',action='store_true',help='Only after the same-origin hosted gateway passes deployment checks.')
+    parser.add_argument('--enable-ai',action='store_true',help='Only after the hosted gateway passes deployment and access checks.')
     parser.add_argument('--konva-archive',type=Path,help='Optional exact npm tarball konva@10.11.0 for a separate advanced-editor build.')
+    parser.add_argument('--api-origin',help='Optional verified HTTPS inference origin; no credentials or paths.')
     args=parser.parse_args()
-    print(build(args.output,args.origin,args.enable_ai,konva_archive=args.konva_archive))
+    print(build(args.output,args.origin,args.enable_ai,konva_archive=args.konva_archive,api_origin=args.api_origin))
