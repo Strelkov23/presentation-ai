@@ -890,7 +890,49 @@ $('make').onclick=async()=>{if(window.creationImagesBusy)return;const material=$
  }catch(e){$('genmsg').textContent=e.message}};
 document.addEventListener('keydown',e=>{if($('show').hidden&&!$('gen').hidden&&e.key==='Escape')$('gen').hidden=true});$('pdf').onclick=()=>{$('printdeck').replaceChildren(...project.slides.map(renderSlide));window.print()};
 const col=h=>h.slice(1).toUpperCase();
-function imageFit(data,x,y,w,h){const raw=atob(data.split(',')[1]),byte=i=>raw.charCodeAt(i),u16=i=>byte(i)*256+byte(i+1),u32=i=>u16(i)*65536+u16(i+2);let iw=0,ih=0;if(data.startsWith('data:image/png')){iw=u32(16);ih=u32(20)}else{let i=2;while(i+8<raw.length){if(byte(i)!==255){i++;continue}while(byte(i)===255)i++;const marker=byte(i++);if(marker===0xda||marker===0xd9)break;if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){ih=u16(i+3);iw=u16(i+5);break}const len=u16(i);if(!len||len<2)break;i+=len}}if(!(iw>0&&ih>0))return {x,y,w,h};const k=Math.min(w/iw,h/ih),nw=iw*k,nh=ih*k;return{x:x+(w-nw)/2,y:y+(h-nh)/2,w:nw,h:nh}}
+// Read dimensions only from a valid PNG header or bounded JPEG segments.
+function imageDimensions(data,cache){
+ if(cache?.has(data))return cache.get(data);
+ let result=null;
+ try{
+  const [type,encoded]=String(data).split(',');
+  if(type==='data:image/png;base64'||type==='data:image/jpeg;base64'){
+   const raw=atob(type==='data:image/png;base64'?encoded.slice(0,32):encoded);
+   const byte=i=>raw.charCodeAt(i),u16=i=>byte(i)*256+byte(i+1),u32=i=>u16(i)*65536+u16(i+2);
+   let iw=0,ih=0;
+   if(type==='data:image/png;base64'){
+    if(raw.length>=24&&[137,80,78,71,13,10,26,10].every((v,i)=>byte(i)===v)&&u32(8)===13&&raw.slice(12,16)==='IHDR'){iw=u32(16);ih=u32(20)}
+   }else if(byte(0)===255&&byte(1)===216){
+    let i=2;
+    while(i+1<raw.length){
+     if(byte(i++)!==255)break;
+     while(i<raw.length&&byte(i)===255)i++;
+     const marker=byte(i++);
+     if(marker===0xda||marker===0xd9||marker===0||!Number.isFinite(marker))break;
+     if(marker===1||marker>=0xd0&&marker<=0xd7)continue;
+     if(i+2>raw.length)break;
+     const len=u16(i);if(len<2||i+len>raw.length)break;
+     if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){
+      if(len>=8){ih=u16(i+3);iw=u16(i+5)}break;
+     }
+     i+=len;
+    }
+   }
+   if(Number.isSafeInteger(iw)&&Number.isSafeInteger(ih)&&iw>0&&ih>0&&iw<=100000&&ih<=100000)result={iw,ih};
+  }
+ }catch{/* Invalid base64 or missing header. */}
+ if(cache)cache.set(data,result);
+ return result;
+}
+function imageFit(data,x,y,w,h,cache){
+ const size=imageDimensions(data,cache);
+ if(!size){
+  if(cache)throw Error('Не удалось определить размеры изображения. Замените повреждённую фотографию перед экспортом.');
+  return {x,y,w,h};
+ }
+ const {iw,ih}=size,k=Math.min(w/iw,h/ih),nw=iw*k,nh=ih*k;
+ return {x:x+(w-nw)/2,y:y+(h-nh)/2,w:nw,h:nh};
+}
 
 // Explicit font sizes make export safer in viewers that ignore OOXML autofit.
 let exportMeasureContext=null;
@@ -980,14 +1022,14 @@ function exportFontWarning(text,actual,preferred,role='body'){
  function roleName(r){return {footer:'нижняя подпись',label:'метка',heading:'заголовок',body:'основной текст'}[r]||'текст'}
 }
 // Optional diagnostics follow the actual native export decisions.
-function makePptx(diagnostics=[]){const ppt=new PptxGenJS();ppt.layout='LAYOUT_WIDE';ppt.author='Presentation AI';ppt.subject='Автономная студия презентаций';ppt.title=project.slides[0].heading;const backgrounds=new Map();for(const [i,s] of project.slides.entries()){const t=themeOf(s);const base={fontFace:t.font,color:col(t.fg),margin:0,breakLine:false};const accent=col(t.ac);const p=ppt.addSlide();const warn=message=>{if(message&&!diagnostics.some(r=>r.slide===i+1&&r.message===message))diagnostics.push({slide:i+1,message})};if(hasGradient(t)){const key=[t.bg,t.gradientEnd,t.gradient].join('|');if(!backgrounds.has(key))backgrounds.set(key,gradientPng(t));p.background={data:backgrounds.get(key)}}else p.background={color:col(t.bg)};const text=(v,x,y,w,h,opt={})=>{
+function makePptx(diagnostics=[]){const ppt=new PptxGenJS();ppt.layout='LAYOUT_WIDE';ppt.author='Presentation AI';ppt.subject='Автономная студия презентаций';ppt.title=project.slides[0].heading;const backgrounds=new Map(),pictureSizes=new Map();for(const [i,s] of project.slides.entries()){const t=themeOf(s);const base={fontFace:t.font,color:col(t.fg),margin:0,breakLine:false};const accent=col(t.ac);const p=ppt.addSlide();const warn=message=>{if(message&&!diagnostics.some(r=>r.slide===i+1&&r.message===message))diagnostics.push({slide:i+1,message})};if(hasGradient(t)){const key=[t.bg,t.gradientEnd,t.gradient].join('|');if(!backgrounds.has(key))backgrounds.set(key,gradientPng(t));p.background={data:backgrounds.get(key)}}else p.background={color:col(t.bg)};const text=(v,x,y,w,h,opt={})=>{
  const preferred=Math.round((opt.fontSize||18)*validSize(s.size)/100),fitted=exportTextFit(v,w,h,preferred,t.font,!!opt.bold,opt),actual=fitted.size;
  if(String(v).trim()&&!fitted.fits)warn('Текст может не поместиться даже при 8 pt. Разделите или сократите блок.');
  const role=y>=7?'footer':(v===s.heading?'heading':v===s.kicker?'label':'body');
  warn(exportFontWarning(v,actual,preferred,role));
  p.addText(String(v),{...base,x,y,w,h,fit:'shrink',valign:'mid',...opt,fontSize:actual});
- };const rect=(x,y,w,h,fill,line)=>p.addShape(ppt.ShapeType.rect,{x,y,w,h,fill:fill?{color:fill}:{color:col(t.bg),transparency:100},line:line?{color:line,width:1}:{color:fill||col(t.bg),transparency:100}});if(t.style==='frame')rect(.16,.16,13.01,7.18,null,accent);if(t.style==='stripe')rect(0,0,.24,7.5,accent);if(s.layout==='free'){exportFree(p,ppt,s,t,warn);if(s.notes)p.addNotes(s.notes);continue}let y;if(s.layout==='title'){text(s.kicker,.69,.65,11.9,.36,{fontSize:12,color:accent,bold:true});text(s.heading,.69,1.35,11.85,2.95,{fontSize:48,bold:true,valign:'mid'});rect(.69,4.52,1.25,.075,accent);y=4.83;}else{if(s.kicker)text(s.kicker,.69,.48,11.9,.38,{fontSize:12,color:accent,bold:true});text(s.heading,.69,.94,11.85,1.12,{fontSize:32,bold:true});rect(.69,2.17,.9,.07,accent);y=2.43;}
-const fallback=layoutFallbackReason(s);if(fallback){warn(fallback);text(s.body,.69,y,11.7,Math.max(.6,6.65-y),{fontSize:20,valign:'top'});}else if(s.layout==='body'){const l=lines(s.body).slice(0,8);const h=Math.min(1.35,(6.72-y)/Math.max(1,l.length)),gap=Math.min(.13,h*.12);l.forEach((v,j)=>{p.addShape(ppt.ShapeType.ellipse,{x:.73,y:y+j*h+.20,w:.10,h:.10,fill:{color:accent},line:{color:accent}});text(v,.98,y+j*h,11.5,h-gap,{fontSize:l.length<=3?24:20,valign:'top'})})}else if(s.layout==='metrics'||s.layout==='process'){const arr=pairs(s.body).slice(0,4),w=(11.9-(Math.max(1,arr.length)-1)*.18)/Math.max(1,arr.length);arr.forEach(([a,b],j)=>{const x=.69+j*(w+.18);rect(x,y+.28,w,2.4,null,accent);text(a,x+.18,y+.48,w-.36,.68,{fontSize:26,bold:true,color:accent});text(b,x+.18,y+1.23,w-.36,1.12,{fontSize:16,valign:'top'})})}else if(s.layout==='comparison'){comparisonData(s.body).forEach(([a,b],j)=>{const x=.69+j*6.08;rect(x,y+.12,5.84,Math.max(.5,6.65-y-.12),null,accent);text(a,x+.2,y+.3,5.44,.55,{fontSize:23,bold:true,color:accent});text(b,x+.2,y+1,5.44,Math.max(.5,5.5-y),{fontSize:18,valign:'top'})})}else if(s.layout==='chart'){exportBarChart(p,ppt,s,t,y)}else if(s.layout==='image'){const right=s.imageSide==='right';if(s.image)p.addImage({data:s.image,altText:s.imageAlt||'Иллюстрация',...imageFit(s.image,right?5.5:.69,y+.15,7.0,Math.max(.5,6.73-y-.15))});text(s.body,right?.69:7.95,y+.18,4.55,Math.max(.5,6.6-y),{fontSize:19,valign:'top'});}else{text(s.body,.69,y,11.7,Math.max(.6,6.65-y),{fontSize:s.layout==='quote'?31:22,bold:s.layout==='quote',valign:'top'})}text(s.source,.69,7.02,11,.22,{fontSize:9});text(String(i+1).padStart(2,'0'),12,7.02,.58,.22,{fontSize:10,align:'right'});if(s.notes)p.addNotes(s.notes)}return ppt}
+ };const rect=(x,y,w,h,fill,line)=>p.addShape(ppt.ShapeType.rect,{x,y,w,h,fill:fill?{color:fill}:{color:col(t.bg),transparency:100},line:line?{color:line,width:1}:{color:fill||col(t.bg),transparency:100}});if(t.style==='frame')rect(.16,.16,13.01,7.18,null,accent);if(t.style==='stripe')rect(0,0,.24,7.5,accent);if(s.layout==='free'){exportFree(p,ppt,s,t,warn,pictureSizes);if(s.notes)p.addNotes(s.notes);continue}let y;if(s.layout==='title'){text(s.kicker,.69,.65,11.9,.36,{fontSize:12,color:accent,bold:true});text(s.heading,.69,1.35,11.85,2.95,{fontSize:48,bold:true,valign:'mid'});rect(.69,4.52,1.25,.075,accent);y=4.83;}else{if(s.kicker)text(s.kicker,.69,.48,11.9,.38,{fontSize:12,color:accent,bold:true});text(s.heading,.69,.94,11.85,1.12,{fontSize:32,bold:true});rect(.69,2.17,.9,.07,accent);y=2.43;}
+const fallback=layoutFallbackReason(s);if(fallback){warn(fallback);text(s.body,.69,y,11.7,Math.max(.6,6.65-y),{fontSize:20,valign:'top'});}else if(s.layout==='body'){const l=lines(s.body).slice(0,8);const h=Math.min(1.35,(6.72-y)/Math.max(1,l.length)),gap=Math.min(.13,h*.12);l.forEach((v,j)=>{p.addShape(ppt.ShapeType.ellipse,{x:.73,y:y+j*h+.20,w:.10,h:.10,fill:{color:accent},line:{color:accent}});text(v,.98,y+j*h,11.5,h-gap,{fontSize:l.length<=3?24:20,valign:'top'})})}else if(s.layout==='metrics'||s.layout==='process'){const arr=pairs(s.body).slice(0,4),w=(11.9-(Math.max(1,arr.length)-1)*.18)/Math.max(1,arr.length);arr.forEach(([a,b],j)=>{const x=.69+j*(w+.18);rect(x,y+.28,w,2.4,null,accent);text(a,x+.18,y+.48,w-.36,.68,{fontSize:26,bold:true,color:accent});text(b,x+.18,y+1.23,w-.36,1.12,{fontSize:16,valign:'top'})})}else if(s.layout==='comparison'){comparisonData(s.body).forEach(([a,b],j)=>{const x=.69+j*6.08;rect(x,y+.12,5.84,Math.max(.5,6.65-y-.12),null,accent);text(a,x+.2,y+.3,5.44,.55,{fontSize:23,bold:true,color:accent});text(b,x+.2,y+1,5.44,Math.max(.5,5.5-y),{fontSize:18,valign:'top'})})}else if(s.layout==='chart'){exportBarChart(p,ppt,s,t,y)}else if(s.layout==='image'){const right=s.imageSide==='right';if(s.image)p.addImage({data:s.image,altText:s.imageAlt||'Иллюстрация',...imageFit(s.image,right?5.5:.69,y+.15,7.0,Math.max(.5,6.73-y-.15),pictureSizes)});text(s.body,right?.69:7.95,y+.18,4.55,Math.max(.5,6.6-y),{fontSize:19,valign:'top'});}else{text(s.body,.69,y,11.7,Math.max(.6,6.65-y),{fontSize:s.layout==='quote'?31:22,bold:s.layout==='quote',valign:'top'})}text(s.source,.69,7.02,11,.22,{fontSize:9});text(String(i+1).padStart(2,'0'),12,7.02,.58,.22,{fontSize:10,align:'right'});if(s.notes)p.addNotes(s.notes)}return ppt}
 $('pptx').onclick=async()=>{const b=$('pptx');b.disabled=true;notice('Формирование PowerPoint…');try{if(typeof PptxGenJS==='undefined')throw Error('Отсутствует локальная библиотека экспорта');const diagnostics=[],snapshot=JSON.stringify(project),ppt=makePptx(diagnostics);
  if(diagnostics.length){
   const summary=diagnostics.slice(0,10).map(r=>'Слайд '+r.slide+': '+r.message).join('\n');
