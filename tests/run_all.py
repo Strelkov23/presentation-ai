@@ -58,13 +58,18 @@ def check_executed(kind, log, junit_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pattern', default='test_*.py')
+    parser.add_argument('--pattern', action='append', help='Repeat to run the union of matching test files; defaults to test_*.py')
     parser.add_argument('--timeout', type=int, default=240)
     parser.add_argument('--output', type=Path, default=ROOT/'test-results')
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error('timeout must be positive')
-    files = sorted((ROOT/'tests').glob(args.pattern))
+    patterns = args.pattern or ['test_*.py']
+    groups = [sorted((ROOT/'tests').glob(pattern)) for pattern in patterns]
+    for pattern, matches in zip(patterns, groups):
+        if not matches:
+            parser.error('no tests matched: ' + pattern)
+    files = sorted({path for matches in groups for path in matches})
     if not files:
         parser.error('no tests matched')
     output = args.output.resolve()
