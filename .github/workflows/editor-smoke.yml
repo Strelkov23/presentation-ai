@@ -5,6 +5,9 @@ on:
     paths:
       - '*.js'
       - 'index.html'
+      - 'about.html'
+      - 'favicon.svg'
+      - 'sitemap.xml'
       - 'tests/**'
       - '.github/workflows/editor-smoke.yml'
   workflow_dispatch:
@@ -62,7 +65,8 @@ jobs:
             --pattern test_document_shared_budget.py \
             --pattern test_assistant_selected_context.py \
             --pattern test_cloud_default_ui.py \
-            --pattern test_pptx_image_geometry.py
+            --pattern test_pptx_image_geometry.py \
+            --pattern test_public_seo.py
       - name: Report
         if: always()
         uses: actions/upload-artifact@v4
