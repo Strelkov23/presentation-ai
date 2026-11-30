@@ -50,7 +50,7 @@ function allocateDocumentMaterial(original,entries,cap=20000){
    // Never leave an incomplete table row or source marker. For prose use
    // the last available word boundary, avoiding a cut surrogate pair.
    const last=excerpt.lastIndexOf('\n'),line=raw.slice(last+1,raw.indexOf('\n',v.budget)<0?raw.length:raw.indexOf('\n',v.budget));
-   if(line.includes('|')||/^\s*\[(?:Источник|Страница|Лист)\b/iu.test(line)||/^\s*\[/u.test(line))excerpt=last<0?'':excerpt.slice(0,last);
+   if((line.includes('|')||/^\s*\[/u.test(line))&&!/[\r\n]/u.test(raw[v.budget]||''))excerpt=last<0?'':excerpt.slice(0,last);
    else if(!/\s/u.test(raw[v.budget]||'')&&!/\s/u.test(excerpt.at(-1)||'')){
     const boundary=excerpt.search(/\s+\S*$/u);excerpt=boundary>=0?excerpt.slice(0,boundary):'';
    }
