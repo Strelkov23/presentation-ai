@@ -219,6 +219,21 @@ export function editorAccess(env){
     typeof token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(token)||token===env.PILOT_PASSWORD)return null;
  return {origin,token};
 }
+// Public beta is a separate, fail-closed operator opt-in. Origin is only
+// a browser boundary, not a user identity. Never trust X-Forwarded-For.
+export function publicBeta(env){
+ const limit=Number(env.PUBLIC_DAILY_CALLS),global=Number(env.DAILY_CALLS);
+ return env.PUBLIC_EDITOR_BETA==='true'&&env.EDITOR_ORIGIN==='https://strelkov23.github.io'&&
+  /^\d+$/.test(env.PUBLIC_DAILY_CALLS||'')&&Number.isInteger(limit)&&limit>=1&&limit<=Math.min(20,global-1)?{origin:env.EDITOR_ORIGIN,limit}:null;
+}
+async function publicClient(req,env){
+ const ip=req.headers.get('CF-Connecting-IP')||'';
+ if(ip.length>45||!/^(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9a-f:]+)$/i.test(ip)||(!ip.includes('.')&&!ip.includes(':')))return null;
+ const day=new Date().toISOString().slice(0,10),encoder=new TextEncoder();
+ const key=await crypto.subtle.importKey('raw',encoder.encode(env.PILOT_PASSWORD),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode('public-beta:'+day+':'+ip.toLowerCase())));
+ return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+}
 async function equalSecret(candidate,expected){
  const bytes=v=>new TextEncoder().encode(v);
  const [a,b]=await Promise.all([crypto.subtle.digest('SHA-256',bytes(candidate)),crypto.subtle.digest('SHA-256',bytes(expected))]);
@@ -242,7 +257,15 @@ export class DailyQuota{
  constructor(ctx){this.ctx=ctx}
  async fetch(req){
   if(req.method!=='POST')return new Response(null,{status:405});
-  const limit=Number(await req.text());
+  const raw=await req.text();
+  let anonymous=null;
+  if(new URL(req.url).pathname==='/reserve-public'){
+   try{anonymous=JSON.parse(raw)}catch{return new Response(null,{status:400})}
+   if(!isObject(anonymous)||!Number.isInteger(anonymous.publicLimit)||anonymous.publicLimit<1||
+      anonymous.publicLimit>20||typeof anonymous.client!=='string'||!/^[a-f0-9]{64}$/.test(anonymous.client))return new Response(null,{status:400});
+  }
+  const limit=anonymous?anonymous.limit:Number(raw);
+  if(anonymous&&anonymous.publicLimit>=limit)return new Response(null,{status:400});
   if(!Number.isInteger(limit)||limit<1||limit>100)return new Response(null,{status:400});
   const day=new Date().toISOString().slice(0,10);
   const granted=await this.ctx.storage.transaction(async txn=>{
@@ -252,6 +275,17 @@ export class DailyQuota{
    if(old!==undefined&&(!isObject(old)||typeof old.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(old.day)||old.day>day||!Number.isSafeInteger(old.used)||old.used<0))return 'invalid';
    const used=old?.day===day?old.used:0;
    if(used>=limit)return 'limit';
+   if(anonymous){
+    const previous=await txn.get('public-daily');
+    if(previous!==undefined&&(!isObject(previous)||typeof previous.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(previous.day)||previous.day>day||
+      !Number.isSafeInteger(previous.used)||previous.used<0||previous.used>20||!isObject(previous.clients)||
+      Object.keys(previous.clients).length>20||Object.entries(previous.clients).some(([k,v])=>!/^[a-f0-9]{64}$/.test(k)||!isObject(v)||!Number.isInteger(v.used)||v.used<1||v.used>2||!Number.isSafeInteger(v.last)||v.last<0)||
+      Object.values(previous.clients).reduce((n,v)=>n+v.used,0)!==previous.used))return 'invalid';
+    const current=previous?.day===day?previous:{day,used:0,clients:{}};
+    const client=current.clients[anonymous.client],now=Date.now();
+    if(current.used>=anonymous.publicLimit||client&&(client.used>=2||now-client.last<30000))return 'limit';
+    await txn.put('public-daily',{day,used:current.used+1,clients:{...current.clients,[anonymous.client]:{used:(client?.used||0)+1,last:now}}});
+   }
    await txn.put('daily',{day,used:used+1});return 'granted';
   });
   return new Response(null,{status:granted==='granted'?204:granted==='limit'?429:503});
@@ -260,8 +294,8 @@ export class DailyQuota{
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(!configured(env)||url.origin!==env.PUBLIC_ORIGIN)return error(503,'Облачный пилот не настроен.');
- const external=editorAccess(env),origin=req.headers.get('Origin');
- if(external&&origin===external.origin&&url.pathname.startsWith('/api/')){
+ const external=editorAccess(env),beta=publicBeta(env),origin=req.headers.get('Origin');
+ if((external?.origin===origin||beta?.origin===origin)&&origin&&url.pathname.startsWith('/api/')){
   const route=url.pathname.replace(/^\/api\/public\//,'');
   const expected=url.pathname==='/api/public/status'?'GET':ROUTES.has(route)&&url.pathname==='/api/public/'+route?'POST':null;
   if(url.search||!expected)return cors(error(404,'Не найдено.'),origin);
@@ -273,13 +307,21 @@ export default {async fetch(req,env){
   }
   if(req.method!==expected)return cors(error(405,'Метод недоступен.'),origin);
   const auth=req.headers.get('Authorization')||'';
-  if(auth.length>140||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),external.token))return cors(error(401,'Требуется доступ к пилоту.'),origin);
-  return cors(await serve(req,env,url,origin),origin);
+  if(auth){
+   if(!external||auth.length>140||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),external.token))return cors(error(401,'Требуется доступ к пилоту.'),origin);
+   return cors(await serve(req,env,url,origin),origin);
+  }
+  if(!beta)return cors(error(401,'Требуется доступ к пилоту.'),origin);
+  if(expected==='GET')return cors(json({ready:true,limited:true}),origin);
+  // A missing edge IP must not turn into an unrestricted shared identity.
+  let client;try{client=await publicClient(req,env)}catch{return cors(error(503,'Не удалось проверить доступ.'),origin)}
+  if(!client)return cors(error(403,'Не удалось проверить подключение.'),origin);
+  return cors(await serve(req,env,url,origin,{limit:beta.limit,client}),origin);
  }
  if(!await authorized(req,env))return json({error:'Требуется доступ к пилоту.'},401,{'WWW-Authenticate':'Basic realm="Presentation AI pilot", charset="UTF-8"'});
  return serve(req,env,url,env.PUBLIC_ORIGIN);
 }};
-async function serve(req,env,url,allowedOrigin){
+async function serve(req,env,url,allowedOrigin,anonymous=null){
  if(!url.pathname.startsWith('/api/')){
   if(!['GET','HEAD'].includes(req.method))return error(405,'Метод недоступен.');
   const headers=new Headers(req.headers);headers.delete('Authorization');
@@ -301,7 +343,7 @@ async function serve(req,env,url,allowedOrigin){
  if(req.signal.aborted)return error(408,'Запрос отменён.');
  try{
   const quota=env.QUOTA.get(env.QUOTA.idFromName('global-daily-v1'));
-  const reserved=await quota.fetch('https://quota.internal/reserve',{method:'POST',body:env.DAILY_CALLS});
+  const reserved=await quota.fetch(anonymous?'https://quota.internal/reserve-public':'https://quota.internal/reserve',{method:'POST',body:anonymous?JSON.stringify({limit:Number(env.DAILY_CALLS),publicLimit:anonymous.limit,client:anonymous.client}):env.DAILY_CALLS});
   if(reserved.status===429)return error(429,'Дневной лимит облачного пилота исчерпан.');
   if(reserved.status!==204)return error(503,'Не удалось проверить лимит.');
   if(req.signal.aborted)return error(408,'Запрос отменён.');
@@ -313,6 +355,7 @@ async function serve(req,env,url,allowedOrigin){
   const targets=reviewTargets(result.slides,result.report);
   result.report.review_status=targets.length?'not_completed':'not_needed';
   if(!targets.length||req.signal.aborted)return json(result);
+  if(anonymous){result.report.review_status='public_limit';return json(result)}
   try{
    const second=await quota.fetch('https://quota.internal/reserve',{method:'POST',body:env.DAILY_CALLS});
    if(second.status!==204){result.report.review_status=second.status===429?'quota_exhausted':'not_completed';return json(result)}
