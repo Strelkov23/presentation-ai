@@ -1213,6 +1213,12 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
 #contextTools button[aria-pressed=true]{background:#eae2fb;color:#5230b3;border-color:#ad9be8}
 #contextTools .context-divider{width:1px;height:23px;background:var(--line);margin:0 2px}
 #contextTools .context-label{font-size:11px;color:#667085;margin-right:2px}
+#contextCommands{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.public-studio #contextTools{justify-content:center;align-self:stretch}
+.public-studio #contextTools #contextMore{margin-left:auto}
+.public-studio #contextCommands button{font-size:12px}
+.public-studio #contextCommands .danger{color:#a63146}
+@media(max-width:850px){.public-studio #contextTools{justify-content:flex-start}.public-studio #contextTools #contextMore{margin-left:0}}
 #contextTools #contextTextTools{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
 @media(max-width:850px){#contextTools{margin-bottom:5px;gap:4px;padding:5px}#contextTools .context-label{display:none}}
 </style>
@@ -1236,20 +1242,56 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
  const opacityLabel=E('label','','Прозрачность');opacityLabel.textContent='Непрозрачность';opacityLabel.append(opacity);
  const more=makeButton('contextMore','Свойства','Открыть полные свойства объекта');
  const divider=E('span','context-divider');divider.setAttribute('aria-hidden','true');
- bar.append(label,textTools,divider,color,opacityLabel,more);canvas.before(bar);
+ const commands=E('div','context-commands');commands.id='contextCommands';commands.hidden=true;
+ const actions=[
+  ['contextDuplicate','Дублировать','Дублировать выбранные объекты','duplicateObjects'],
+  ['contextGroup','Сгруппировать','Сгруппировать выбранные объекты','groupObjects'],
+  ['contextUngroup','Разгруппировать','Разгруппировать выбранные объекты','ungroupObjects'],
+  ['contextDelete','Удалить','Удалить выбранные объекты','elementDelete']
+ ].map(([id,title,help,target])=>{
+  const button=makeButton(id,title,help);if(target==='elementDelete')button.classList.add('danger');
+  commands.append(button);
+  button.onclick=()=>{
+   const current=selectedItems(),source=$(target);
+   if(!current||current.locked||!source||source.disabled)return;
+   source.click();
+  };
+  return {button,target};
+ });
+ bar.append(label,textTools,divider,color,opacityLabel,commands,more);canvas.before(bar);
  let shown=null;
- function selection(){
+ function selectedItems(){
   const s=slide(),ids=window.studioLayerSelection?.()||[];
-  if(s.layout!=='free'||ids.length!==1)return null;
-  const i=ids[0],item=s.elements?.[i];
-  if(!item||item.locked||item.hidden||item.group)return null;
-  return {s,i,item};
+  if(s.layout!=='free'||!ids.length)return null;
+  const items=ids.map(i=>s.elements?.[i]);
+  if(items.some(o=>!o||o.hidden))return null;
+  const locked=items.some(o=>o.locked);
+  return {s,ids,items,locked};
+ }
+ function selection(){
+  const current=selectedItems();
+  if(!current||current.locked||current.ids.length!==1||current.items[0].group)return null;
+  return {s:current.s,i:current.ids[0],item:current.items[0]};
  }
  function syncContext(){
   const target=selection();
   shown=target;
-  bar.hidden=!target;
-  if(!target)return;
+  const current=selectedItems(),compact=document.body.classList.contains('public-studio');
+  // Preserve the original single-object tools in the standalone editor.
+  // The compact public editor adds guarded actions for groups and locked items.
+  bar.hidden=!(compact?current:target);
+  commands.hidden=!compact||!current||current.locked;
+  for(const {button,target:id} of actions){
+   const source=$(id);
+   button.disabled=!current||current.locked||!source||source.disabled;
+   button.hidden=(id==='groupObjects'||id==='ungroupObjects')&&button.disabled;
+  }
+  if(!target){
+   textTools.hidden=true;divider.hidden=true;color.hidden=true;opacityLabel.hidden=true;
+   if(current)label.textContent=current.locked?'Защищённые объекты':'Выбрано: '+current.ids.length;
+   return;
+  }
+  opacityLabel.hidden=false;
   const o=target.item,isText=o.kind==='text';
   label.textContent=isText?'Текст':o.kind==='photo'?'Фото':'Фигура';
   textTools.hidden=!isText;
@@ -1274,9 +1316,10 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
  for(const [control,key] of [[font,'fontFace'],[size,'font'],[align,'align']])control.onchange=()=>edit(key,control.value,true);
  for(const [control,key] of [[bold,'bold'],[italic,'italic'],[underline,'underline']])control.onclick=()=>edit(key,!shown?.item?.[key],true);
  color.onchange=()=>edit('color',color.value);opacity.onchange=()=>edit('opacity',opacity.value);
- more.onclick=()=>{if(selection())document.querySelector('.workspace').classList.remove('props-closed','studio-mode')};
+ more.onclick=()=>{if(selectedItems())document.querySelector('.workspace').classList.remove('props-closed','studio-mode')};
  // Synchronize after all existing selection, lock and layer logic.
  const original=syncFree;syncFree=function(){original();syncContext()};
+ window.refreshContextTools=syncContext;
  syncContext();
 })();
 </script>
@@ -1522,7 +1565,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   by('generate').addEventListener('click',refreshLivePreview);
   dialog.querySelector(':scope > p').textContent='Укажите тему, выберите количество слайдов и стиль. Остальное сделает ИИ.';
   by('runtimeOpen').textContent='Статус ИИ';
-  compactEditor();
+  compactEditor();window.refreshContextTools?.();
   if(innerWidth>=851){document.querySelector('.workspace').classList.add('props-closed');const notes=by('notesToggle');if(notes?.getAttribute('aria-expanded')==='true')notes.click()}
  }
  window.simplifyPublicStudio=simplifyPublicStudio;
