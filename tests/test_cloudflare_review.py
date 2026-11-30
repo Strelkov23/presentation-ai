@@ -4,7 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 script=r"""
 import assert from 'node:assert/strict';
-import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput,verifiedQuote,sourceAudit,genreGuidance,materialAnchors,modelRequest} from './deployment/cloudflare/worker.mjs';
+import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput,verifiedQuote,sourceAudit,genreGuidance,materialAnchors,modelRequest,cleanLiteralDefects} from './deployment/cloudflare/worker.mjs';
 import {webcrypto} from 'node:crypto';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const data={topic:'Экономика',count:5,required_terms:'межотраслевой баланс\nточность',material:'Выпуск 120 тонн.',genre:'research'};
@@ -95,6 +95,20 @@ for(const genre of genres){
 }
 const chat=modelRequest('chat',{question:'Вопрос',context:'',history:[]});
 assert(!Object.hasOwn(JSON.parse(chat.messages[1].content),'material_anchors'));
+// A required concept should not consume multiple review slots. Exact note
+// matches outrank partial word overlap, including short technical terms.
+const concepts=[
+ {heading:'Тема',body:'',notes:''},
+ {heading:'Экономика',body:'Межотраслевой подход применяется при расчётах.',notes:''},
+ {heading:'Метод',body:'Сопоставление ресурсов позволяет построить расчёт.',notes:'Межотраслевой баланс; ВВП и C++.'},
+ {heading:'Ограничения',body:'Методология требует согласования показателей.',notes:'Дефлятор ВВП'},
+ {heading:'Вывод',body:'Результат зависит от исходных предпосылок.',notes:'Дефлятор ВВП'}
+];
+const conceptTargets=reviewTargets(concepts,diagnoseDeck(concepts,'межотраслевой баланс\nВВП\nC++\nДефлятор ВВП'));
+assert.deepEqual(conceptTargets.map(t=>t.id),[3,4]);
+assert.deepEqual(conceptTargets[0].terms,['межотраслевой баланс','ВВП','C++']);
+assert.deepEqual(conceptTargets[1].terms,['Дефлятор ВВП']);
+assert.equal(new Set(conceptTargets.flatMap(t=>t.terms)).size,4);
 const targets=reviewTargets(result.slides,result.report);
 assert.deepEqual(targets.map(t=>t.id),[2,5]);
 const good={response:{revisions:[
@@ -122,9 +136,10 @@ async function run(limit,failReview=false){
  const res=await worker.fetch(new Request(origin+'/api/public/generate',{method:'POST',headers,body:JSON.stringify(data)}),env);
  assert.equal(res.status,200);return {calls,result:await res.json(),used:memory.get('daily').used};
 }
-const one=await run(1);assert.equal(one.calls,1);assert.equal(one.result.report.review_status,'quota_exhausted');assert.deepEqual(one.result.slides,result.slides);
+const cleaned=cleanLiteralDefects(data,result);
+const one=await run(1);assert.equal(one.calls,1);assert.equal(one.result.report.review_status,'quota_exhausted');assert.deepEqual(one.result.slides,cleaned.slides);
 const two=await run(2);assert.equal(two.calls,2);assert.equal(two.used,2);assert.equal(two.result.report.review_status,'improved');
-const failed=await run(2,true);assert.equal(failed.result.report.review_status,'rejected');assert.deepEqual(failed.result.slides,result.slides);
+const failed=await run(2,true);assert.equal(failed.result.report.review_status,'rejected');assert.deepEqual(failed.result.slides,cleaned.slides);
 console.log('PASS: bounded conditional review, no quota bypass, preserved original on failure, verified observable improvements');
 """
 subprocess.run(['node','--input-type=module','-e',script],cwd=ROOT,check=True)
