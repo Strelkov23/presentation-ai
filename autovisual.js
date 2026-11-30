@@ -48,7 +48,6 @@ function comparisonMatrix(s){
  if(!unique(grid[0])||!unique(grid.slice(1).map(r=>r[0])))return null;
  return grid;
 }
-window.presentationComparisonMatrix=comparisonMatrix;
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
  const matrix=comparisonMatrix(s);
@@ -78,6 +77,7 @@ function classify(s){
  return {type:'cards',name:'Карточки тезисов',rows};
 }
 window.classifyAutoVisual=s=>classify(s)?.type||null;
+window.presentationComparisonMatrix=comparisonMatrix;
 window.hasComparableMetrics=s=>!!classify(s)?.comparison;
 function build(s,info,t,style='adaptive'){
  const classic=style==='classic';
@@ -105,6 +105,18 @@ function build(s,info,t,style='adaptive'){
    if(style==='classic'&&i===0)put('rect',x,y+h-.5,cw,.5,accent,'',24,false,g);
    txt(v,x+1.4,y+.7,cw-2.8,h-1.6,cols===4?17:20,i===0||j===0,g,dark?headerInk:titleColor,14);
   }));
+ }else if(info.type==='metrics'&&style==='columns'&&info.comparison){
+  // Keep the same signed zero baseline and literal values as horizontal bars.
+  const gap=3,w=(88-(n-1)*gap)/n,trackY=43,trackH=30,zero=trackY+trackH*(1-info.comparison.zero);
+  if(info.comparison.bars.some(b=>b.width>0&&b.width*trackH<.2))return null;
+  info.items.forEach((v,i)=>{
+   const x=6+i*(w+gap),g='auto-'+i,b=info.comparison.bars[i],barW=Math.min(13,w*.55);
+   txt(v.value,x,32,w,9,20,true,g,titleColor,17);
+   put('rect',x+(w-barW)/2,trackY,barW,trackH,tint,'',24,false,g);
+   if(b.width>0)put('rect',x+(w-barW)/2,trackY+(1-b.start-b.width)*trackH,barW,b.width*trackH,accent,'',24,false,g);
+   txt(v.label,x,75,w,10,19,false,g,titleColor,16);
+  });
+  put('rect',6,Math.max(trackY,Math.min(trackY+trackH-.2,zero-.1)),88,.2,titleColor);
  }else if(info.type==='metrics'&&style==='bars'&&info.comparison){
   const gap=2,h=(51-(n-1)*gap)/n,trackX=35,trackW=40,zero=trackX+trackW*info.comparison.zero;
   info.items.forEach((v,i)=>{
@@ -252,7 +264,7 @@ function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hid
 // Every alternative is derived from the same unmodified source.
 function visualStyleChoices(info){
  const extra={structure:[['rows','Вертикальная схема состава']],metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
- return [...(info.comparison?[['bars','Сравнение · полосы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
+ return [...(info.comparison?[['bars','Сравнение · полосы от нуля'],['columns','Сравнение · столбцы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
 }
 // Rank only equivalent compositions of the same identified content type.
 function autoVisualStyleOrder(info,usage=new Map(),last='',rhythm='balanced'){
@@ -260,7 +272,7 @@ function autoVisualStyleOrder(info,usage=new Map(),last='',rhythm='balanced'){
  if(rhythm==='calm')return styles;
  const penalty=rhythm==='varied'?4:2;
  return styles.map((v,i)=>({v,i,used:usage.get(key(v[0]))||0,repeat:key(v[0])===last}))
-  .sort((a,b)=>Number(a.used>0)-Number(b.used>0)||(a.i+penalty*a.used+penalty*Number(a.repeat))-(b.i+penalty*b.used+penalty*Number(b.repeat))||a.i-b.i)
+  .sort((a,b)=>Number(!!info.comparison&&!['bars','columns'].includes(a.v[0]))-Number(!!info.comparison&&!['bars','columns'].includes(b.v[0]))||Number(a.used>0)-Number(b.used>0)||(a.i+penalty*a.used+penalty*Number(a.repeat))-(b.i+penalty*b.used+penalty*Number(b.repeat))||a.i-b.i)
   .map(x=>x.v);
 }
 function visualOptions(s,t,info,firstOnly=false,styles=visualStyleChoices(info)){
