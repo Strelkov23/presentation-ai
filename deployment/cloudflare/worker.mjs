@@ -215,7 +215,7 @@ const configured=env=>typeof env.PILOT_PASSWORD==='string'&&/^[\x21-\x7e]{24,128
 // authentication: require a separate high-entropy secret on every request.
 export function editorAccess(env){
  const origin=env.EDITOR_ORIGIN,token=env.EDITOR_API_TOKEN;
- if(origin!=='https://strelkov23.github.io'||origin===env.PUBLIC_ORIGIN||
+ if(env.EDITOR_PILOT_ENABLED!=='true'||origin!=='https://strelkov23.github.io'||origin===env.PUBLIC_ORIGIN||
     typeof token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(token)||token===env.PILOT_PASSWORD)return null;
  return {origin,token};
 }
