@@ -78,10 +78,16 @@
     if(!finite(x,y,w,h,font)||x<0||y<0||w<64||h<36||x+w>W+.001||y+h>H+.001||font<13||font>120){ignored++;return}
     // Text capacities come from the template, never its example content.
     const limit=Number.isInteger(e.max_length)&&e.max_length>0?Math.min(e.max_length,500):500;
+    const minimum=Number.isInteger(e.min_length)&&e.min_length>=0?e.min_length:0;
+    if(minimum>limit){ignored++;return}
+    // Presenton's certified fields carry a semantic name and length limits.
+    // Recognize only explicit heading identifiers, not demo text or subtitles.
+    const role=typeof e.name==='string'&&/^(?:(?:slide_)?(?:title|heading|headline)(?:_text)?)$/i.test(e.name)?'heading':'';
+    const verticalAlign=({top:'top',middle:'mid',center:'mid',bottom:'bottom'})[e.alignment?.vertical]||'mid';
     slots.push({x:x/W*100,y:y/H*100,w:w/W*100,h:h/H*100,
       font:Math.max(10,Math.min(64,font*.75)),bold:e.font?.bold===true,
       align:['left','center','right'].includes(e.alignment?.horizontal)?e.alignment.horizontal:'left',
-      limit});
+      limit,minimum,role,verticalAlign});
    }
    for(const c of layout.components){
     if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');
@@ -91,7 +97,8 @@
    }
    if(invalid||!slots.length||slots.length>16)continue;
    // Largest text region is the heading only if it lies in the upper half.
-   const heading=slots.filter(v=>v.y<50).sort((a,b)=>b.font-a.font||a.y-b.y||a.x-b.x)[0];
+   const explicit=slots.filter(v=>v.role==='heading'&&v.y<50);
+   const heading=explicit.length===1?explicit[0]:slots.filter(v=>v.y<50).sort((a,b)=>b.font-a.font||a.y-b.y||a.x-b.x)[0];
    if(!heading)continue;
    const body=slots.filter(v=>v!==heading).sort((a,b)=>a.y-b.y||a.x-b.x);
    output.push({index,label:cleanLabel(layout.id,80)||'Макет '+(index+1),heading,body,ignored});
@@ -194,21 +201,21 @@
    if(out.length>=12)break;
    const slots=template.body;
    if(template.builtin&&(rows.length!==template.count||rows.some(v=>/[|→]/u.test(v)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v))))continue;
-   if(!slots.length||source.heading.length>template.heading.limit)continue;
+   if(!slots.length||source.heading.length>template.heading.limit||source.heading.length<(template.heading.minimum||0))continue;
    // Use exactly one slot for the full body or one slot for each original row.
    // Never split numbers, truncate text, infer facts, or fill with examples.
    let selected,values;
    if(slots.length===1){selected=slots;values=[source.body]}
    else if(rows.length===slots.length){selected=slots;values=rows}
    else continue;
-   if(values.some((v,i)=>v.length>selected[i].limit||v.length>500))continue;
+   if(values.some((v,i)=>v.length>selected[i].limit||v.length>500||v.length<(selected[i].minimum||0)))continue;
    const elements=[],fg=contrast(theme.bg,theme.fg)>=4.5?theme.fg:contrast(theme.bg,'#000000')>=4.5?'#000000':'#ffffff';
    let failed=false;
    function text(value,box,preferred,minimum,bold=false,align='left'){
     if(!value)return null;
     const font=exportTextSize(value,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
     if(font<minimum||value.length>500){failed=true;return null}
-    const element={kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align};
+    const element={kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align,verticalAlign:box.verticalAlign||'mid'};
     elements.push(element);return element;
    }
    // Source metadata stays visible and is not placed inside imported fields.
