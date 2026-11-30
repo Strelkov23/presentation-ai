@@ -19,7 +19,7 @@ concurrency:
 jobs:
   editor:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -68,7 +68,11 @@ jobs:
             --pattern test_pptx_image_geometry.py \
             --pattern test_public_seo.py \
             --pattern test_project_archive_conflict.py \
-            --pattern test_generation_commit_guard.py
+            --pattern test_generation_commit_guard.py \
+            --pattern test_release_gate.py
+      - name: Check completeness of editor acceptance results
+        if: always()
+        run: python tests/release_gate.py editor-smoke-results/summary.json editor-recent-results/summary.json --output editor-recent-results/acceptance.json
       - name: Report
         if: always()
         uses: actions/upload-artifact@v4
