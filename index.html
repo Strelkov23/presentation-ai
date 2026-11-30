@@ -1857,7 +1857,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
  function organizeWorkspace(){
   const right=document.querySelector('.right > .fields');
   const field=id=>by(id)?.parentElement;
-  studioSection(right,'slideMetadataDetails','Раздел и источник',[field('kicker'),field('source')]);
+  const metadata=studioSection(right,'slideMetadataDetails','Раздел и источник',[field('kicker'),field('source')]);
   const illustration=studioSection(right,'slideIllustrationDetails','Изображение и масштаб',[field('size'),field('imageSide'),field('imageFile')],by('layout')?.value==='image');
   by('layout')?.addEventListener('change',()=>{if(illustration&&by('layout').value==='image')illustration.open=true});
   const first=by('reviseTextOpen'),second=by('batchRevisionOpen');
@@ -1868,6 +1868,8 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
    first.title=first.textContent;second.title=second.textContent;
    first.textContent='✦ Улучшить текст';second.textContent='✦ Правка нескольких слайдов';
   }
+  // Keep the slide's primary content first, then supplemental fields.
+  for(const section of [metadata,illustration])if(section)right.append(section);
   const object=by('elementFields');
   const effects=object?.querySelector(':scope > .effects');
   if(effects)studioSection(object,'objectEffectsDetails','Эффекты и типографика',[effects]);
