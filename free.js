@@ -6,12 +6,12 @@ const effectOpacity=o=>clamp(o.opacity??100,0,100,100);
 function alphaColor(c,opacity){return `rgba(${[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')},${opacity/100})`}
 function blendedColor(c,bg,opacity){return '#'+[1,3,5].map(i=>Math.round((parseInt(c.slice(i,i+2),16)*opacity+parseInt(bg.slice(i,i+2),16)*(100-opacity))/100).toString(16).padStart(2,'0')).join('')}
 const shadowSpec={soft:{type:'outer',color:'000000',blur:4,offset:2,angle:90,opacity:.22},strong:{type:'outer',color:'000000',blur:8,offset:4,angle:90,opacity:.40}};
-function renderFree(el,s,i){for(const [j,o] of (s.elements||[]).entries()){
+function renderFree(el,s,i,thumbnail=false){for(const [j,o] of (s.elements||[]).entries()){
  if(o.hidden)continue;
  const text=o.kind==='text', basic=['rect','ellipse'].includes(o.kind), color=alphaColor(o.color,effectOpacity(o)), e=E('div','freeobj '+o.kind,text?o.text:'');
  Object.assign(e.style,{left:o.x+'%',top:o.y+'%',width:o.w+'%',height:o.h+'%',color,fontSize:(o.font/9.6)+'cqw',fontWeight:o.bold?'700':'400',background:basic?color:'transparent'});
  if(text){Object.assign(e.style,{fontFamily:o.fontFace||'',lineHeight:(o.lineSpacing??115)/100,letterSpacing:((o.letterSpacing??0)/9.6)+'cqw',alignItems:({top:'flex-start',bottom:'flex-end'})[o.verticalAlign]||'center',fontStyle:o.italic?'italic':'normal',textDecoration:o.underline?'underline':'none',textAlign:o.align||'left',justifyContent:({center:'center',right:'flex-end'})[o.align]||'flex-start'});}
- let ink=e;if(o.kind==='photo'){const img=E('img','freephoto');img.src=o.image;img.alt=o.alt||'Иллюстрация';img.draggable=false;img.style.opacity=effectOpacity(o)/100;e.append(img)}else if(!text&&!basic){ink=E('span','shape-ink '+o.kind);ink.style.background=color;e.append(ink)}
+ let ink=e;if(o.kind==='photo'){const img=configureThumbnailImage(E('img','freephoto'),thumbnail);img.src=o.image;img.alt=o.alt||'Иллюстрация';img.draggable=false;img.style.opacity=effectOpacity(o)/100;e.append(img)}else if(!text&&!basic){ink=E('span','shape-ink '+o.kind);ink.style.background=color;e.append(ink)}
  const shadow=shadowSpec[o.shadow];if(shadow&&!text&&o.kind!=='photo'){const css=`0 ${shadow.offset/7.2}cqw ${shadow.blur/7.2}cqw rgba(0,0,0,${shadow.opacity})`;if(basic)e.style.boxShadow=css;else e.style.filter=`drop-shadow(${css})`;}
  el.append(e);if(i===selected&&s===slide()){e.dataset.element=String(j);}}}
 // Avoid rebuilding the object picker on selection or geometry-only edits.
