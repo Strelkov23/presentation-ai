@@ -1921,7 +1921,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   by('genTheme')?.addEventListener('change',refreshGallerySelection);
   theme.querySelector('select').addEventListener('change',refreshGallerySelection);
   const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
-  const status=document.createElement('div');status.className='create-status';status.append(progress,genmsg,partial,sourceFallback,variants,report,imageReview);
+  const status=document.createElement('div');status.className='create-status';status.append(progress,genmsg,partial,sourceFallback,by('cloudFallback'),variants,report,imageReview);
   fields.replaceChildren(topic,route,top,preview,galleryPanel,sourceDetails,more,summary,status);
   footer.append(cancel,action,make);dialog.append(footer);
   for(const old of oldActions)if(!old.children.length)old.remove();
