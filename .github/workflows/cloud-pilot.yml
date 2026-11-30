@@ -55,6 +55,7 @@ jobs:
           python tests/test_cloudflare_pilot.py
           python tests/test_cloudflare_review.py
           python tests/test_cloudflare_smoke.py
+          python tests/test_cloudflare_external.py
           python tests/test_hosted_endpoint_config.py
       - name: Build private pilot
         run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
