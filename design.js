@@ -659,7 +659,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
     let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
     // Explicit, comparable numerical values should get a scaled chart before
     // the generic equal-weight comparison composition.
-    if(!visual&&window.hasComparableMetrics?.(part))visual=auto(true);
+    if(!visual&&(window.hasComparableMetrics?.(part)||window.presentationComparisonMatrix?.(part)))visual=auto(true);
     if(!visual&&explanationPattern(part)){
      const options=[0,1].map(v=>explanationComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
      visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
@@ -759,6 +759,9 @@ function visibleTextComplete(s,next){
   if(!take(trial,m[1]+':')||!take(trial,m[2]))return false;
   pool.splice(0,pool.length,...trial);return true;
  }))return true;
+ // A validated comparison matrix must preserve every cell, including duplicates.
+ const matrix=window.presentationComparisonMatrix?.(s);
+ if(matrix){const cells=texts.slice();if(matrix.flat().every(v=>take(cells,v)))return true;}
  // Only explicit relation diagrams may share endpoint objects. Labels must
  // still be present separately for each edge; fixed header/footer objects
  // cannot substitute for either labels or nodes.
