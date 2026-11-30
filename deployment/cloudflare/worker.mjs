@@ -250,6 +250,32 @@ export function acceptReview(data,slides,targets,raw){
  const improved=after.term_coverage.visible.length>old.term_coverage.visible.length||count(after)<count(old);
  return improved?{slides:next,report:{...after,source_audit:sourceAudit(next,data.material)}}:null;
 }
+// Remove only exact duplicate nonnumeric rows and standalone placeholder
+// rows. No rewriting, cross-slide deduplication, or inferred facts.
+// Validate each candidate by the same conservative review gate.
+export function cleanLiteralDefects(data,result){
+ let current=result;const repaired=[];
+ for(let i=1;i<current.slides.length;i++){
+  const slide=current.slides[i],body=slide.body;
+  if(/[|→]|^\s*---\s*$/mu.test(body))continue;
+  const seen=new Set(),rows=body.split(/\r?\n/u);
+  const next=rows.filter(row=>{
+   const value=row.trim(),key=normalizedRow(value);
+   if(/^(?:текст слайда|основные тезисы|раскрыть тему|добавить (?:информацию|данные|примеры)|описание темы|вставьте текст|заполните слайд|здесь будет текст)$/u.test(key))return false;
+   if(substantial(key)&&!numbers(value).length){
+    if(seen.has(value))return false;
+    seen.add(value);
+   }
+   return true;
+  }).join('\n').trim();
+  if(!next||next===body||!next.split('\n').some(r=>substantial(normalizedRow(r))))continue;
+  try{
+   const checked=acceptReview(data,current.slides,[{id:i+1}],{response:{revisions:[{id:i+1,body:next}]}});
+   if(checked){current=checked;repaired.push(i+1)}
+  }catch{/* Preserve the original on any failed integrity check. */}
+ }
+ return repaired.length?{...current,report:{...current.report,literal_cleanup:repaired}}:result;
+}
 export function checkedOutput(route,data,raw){
  if(!isObject(raw)||raw.finish_reason==='length'||raw.choices?.[0]?.finish_reason==='length')invalid();
  let out=raw.response??raw.choices?.[0]?.message?.content;
@@ -439,6 +465,8 @@ async function serve(req,env,url,allowedOrigin,anonymous=null){
   const raw=await env.AI.run(MODEL,modelRequest(route,data));
   let result;try{result=checkedOutput(route,data,raw)}catch{return error(422,'Модель не завершила корректный ответ. Попробуйте уточнить задание.')}
   if(route!=='generate')return json(result);
+  result=cleanLiteralDefects(data,result);
+  const literalCleanup=result.report.literal_cleanup;
   const targets=reviewTargets(result.slides,result.report);
   result.report.review_status=targets.length?'not_completed':'not_needed';
   if(!targets.length||req.signal.aborted)return json(result);
@@ -449,7 +477,7 @@ async function serve(req,env,url,allowedOrigin,anonymous=null){
    if(req.signal.aborted)return json(result);
    const reviewed=await env.AI.run(MODEL,reviewRequest(data,result.slides,targets));
    const better=acceptReview(data,result.slides,targets,reviewed);
-   if(better){result=better;result.report.review_status='improved'}
+   if(better){result=better;result.report.review_status='improved';if(literalCleanup)result.report.literal_cleanup=literalCleanup}
    else result.report.review_status='unchanged';
   }catch{result.report.review_status='rejected'}
   return json(result);
