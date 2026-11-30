@@ -181,6 +181,14 @@ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fit
 window.addEventListener('resize',fitCurrentCanvas);
 requestAnimationFrame(fitCurrentCanvas);
 function decorate(){const a=stage.querySelector('.freeobj.active');for(const n of stage.querySelectorAll('.resizeGrip'))if(n.parentElement!==a)n.remove();if(a&&!a.querySelector('.resizeGrip')&&!a.isContentEditable&&!freeItems()[Number(a.dataset.element)]?.locked&&!freeItems()[Number(a.dataset.element)]?.hidden&&!a.classList.contains('multi-active')){const g=E('span','resizeGrip');g.setAttribute('aria-label','Изменить размер');g.title='Изменить размер · Shift — сохранить пропорции';a.append(g)}}
+// Validated canvas objects contain scalar fields. Compare by value without
+// serializing large photo data on each pointer event.
+function sameCanvasObject(a,b){
+ if(!a||!b)return false;
+ const keys=Object.keys(b);
+ return Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k)&&Object.is(a[k],b[k]));
+}
+window.sameCanvasObject=sameCanvasObject;
 const originalSync=syncFree;syncFree=function(){originalSync();decorate()};
 // Thumbnail previews are maintained by syncThumbnails in app.js; do not rebuild them here.
 const originalUpdate=updateStage;updateStage=function(...args){originalUpdate(...args);decorate()};
@@ -190,10 +198,10 @@ stage.addEventListener('pointerdown',e=>{
  const n=grip.parentElement,index=Number(n.dataset.element),item=freeItems()[index],target=slide();
  if(!item||item.locked||item.hidden||item.group&&freeItems().some(o=>o.group===item.group&&(o.locked||o.hidden)))return;
  e.preventDefault();e.stopImmediatePropagation();
- const art=n.parentElement,r=art.getBoundingClientRect(),x=e.clientX,y=e.clientY,start={...item},before=JSON.stringify(item),pointer=e.pointerId;
+ const art=n.parentElement,r=art.getBoundingClientRect(),x=e.clientX,y=e.clientY,start={...item},pointer=e.pointerId;
  if(!r.width||!r.height)return;
  let candidate=null,finished=false;
- const valid=()=>target===slide()&&n.isConnected&&freeItems()[index]===item&&JSON.stringify(item)===before;
+ const valid=()=>target===slide()&&n.isConnected&&freeItems()[index]===item&&window.sameCanvasObject(item,start);
  function moving(ev){
   if(finished||ev.pointerId!==pointer||!valid())return;
   const dx=(ev.clientX-x)/r.width*100,dy=(ev.clientY-y)/r.height*100;
@@ -229,6 +237,7 @@ const stage=$('stage');stage.tabIndex=0;stage.setAttribute('aria-label','Хол�
 const items=()=>slide().elements||[];
 const members=i=>{const a=items(),g=a[i]?.group;return g?a.map((o,j)=>o.group===g?j:-1).filter(j=>j>=0):a[i]?[i]:[]};
 const ids=()=>[...chosen].filter(i=>items()[i]).sort((a,b)=>a-b);
+const sameSelection=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const blocked=()=>ids().some(i=>items()[i].locked||items()[i].hidden);
 const editableIds=()=>items().map((_,i)=>i).filter(i=>members(i).every(j=>!items()[j].hidden&&!items()[j].locked));
 window.studioLayerSelection=()=>ids();
@@ -320,10 +329,10 @@ stage.addEventListener('pointerdown',e=>{
  if(sel.length<2||blocked()||a.some(o=>(o.opacity??100)<=0))return;
  const r=art.getBoundingClientRect();if(!r.width||!r.height)return;
  e.preventDefault();e.stopImmediatePropagation();
- const start=a.map(o=>({...o})),before=JSON.stringify(start),nodes=sel.map(i=>art.querySelector('[data-element="'+i+'"]'));
+ const start=a.map(o=>({...o})),nodes=sel.map(i=>art.querySelector('[data-element="'+i+'"]'));
  if(nodes.some(n=>!n))return;
  const pointer=e.pointerId,x=e.clientX,y=e.clientY,corner=grip.dataset.corner;
- const valid=()=>target===slide()&&art.isConnected&&sel.every((i,j)=>items()[i]===a[j])&&JSON.stringify(a)===before&&JSON.stringify(ids())===JSON.stringify(sel);
+ const valid=()=>target===slide()&&art.isConnected&&sel.every((i,j)=>items()[i]===a[j]&&window.sameCanvasObject(a[j],start[j]))&&sameSelection(ids(),sel);
  const paint=next=>{
   const b=bounds(next);Object.assign(frame.style,{left:b.l+'%',top:b.t+'%',width:(b.r-b.l)+'%',height:(b.b-b.t)+'%'});
   next.forEach((v,j)=>Object.assign(nodes[j].style,{left:v.x+'%',top:v.y+'%',width:v.w+'%',height:v.h+'%'}));
@@ -661,13 +670,13 @@ stage.addEventListener('pointerdown',e=>{
  const group=members(i);
  if(e.shiftKey){const next=new Set(ids()),remove=group.every(j=>next.has(j));group.forEach(j=>remove?next.delete(j):next.add(j));if(next.size)select([...next]);return}
  if(!chosen.has(i))select(group);else{elementIndex=i;syncFree()}if(blocked())return;
- const target=slide(),parent=node.parentElement,r=parent.getBoundingClientRect(),x=e.clientX,y=e.clientY,sel=ids(),a=sel.map(j=>items()[j]),start=a.map(o=>({...o})),before=JSON.stringify(start);
+ const target=slide(),parent=node.parentElement,r=parent.getBoundingClientRect(),x=e.clientX,y=e.clientY,sel=ids(),a=sel.map(j=>items()[j]),start=a.map(o=>({...o}));
  if(!r.width||!r.height)return;
- const others=items().filter((o,j)=>!chosen.has(j)).map(o=>({...o})),nodes=sel.map(j=>parent.querySelector('[data-element="'+j+'"]'));
+ const others=items().filter((o,j)=>!chosen.has(j)).map(({x,y,w,h,hidden,opacity})=>({x,y,w,h,hidden,opacity})),nodes=sel.map(j=>parent.querySelector('[data-element="'+j+'"]'));
  if(nodes.some(n=>!n))return;
  const pointer=e.pointerId,frame=parent.querySelector('.groupResizeFrame'),b=bounds(start);
  let moved=false,finished=false,candidate=null,axis=null;
- const valid=()=>target===slide()&&parent.isConnected&&sel.every((j,k)=>items()[j]===a[k])&&JSON.stringify(a)===before&&JSON.stringify(ids())===JSON.stringify(sel);
+ const valid=()=>target===slide()&&parent.isConnected&&sel.every((j,k)=>items()[j]===a[k]&&window.sameCanvasObject(a[k],start[k]))&&sameSelection(ids(),sel);
  const clear=()=>parent.querySelectorAll('.guide-line').forEach(n=>n.remove());
  function moving(ev){
   if(finished||ev.pointerId!==pointer||!valid())return;
