@@ -68,6 +68,45 @@ assert.equal((await send('chat',{question:'Вопрос',context:'',history:[]})
 assert.deepEqual(memory.get('daily'),{day:today,used:1});
 assert.equal(calls,4);
 
+// A separately enabled editor pilot shares the original daily quota.
+// Origin alone is never sufficient; neither Basic credentials nor cookies
+// grant cross-origin access to the inference routes.
+const editor='https://strelkov23.github.io',editorToken='editor-test-token-12345678901234567890';
+const external={...env,EDITOR_ORIGIN:editor,EDITOR_API_TOKEN:editorToken};
+const request=(path,method,headers,body,settings=external)=>worker.fetch(
+ new Request(origin+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),settings);
+const route='/api/public/chat',message={question:'Вопрос',context:'',history:[]};
+const preflight={Origin:editor,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'};
+const access={Origin:editor,Authorization:'Bearer '+editorToken,'Content-Type':'application/json'};
+const beforeExternal=calls;
+const pre=await request(route,'OPTIONS',preflight);
+assert.equal(pre.status,204);
+assert.equal(pre.headers.get('Access-Control-Allow-Origin'),editor);
+assert.equal(pre.headers.get('Access-Control-Allow-Credentials'),null);
+assert.equal(pre.headers.get('Access-Control-Allow-Methods'),'POST');
+assert.equal((await request(route,'OPTIONS',{...preflight,'Access-Control-Request-Headers':'x-unknown'})).status,403);
+assert.equal((await request(route,'OPTIONS',{...preflight,'Access-Control-Request-Method':'DELETE'})).status,403);
+assert.equal((await request(route,'OPTIONS',{...preflight,Origin:'https://other.example'})).headers.get('Access-Control-Allow-Origin'),null);
+assert.equal((await request(route,'POST',{Origin:editor,'Content-Type':'application/json'},message)).status,401);
+assert.equal((await request(route,'POST',{...access,Authorization:headers.Authorization},message)).status,401);
+assert.equal((await request(route,'POST',{...access,Authorization:'Bearer wrong-token'},message)).status,401);
+assert.equal((await request(route,'POST',access,message,env)).status,401);
+assert.equal((await request(route,'POST',access,message,{...external,EDITOR_API_TOKEN:password})).status,401);
+assert.equal((await request('/','GET',access)).status,401);
+assert.equal((await request('/api/private','GET',access)).status,404);
+assert.equal((await request('/api/public/status','GET',access)).status,200);
+assert.equal(calls,beforeExternal);
+const result=await request(route,'POST',access,message);
+assert.equal(result.status,200);
+assert.equal(result.headers.get('Access-Control-Allow-Origin'),editor);
+assert.equal((await result.json()).answer,'Ответ');
+assert.equal(calls,beforeExternal+1);
+assert.equal((await send('chat',message)).status,200);
+const exhausted=await request(route,'POST',access,message);
+assert.equal(exhausted.status,429);
+assert.equal(exhausted.headers.get('Access-Control-Allow-Origin'),editor);
+assert.equal(calls,beforeExternal+2);
+
 assert.throws(()=>checkedOutput('chat',{}, {response:{answer:'Текст'},finish_reason:'length'}));
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
