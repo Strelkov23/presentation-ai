@@ -306,13 +306,25 @@ function batchOperate(mode){
  changed();
 }
 for(const [id,mode] of [['batchDuplicate','duplicate'],['batchStart','start'],['batchEnd','end'],['batchDelete','delete']])$(id).onclick=()=>batchOperate(mode);
+// Cache only searchable text, never embedded image bytes. Compare live fields
+// on every lookup so in-place edits, hidden objects and undo cannot go stale.
+const slideSearchIndex=new WeakMap();
+function searchableSlideText(s,cache=slideSearchIndex){
+ const fields=[s.heading,s.kicker,s.body,s.notes,s.source,s.imageAlt];
+ for(const o of s.elements||[])if(!o.hidden)fields.push(o.text,o.alt);
+ const old=cache.get(s);
+ if(old&&old.fields.length===fields.length&&fields.every((v,i)=>v===old.fields[i]))return old.text;
+ // Preserve the original spacing and ordering of searchable object fields.
+ const text=fields.filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е');
+ cache.set(s,{fields,text});return text;
+}
 function filterSlideList(){
  const q=$('slideSearch').value.trim().toLocaleLowerCase('ru').replace(/ё/g,'е').split(/\s+/).filter(Boolean);
  let count=0;const th=$('thumbs');
  for(const b of th.querySelectorAll('.thumb')){
   const i=Number(b.dataset.slideIndex),s=project.slides[i];
   // The unfiltered view needs no search index or text normalization.
-  const hay=q.length?[s.heading,s.kicker,s.body,s.notes,s.source,s.imageAlt,...(s.elements||[]).filter(o=>!o.hidden).map(o=>[o.text,o.alt].filter(Boolean).join(' '))].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е'):'';
+  const hay=q.length?searchableSlideText(s):'';
   const visible=!q.length||q.every(word=>hay.includes(word));if(b.hidden===visible)b.hidden=!visible;const tile=b.closest('.slide-batch-tile');if(tile.hidden===visible)tile.hidden=!visible;if(visible)count++;
  }
  $('slideSearchCount').textContent=q.length?count+' из '+project.slides.length+' · найдено':project.slides.length+' слайдов';
