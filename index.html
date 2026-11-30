@@ -1248,7 +1248,7 @@ quick.onclick=()=>{
 back.onclick=()=>{workspace.classList.remove('layers-only');right.scrollTop=0};
 new MutationObserver(syncLayerMode).observe(workspace,{attributes:true,attributeFilter:['class']});
 window.refreshStudioLayers=()=>{cache='';updateLayers()};
-let owner=null,cache='';function updateLayers(){const s=slide();panel.hidden=s.layout!=='free';syncLayerMode();if(panel.hidden)return;if(owner!==s){owner=s;search.value='';cache=''}const a=s.elements||[],query=search.value.trim().toLowerCase(),active=new Set(window.studioLayerSelection());const rows=a.map((o,i)=>({i,kind:o.kind,color:o.color,name:o.kind==='text'?(o.text||'Текст').replace(/\s+/g,' '):(o.kind==='photo'?(o.alt||'Фото'):(shapeNames[o.kind]||o.kind)),group:o.group||'',locked:!!o.locked,hidden:!!o.hidden,active:active.has(i)}));const compact=document.body.classList.contains('public-studio'),key=JSON.stringify([rows,query,compact]);if(key!==cache){cache=key;const focus=document.activeElement?.dataset?.layerIndex,focusAction=document.activeElement?.dataset?.layerAction,focusTarget=document.activeElement?.dataset?.layerTarget;list.replaceChildren();let visible=0;for(const r of rows.reverse()){if(query&&!`${r.name} ${r.kind}`.toLowerCase().includes(query))continue;visible++;const b=E('button','layerRow'),sw=E('span','layerSwatch',r.kind==='text'?'Т':r.kind==='photo'?'▧':'');b.type='button';b.dataset.layerIndex=String(r.i);b.setAttribute('aria-pressed',String(r.active));b.title=r.name;b.dataset.hidden=String(r.hidden);sw.style.background=r.kind==='text'?'transparent':r.color;sw.style.color=r.kind==='text'?r.color:'#172033';b.append(sw,E('span','layerName',r.name+(r.group?' · группа':'')),E('span','layerFlags',(r.locked?'🔒 ':'')+(r.hidden?'скрыт':'')),E('span','layerOrder',String(r.i+1)));b.onclick=e=>{if(slide()===s&&s.elements[r.i]===a[r.i])window.studioLayerPick(r.i,e.shiftKey)};
+let owner=null,cache='';function updateLayers(){const s=slide();panel.hidden=s.layout!=='free';syncLayerMode();if(panel.hidden)return;if(owner!==s){owner=s;search.value='';cache=''}const a=s.elements||[],query=search.value.trim().toLowerCase(),active=new Set(window.studioLayerSelection());const rows=a.map((o,i)=>({i,kind:o.kind,color:o.color,name:o.kind==='text'?(o.text||'Текст').replace(/\s+/g,' '):(o.kind==='photo'?(o.alt||'Фото'):(shapeNames[o.kind]||o.kind)),group:o.group||'',locked:!!o.locked,hidden:!!o.hidden,active:active.has(i)}));const compact=document.body.classList.contains('public-studio'),key=JSON.stringify([rows,query,compact]);if(key!==cache){cache=key;const focus=document.activeElement?.dataset?.layerIndex,focusAction=document.activeElement?.dataset?.layerAction,focusTarget=document.activeElement?.dataset?.layerTarget;list.replaceChildren();let visible=0;for(const r of rows.reverse()){if(query&&!`${r.name} ${r.kind}`.toLowerCase().includes(query))continue;visible++;const b=E('button','layerRow'),sw=E('span','layerSwatch',r.kind==='text'?'Т':r.kind==='photo'?'▧':'');b.type='button';b.dataset.layerIndex=String(r.i);b.setAttribute('aria-pressed',String(r.active));b.title=r.name;b.dataset.hidden=String(r.hidden);sw.style.background=r.kind==='text'?'transparent':r.color;sw.style.color=r.kind==='text'?r.color:'#172033';b.append(sw,E('span','layerName',r.name+(r.group?' · группа':'')),E('span','layerFlags',(r.locked?'🔒 ':'')+(r.hidden?'скрыт':'')),E('span','layerOrder',String(r.i+1)));const expected=a[r.i];b.onclick=e=>{if(slide()===s&&s.elements[r.i]===expected)window.studioLayerPick(r.i,e.shiftKey)};
  if(compact){
   const entry=E('div','layer-entry'),unit=r.group?rows.filter(v=>v.group===r.group):[r];
   entry.append(b);
@@ -1257,7 +1257,7 @@ let owner=null,cache='';function updateLayers(){const s=slide();panel.hidden=s.l
    flag.dataset.layerAction=key;flag.dataset.layerTarget=String(r.i);
    const title=(unit.every(v=>v[key])?on:off)+(r.group?' группу':': '+r.name);
    flag.title=title;flag.setAttribute('aria-label',title);flag.setAttribute('aria-pressed',String(unit.every(v=>v[key])));
-   flag.onclick=()=>{if(slide()===s&&s.elements[r.i]===a[r.i])window.studioLayerFlagAt(r.i,key)};
+   flag.onclick=()=>{if(slide()===s&&s.elements[r.i]===expected)window.studioLayerFlagAt(r.i,key)};
    entry.append(flag);
   }
   list.append(entry);
@@ -1559,7 +1559,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   palette.after(custom);custom.append(customTitle,colors,fonts,gradient,save);
   by('studioPaletteOpen').textContent='Цвета';by('studioTemplateOpen').textContent='Шаблоны';
   const toggle=by('toggleProps');
-  const sync=()=>toggle.setAttribute('aria-expanded',String(!workspace.classList.contains('props-closed')&&!workspace.classList.contains('studio-mode')));
+  const sync=()=>toggle.setAttribute('aria-expanded',String(!workspace.classList.contains('props-closed')&&!workspace.classList.contains('studio-mode')&&!workspace.classList.contains('layers-only')));
   new MutationObserver(sync).observe(workspace,{attributes:true,attributeFilter:['class']});sync();
  }
  function simplifyPublicStudio(){
