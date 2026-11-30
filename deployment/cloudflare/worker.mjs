@@ -243,6 +243,7 @@ function cors(response,origin){
  const headers=new Headers(response.headers);
  headers.set('Access-Control-Allow-Origin',origin);
  headers.set('Vary','Origin');
+ headers.set('Access-Control-Expose-Headers','Retry-After');
  return new Response(response.body,{status:response.status,headers});
 }
 async function authorized(req,env){
@@ -283,12 +284,18 @@ export class DailyQuota{
       Object.values(previous.clients).reduce((n,v)=>n+v.used,0)!==previous.used))return 'invalid';
     const current=previous?.day===day?previous:{day,used:0,clients:{}};
     const client=current.clients[anonymous.client],now=Date.now();
-    if(current.used>=anonymous.publicLimit||client&&(client.used>=2||now-client.last<30000))return 'limit';
+    if(current.used>=anonymous.publicLimit||client&&client.used>=2)return 'limit';
+    if(client&&now-client.last<30000)return 'cooldown:'+Math.max(1,Math.ceil((30000-now+client.last)/1000));
     await txn.put('public-daily',{day,used:current.used+1,clients:{...current.clients,[anonymous.client]:{used:(client?.used||0)+1,last:now}}});
    }
    await txn.put('daily',{day,used:used+1});return 'granted';
   });
-  return new Response(null,{status:granted==='granted'?204:granted==='limit'?429:503});
+  if(granted==='limit'||granted.startsWith('cooldown:')){
+   const now=new Date(),tomorrow=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+1);
+   const seconds=granted==='limit'?Math.max(1,Math.ceil((tomorrow-now.getTime())/1000)):Number(granted.slice(9));
+   return new Response(null,{status:429,headers:{'Retry-After':String(seconds),'X-Quota-Reason':granted==='limit'?'daily':'cooldown'}});
+  }
+  return new Response(null,{status:granted==='granted'?204:503});
  }
 }
 export default {async fetch(req,env){
@@ -344,7 +351,10 @@ async function serve(req,env,url,allowedOrigin,anonymous=null){
  try{
   const quota=env.QUOTA.get(env.QUOTA.idFromName('global-daily-v1'));
   const reserved=await quota.fetch(anonymous?'https://quota.internal/reserve-public':'https://quota.internal/reserve',{method:'POST',body:anonymous?JSON.stringify({limit:Number(env.DAILY_CALLS),publicLimit:anonymous.limit,client:anonymous.client}):env.DAILY_CALLS});
-  if(reserved.status===429)return error(429,'Дневной лимит облачного пилота исчерпан.');
+  if(reserved.status===429){
+   const retry=reserved.headers.get('Retry-After'),cooldown=reserved.headers.get('X-Quota-Reason')==='cooldown';
+   return json({error:cooldown?'Между запросами нужна небольшая пауза.':'Дневной лимит облачного ИИ исчерпан.'},429,retry&&/^\d{1,5}$/.test(retry)?{'Retry-After':retry}:{});
+  }
   if(reserved.status!==204)return error(503,'Не удалось проверить лимит.');
   if(req.signal.aborted)return error(408,'Запрос отменён.');
   // A fixed model, no caller-supplied prompt/model. Every additional
