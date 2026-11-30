@@ -877,8 +877,28 @@ function previewGeneratedDeck(deck,report,{editable=true}={}){
  filter.onchange=()=>{page=0;render()};prev.onclick=()=>{page--;render()};next.onclick=()=>{page++;render()};cancel.onclick=()=>finish(false);apply.onclick=()=>finish(true);d.addEventListener('cancel',e=>{e.preventDefault();finish(false)});measure();render();d.showModal();
  });
 }
+// Check the full project and creation settings at asynchronous boundaries,
+// not on every preview paint. Closing/reopening creation invalidates a run.
+function createGenerationCommitGuard(readState,isOpen){
+ const initial=readState();
+ return ()=>isOpen()&&readState()===initial;
+}
 function commitPrepared(prepared,msg){
- const apply=(deck,extra='')=>{const report=[msg,prepared.report,extra].filter(Boolean).join('\n');const commit=(finalDeck=deck)=>{window.lastGeneratedProofEdited=JSON.stringify(finalDeck)!==JSON.stringify(deck);project=finalDeck;selected=0;$('gen').hidden=true;changed();if($('notice').textContent==='Сохранено в браузере')notice(report+(JSON.stringify(finalDeck)!==JSON.stringify(deck)?'\nЧерновик отредактирован перед применением. Отчёт генерации относится к первоначальному результату.':''));return true};if($('genProof').checked)return previewGeneratedDeck(deck,report).then(result=>result?commit(result):false);return confirm(report+'\n\nЗаменить текущий проект новой презентацией?')?commit():false;};
+ const current=createGenerationCommitGuard(()=>JSON.stringify([project,window.presentationGenerationSession?.()??null,window.presentationGenerationSettings?.()??null]),()=>!$('gen').hidden);
+ const reject=()=>{notice('Проект или настройки изменились. Создайте презентацию заново.');return false};
+ const apply=(deck,extra='')=>{
+  if(!current())return reject();
+  const report=[msg,prepared.report,extra].filter(Boolean).join('\n');
+  const commit=(finalDeck=deck)=>{
+   if(!current())return reject();
+   const edited=JSON.stringify(finalDeck)!==JSON.stringify(deck);
+   window.lastGeneratedProofEdited=edited;project=finalDeck;selected=0;$('gen').hidden=true;changed();
+   if($('notice').textContent==='Сохранено в браузере')notice(report+(edited?'\nЧерновик отредактирован перед применением. Отчёт генерации относится к первоначальному результату.':''));
+   return true;
+  };
+  if($('genProof').checked)return previewGeneratedDeck(deck,report).then(result=>result?commit(result):false);
+  return confirm(report+'\n\nЗаменить текущий проект новой презентацией?')?commit():false;
+ };
  if($('creationImages').value==='none')return apply(prepared.deck);
  return window.reviewCreationImages(prepared.deck,prepared.imageCandidates).then(r=>r?apply(r.deck,r.report):false);
 }
@@ -888,7 +908,7 @@ $('make').onclick=async()=>{if(window.creationImagesBusy)return;const material=$
  if(!topic||!material){$('genmsg').textContent='Введите тему и материал.';return}const chunks=chunkText(material),groups=[];let g=[];for(const c of chunks){if(g.length&&(g.length>=4||g.join('\n').length+c.length>340)){groups.push(g);g=[]}g.push(c)}if(g.length)groups.push(g);if(groups.length+1>max){$('genmsg').textContent=`Материалу требуется ${groups.length+1} слайдов. Выберите больше слайдов или сократите текст. Ничего не отброшено.`;return}
  await commitGenerated({theme:generatedTheme(),slides:[{...blank(),layout:'title',heading:topic,kicker:'Презентация по материалам пользователя'},...groups.map((g,i)=>({...blank(),heading:'Часть '+(i+1),kicker:topic.slice(0,100),body:g.join('\n'),notes:g.join('\n')}))]},max,'Презентация собрана из исходного материала.');
  }catch(e){$('genmsg').textContent=e.message}};
-document.addEventListener('keydown',e=>{if($('show').hidden&&!$('gen').hidden&&e.key==='Escape')$('gen').hidden=true});$('pdf').onclick=()=>{$('printdeck').replaceChildren(...project.slides.map(renderSlide));window.print()};
+document.addEventListener('keydown',e=>{if(!e.defaultPrevented&&$('show').hidden&&!$('gen').hidden&&e.key==='Escape'&&!document.querySelector('dialog[open]')){e.preventDefault();$('cancelgen').click()}});$('pdf').onclick=()=>{$('printdeck').replaceChildren(...project.slides.map(renderSlide));window.print()};
 const col=h=>h.slice(1).toUpperCase();
 // Read dimensions only from a valid PNG header or bounded JPEG segments.
 function imageDimensions(data,cache){
