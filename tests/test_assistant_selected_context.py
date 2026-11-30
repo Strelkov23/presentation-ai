@@ -1,0 +1,30 @@
+"""Assistant context selection and cloud-safe conversation history."""
+from pathlib import Path
+import subprocess
+ROOT=Path(__file__).resolve().parents[1]
+src=(ROOT/'assistantchat.js').read_text(encoding='utf-8')
+code=src[src.index(' const visibleObjects='):src.index(' window.assistantChatPresentationContext=')].replace(' window.assistantChatVisibleContext=context;','')
+code+=src[src.index(' function conversationHistory('):src.index(' window.assistantChatHistoryProjection=')]
+tests=r"""
+const assert=require('node:assert/strict');
+const deck={slides:[{layout:'free',heading:'Устаревший',elements:[{kind:'text',text:'Первый'},{kind:'text',text:'Скрытый',hidden:true},{kind:'photo',text:'Фото'},{kind:'text',text:'Невидимый',opacity:0},{kind:'text',text:'Второй'}]},{layout:'body',heading:'Заголовок',body:'Тезис',notes:'Закрытые заметки'}]};
+assert.equal(presentationContext(deck,0,'selection',[4,1,0,2,3,4]),'Первый\nВторой');
+assert.equal(presentationContext(deck,0,'selection',[]),'');
+assert.equal(presentationContext(deck,1,'selection',[0]),'');
+assert.equal(presentationContext(deck,0,'slide'),'Первый\nВторой');
+assert(!presentationContext(deck,1,'deck').includes('Закрытые заметки'));
+assert(!presentationContext(deck,0,'outline').includes('Устаревший'));
+assert.equal(presentationContext({slides:[{layout:'free',elements:[{kind:'text',text:'x'.repeat(4001)}]}]},0,'selection',[0]),null);
+const rows=Array.from({length:6},(_,i)=>({question:'Вопрос '+i,answer:'Ответ '+i}));
+rows.push({question:'Поиск: тест',answer:'Не найдено'},{question:'Документы',answer:'Выдержки',kind:'documents'},{question:'Поиск',answer:'Результат',webSources:[{}]},{question:'По документам',answer:'Результат',sources:[{}]});
+const remote=conversationHistory(rows,true);
+assert.equal(remote.length,4);
+assert.equal(remote[0].question,'Вопрос 2');
+assert.equal(remote.at(-1).question,'Вопрос 5');
+assert(remote.every(r=>Object.keys(r).length===2));
+assert.equal(conversationHistory(rows,false).length,4);
+assert.equal(conversationHistory(rows,false)[0].question,'Поиск: тест');
+assert.equal(conversationHistory([],true).length,0);
+console.log('PASS: selected visible context and filtered cloud history');
+"""
+subprocess.run(['node','-e',code+tests],cwd=ROOT,check=True)
