@@ -657,6 +657,9 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
      return safeVisual(part,window.autoVisualCandidate(part,part.theme,structuredOnly),i);
     };
     let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
+    // Explicit, comparable numerical values should get a scaled chart before
+    // the generic equal-weight comparison composition.
+    if(!visual&&window.hasComparableMetrics?.(part))visual=auto(true);
     if(!visual&&explanationPattern(part)){
      const options=[0,1].map(v=>explanationComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
      visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
@@ -798,6 +801,9 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
    seen.add(key);result.push({label,slide:next,category});
   };
   if(base.layout==='title')for(const v of coverOptions(base,baseTheme,i))add(v.label,v.slide,'geometry');
+  if(window.hasComparableMetrics?.(base)){
+   for(const v of window.autoVisualOptions?.({...base,theme:baseTheme},baseTheme)||[])if(v.styleKey==='metrics:bars')add('Инфографика · '+v.label,v.slide,'infographic');
+  }
   const explanation=explanationPattern(base);
   if(explanation){
    add(explanation.label,explanationComposition(base,baseTheme,i,0),'geometry');
