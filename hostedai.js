@@ -17,16 +17,27 @@
  // The optional operator pilot uses a separate token held only in this tab's
  // JavaScript memory. No local/session storage, URL or project serialization.
  const requiresAccess=!!(endpoint?.crossOrigin&&window.PRESENTATION_HOSTED_CONFIG?.editorPilot===true);
- let controller=null,readyAt=0,statusRequest=null,accessToken='';
+ let controller=null,readyAt=0,statusRequest=null,accessToken='',retryAt=0;
+ function cloudError(code,message,retryAfter=0){
+  const e=Error(message);e.code=code;e.retryAfter=retryAfter;return e;
+ }
+ function retrySeconds(){return Math.max(0,Math.ceil((retryAt-Date.now())/1000))}
+ function retryMessage(seconds){
+  if(seconds>0&&seconds<=60)return 'ИИ временно ограничил запросы. Повторите через '+seconds+' сек.';
+  if(seconds>60)return 'Лимит облачного ИИ исчерпан. Попробуйте позже или выберите другой способ создания.';
+  return 'Лимит запросов к ИИ исчерпан или сервис перегружен. Повторите позже.';
+ }
+ function checkCooldown(){const seconds=retrySeconds();if(seconds)throw cloudError('quota',retryMessage(seconds),seconds)}
  function setAccess(value){
   if(!requiresAccess||controller||statusRequest)return false;
   if(typeof value!=='string'||value&&!/^[A-Za-z0-9_-]{32,128}$/.test(value))return false;
-  accessToken=value;readyAt=0;return true;
+  accessToken=value;readyAt=0;retryAt=0;return true;
  }
  function hasAccess(){return !requiresAccess||!!accessToken}
 
  const api=async(path,body,signal)=>{
-  if(!hasAccess())throw Error('Для закрытого испытания необходим ключ доступа.');
+  if(!hasAccess())throw cloudError('access','Для закрытого испытания необходим ключ доступа.');
+  if(body)checkCooldown();
   const headers=body?{'Content-Type':'application/json'}:{};
   if(requiresAccess)headers.Authorization='Bearer '+accessToken;
   let response;
@@ -34,14 +45,18 @@
    response=await fetch(endpoint.base+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{}),signal,credentials:endpoint.credentials,mode:endpoint.crossOrigin?'cors':'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   }catch(e){
    if(signal?.aborted)throw e;
-   throw Error('Нет связи с ИИ. Проверьте подключение и повторите запрос.');
+   throw cloudError('network','Нет связи с ИИ. Проверьте подключение и повторите запрос.');
   }
   let result=null;
   try{result=await response.json()}catch(e){if(signal?.aborted)throw e}
   if(!response.ok){
-   if(response.status===401||response.status===403)throw Error('Нет доступа к облачному ИИ.');
-   if(response.status===429)throw Error('Лимит запросов к ИИ исчерпан или сервис перегружен. Повторите позже.');
-   if(response.status>=500)throw Error('ИИ временно недоступен. Повторите запрос позже.');
+   if(response.status===401||response.status===403)throw cloudError('access','Нет доступа к облачному ИИ.');
+   if(response.status===429){
+    const raw=response.headers?.get?.('Retry-After')||'',seconds=/^\d{1,5}$/.test(raw)?Math.min(86400,Number(raw)):0;
+    if(seconds>0)retryAt=Date.now()+seconds*1000;
+    throw cloudError('quota',retryMessage(seconds),seconds);
+   }
+   if(response.status>=500)throw cloudError('unavailable','ИИ временно недоступен. Повторите запрос позже.');
    const message=typeof result?.error==='string'?result.error.trim():'';
    throw Error(message&&message.length<=300?message:'Не удалось выполнить запрос к ИИ.');
   }
@@ -60,10 +75,10 @@
     const timeout=setTimeout(()=>c.abort(),8000);
     try{
      const d=await api('status',null,c.signal);
-     if(d.ready!==true)throw Error('ИИ пока не готов.');
+     if(d.ready!==true)throw cloudError('unavailable','ИИ пока не готов.');
      readyAt=Date.now();return true;
     }catch(e){
-     if(c.signal.aborted)throw Error('ИИ не ответил на проверку доступности. Повторите позже.');
+     if(c.signal.aborted)throw cloudError('unavailable','ИИ не ответил на проверку доступности. Повторите позже.');
      throw e;
     }finally{clearTimeout(timeout)}
    }catch(e){readyAt=0;throw e}
@@ -100,7 +115,7 @@
   const timer=setTimeout(()=>c.abort(),570000);
   try{
    progress('Проверяем доступность ИИ…');
-   await awaitReady(c.signal);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
+   checkCooldown();await awaitReady(c.signal);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    progress('ИИ создаёт презентацию. Можно отменить запрос.');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
@@ -118,7 +133,7 @@
   signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,220000);
   try{
-   await awaitReady(c.signal);if(c.signal.aborted)throw Error('Правка отменена.');
+   checkCooldown();await awaitReady(c.signal);if(c.signal.aborted)throw Error('Правка отменена.');
    const result=await api(batch?'revise-batch':'revise-text',batch?{instruction:r.instruction,targets:r.targets.map(t=>({id:t.id,original:t.original,limit:t.limit}))}:{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
    if(c.signal.aborted)throw Error('Правка отменена.');
    if(batch){if(!Array.isArray(result?.revisions))throw Error('Некорректный список правок.');return {revisions:result.revisions};}
@@ -134,12 +149,12 @@
   const abort=()=>c.abort();signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,220000);
   try{
-   await awaitReady(c.signal);if(c.signal.aborted)throw Error('Диалог отменён.');
+   checkCooldown();await awaitReady(c.signal);if(c.signal.aborted)throw Error('Диалог отменён.');
    const result=await api('chat',{question:r.question,context:r.context,history:r.history.map(t=>({question:t.question,answer:t.answer}))},c.signal);
    if(c.signal.aborted||typeof result?.answer!=='string'||!result.answer.trim()||result.answer.length>2500)throw Error('Ответ не завершён.');
    return {answer:result.answer};
   }catch(e){if(!c.signal.aborted)readyAt=0;if(c.signal.aborted)throw Error('Диалог отменён или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,requiresAccess,hasAccess,setAccess,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
+ window.PresentationHostedAI={enabled,requiresAccess,hasAccess,setAccess,status,retrySeconds,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();
