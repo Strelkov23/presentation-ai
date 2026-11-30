@@ -159,6 +159,28 @@ assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status
 assert.equal(calls,beforeBeta+4);
 
 assert.throws(()=>checkedOutput('chat',{}, {response:{answer:'Текст'},finish_reason:'length'}));
+// Real providers may wrap JSON, omit optional metadata or exceed the
+// recommended slide length while still returning complete usable content.
+const recoveryData=payload('generate',{topic:'Тест',count:5,material:'Точная цитата из материала.'});
+const freshRows=()=>Array.from({length:5},(_,i)=>({heading:i===1?'Введение':'Тема '+i,body:i?'Самостоятельный тезис '+i:'',notes:'',quote:''}));
+const rows=freshRows();delete rows[0].body;delete rows[1].notes;delete rows[2].quote;
+rows[3].quote='Точная цитата из материала.';
+rows[4].body='Длинный тезис '.repeat(60)+'Конец.';rows[4].notes='Заметки '.repeat(120);rows[4].extra='ignored';
+const result=checkedOutput('generate',recoveryData,{response:'\x60\x60\x60json\n'+JSON.stringify({slides:rows})+'\n\x60\x60\x60'});
+assert.equal(result.slides.length,5);assert.equal(result.slides[0].body,'');
+assert.equal(result.slides[1].notes,'');assert.equal(result.slides[2].source,'');
+assert(result.slides[3].source.includes('Точная цитата'));assert.equal(result.slides[4].body,rows[4].body);
+assert.equal(result.slides[4].notes,rows[4].notes.trim());assert.deepEqual(result.report.generic_headings,[2]);
+assert.deepEqual(result.report.long_body,[5]);assert(!('extra' in result.slides[4]));
+for(const [raw,expected] of [
+ [{response:{slides:freshRows().slice(0,4)}},/4 из 5/],
+ [{response:{slides:freshRows()},finish_reason:'length'},/ограничения длины/],
+ [{response:'{broken'},/формат/],
+ [{response:{slides:freshRows().map((r,i)=>i===1?{...r,body:''}:r)}},/слайда 2/],
+ [{response:{slides:freshRows().map((r,i)=>i===2?{...r,heading:'Введение'}:r)}},/повторил/],
+ [{response:{slides:freshRows().map((r,i)=>i===3?{...r,body:'а'.repeat(1501)}:r)}},/слайда 4/]
+])assert.throws(()=>checkedOutput('generate',recoveryData,raw),expected);
+
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
 """
