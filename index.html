@@ -189,6 +189,20 @@ function sameCanvasObject(a,b){
  return Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k)&&Object.is(a[k],b[k]));
 }
 window.sameCanvasObject=sameCanvasObject;
+// Render at most one pointer preview per animation frame. A pointerup is
+// processed synchronously by the gesture, so its final position is not lost.
+function canvasFramePreview(paint,pointer,request=requestAnimationFrame,cancel=cancelAnimationFrame){
+ let frame=null,pending=null;
+ const enqueue=ev=>{
+  if(ev.pointerId!==pointer)return;
+  pending=ev;
+  if(frame!==null)return;
+  frame=request(()=>{frame=null;const next=pending;pending=null;if(next)paint(next)});
+ };
+ enqueue.cancel=()=>{if(frame!==null)cancel(frame);frame=null;pending=null};
+ return enqueue;
+}
+window.canvasFramePreview=canvasFramePreview;
 const originalSync=syncFree;syncFree=function(){originalSync();decorate()};
 // Thumbnail previews are maintained by syncThumbnails in app.js; do not rebuild them here.
 const originalUpdate=updateStage;updateStage=function(...args){originalUpdate(...args);decorate()};
@@ -213,8 +227,8 @@ stage.addEventListener('pointerdown',e=>{
  }
  function done(ev){
   if(finished||ev.pointerId!==pointer)return;
-  if(ev.type==='pointerup')moving(ev);finished=true;
-  for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.removeEventListener(type,fn);
+  preview.cancel();if(ev.type==='pointerup')moving(ev);finished=true;
+  for(const [type,fn] of [['pointermove',preview],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.removeEventListener(type,fn);
   document.removeEventListener('keydown',escape,true);
   if(grip.hasPointerCapture(pointer))grip.releasePointerCapture(pointer);
   if(valid()&&ev.type==='pointerup'&&candidate&&(Math.abs(candidate.w-start.w)>1e-7||Math.abs(candidate.h-start.h)>1e-7)){
@@ -223,7 +237,8 @@ stage.addEventListener('pointerdown',e=>{
  }
  function escape(ev){if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();done({pointerId:pointer,type:'pointercancel'})}}
  try{grip.setPointerCapture(pointer)}catch{return}
- for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.addEventListener(type,fn);
+ const preview=window.canvasFramePreview(moving,pointer);
+ for(const [type,fn] of [['pointermove',preview],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.addEventListener(type,fn);
  document.addEventListener('keydown',escape,true);
 },true);
 stage.addEventListener('dblclick',e=>{const n=e.target.closest('.freeobj.text,h1');if(!n||n.isContentEditable)return;const target=slide(),idx=n.dataset.element===undefined?null:Number(n.dataset.element),item=idx===null?null:target.elements[idx];if(idx!==null&&(!item||item.locked||item.hidden||item.group&&target.elements.some(o=>o.group===item.group&&(o.locked||o.hidden))))return;const old=item?item.text:target.heading;let cancelled=false;n.querySelector('.resizeGrip')?.remove();n.contentEditable='plaintext-only';n.focus();const range=document.createRange();range.selectNodeContents(n);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);const finish=()=>{if(!n.isContentEditable)return;const val=n.innerText.slice(0,item?500:180);n.contentEditable='false';if(!cancelled&&slide()===target){if(item){const revision=window.revisionTarget?.(target,null,idx),next=revision&&window.revisedSlide?.(target,revision,val);if(!next){refresh();notice('Текст не изменён: поле защищено, неоднозначно или превышает ограничение. Используйте свойства объекта для независимого текста.');return}Object.assign(target,next)}else target.heading=val;}if(slide()===target)changed()};n.addEventListener('blur',finish,{once:true});n.addEventListener('keydown',ev=>{if(ev.key==='Escape'){cancelled=true;n.textContent=old;n.blur()}else if(ev.key==='Enter'&&(ev.ctrlKey||!item)){ev.preventDefault();n.blur()}})});
@@ -346,8 +361,8 @@ stage.addEventListener('pointerdown',e=>{
  }
  function finish(ev){
   if(finished||ev.pointerId!==pointer)return;
-  if(ev.type==='pointerup')move(ev);finished=true;
-  for(const [type,fn] of [['pointermove',move],['pointerup',finish],['pointercancel',finish],['lostpointercapture',finish]])grip.removeEventListener(type,fn);
+  preview.cancel();if(ev.type==='pointerup')move(ev);finished=true;
+  for(const [type,fn] of [['pointermove',preview],['pointerup',finish],['pointercancel',finish],['lostpointercapture',finish]])grip.removeEventListener(type,fn);
   document.removeEventListener('keydown',escape,true);groupResize=null;
   if(grip.hasPointerCapture(pointer))grip.releasePointerCapture(pointer);
   const same=valid();
@@ -358,7 +373,8 @@ stage.addEventListener('pointerdown',e=>{
  function escape(ev){if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();finish({pointerId:pointer,type:'pointercancel'})}}
  try{grip.setPointerCapture(pointer)}catch{return}
  groupResize={pointer};
- for(const [type,fn] of [['pointermove',move],['pointerup',finish],['pointercancel',finish],['lostpointercapture',finish]])grip.addEventListener(type,fn);
+ const preview=window.canvasFramePreview(move,pointer);
+ for(const [type,fn] of [['pointermove',preview],['pointerup',finish],['pointercancel',finish],['lostpointercapture',finish]])grip.addEventListener(type,fn);
  document.addEventListener('keydown',escape,true);
 },true);
 
@@ -693,8 +709,8 @@ stage.addEventListener('pointerdown',e=>{
  }
  function done(ev){
   if(finished||ev.pointerId!==pointer)return;
-  if(ev.type==='pointerup')moving(ev);finished=true;
-  for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.removeEventListener(type,fn);
+  preview.cancel();if(ev.type==='pointerup')moving(ev);finished=true;
+  for(const [type,fn] of [['pointermove',preview],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.removeEventListener(type,fn);
   document.removeEventListener('keydown',escape,true);activeDrag=false;clear();
   if(node.hasPointerCapture(pointer))node.releasePointerCapture(pointer);
   if(valid()&&ev.type==='pointerup'&&candidate&&(Math.abs(candidate.dx)>1e-8||Math.abs(candidate.dy)>1e-8)){
@@ -703,7 +719,8 @@ stage.addEventListener('pointerdown',e=>{
  }
  function escape(ev){if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();done({pointerId:pointer,type:'pointercancel'})}}
  try{node.setPointerCapture(pointer)}catch{return}activeDrag=true;
- for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.addEventListener(type,fn);
+ const preview=window.canvasFramePreview(moving,pointer);
+ for(const [type,fn] of [['pointermove',preview],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.addEventListener(type,fn);
  document.addEventListener('keydown',escape,true);
 },true);
 // Drag an empty canvas region to select fully enclosed objects and whole groups.
