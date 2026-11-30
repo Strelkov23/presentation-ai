@@ -1,11 +1,24 @@
 'use strict';
 (()=>{
- const enabled=window.PRESENTATION_HOSTED_CONFIG?.enabled===true && location.protocol==='https:';
+ // Build-time configuration only. No URL parameters, storage overrides,
+ // redirects or secrets in the static site. Invalid endpoints fail closed.
+ function resolveEndpoint(config,page){
+  if(config?.enabled!==true||page.protocol!=='https:')return null;
+  if(config.apiOrigin===undefined||config.apiOrigin==='')return {base:'/api/public/',credentials:'same-origin',crossOrigin:false};
+  const raw=config.apiOrigin;
+  if(typeof raw!=='string'||!raw.startsWith('https://')||raw.length>261)return null;
+  const host=raw.slice(8),labels=host.split('.');
+  if(host.length>253||labels.length<2||!(/^[a-z]/u.test(labels.at(-1)))||
+    labels.some(p=>!p||p.length>63||!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(p)))return null;
+  if(raw===page.origin)return {base:'/api/public/',credentials:'same-origin',crossOrigin:false};
+  return {base:raw+'/api/public/',credentials:'omit',crossOrigin:true};
+ }
+ const endpoint=resolveEndpoint(window.PRESENTATION_HOSTED_CONFIG,location),enabled=!!endpoint;
  let controller=null,readyAt=0,statusRequest=null;
  const api=async(path,body,signal)=>{
   let response;
   try{
-   response=await fetch('/api/public/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+   response=await fetch(endpoint.base+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:endpoint.credentials,mode:endpoint.crossOrigin?'cors':'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   }catch(e){
    if(signal?.aborted)throw e;
    throw Error('Нет связи с ИИ. Проверьте подключение и повторите запрос.');
