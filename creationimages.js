@@ -186,15 +186,32 @@ function alternatives(s,theme,i){
  return options;
 }
 window.creationImageAlternatives=alternatives;
+// Prefer actual readable native text and usable picture area over a
+// fixed label order. Keep the existing aspect-based preference as a tie-break.
 function recommendImageLayout(s,options,i){
  if(!options.length)return -1;
  const fit=imageFit(s.image,0,0,1,1),ratio=fit.w/fit.h;
  const side=i%2?'справа':'слева',other=i%2?'слева':'справа';
  const sideLabels=['По пропорциям · фото '+side,'По пропорциям · фото '+other];
- // Wide images get horizontal space when there is little accompanying text.
  const labels=ratio>=1.35&&s.body.length<=100?['По пропорциям · фото над текстом',...sideLabels]:ratio<.85?sideLabels:([...sideLabels,'Редакционная · рамка и текст']);
- for(const label of labels){const index=options.findIndex(o=>o.label===label);if(index>=0)return index}
- return 0;
+ const fallback=labels.map(label=>options.findIndex(o=>o.label===label)).find(j=>j>=0)??0;
+ const candidates=[];
+ for(const [index,o] of options.entries()){
+  const slide=o.slide;if(slide?.layout!=='free')continue;
+  const elements=slide.elements||[],photo=elements.find(e=>e.kind==='photo'&&!e.hidden);
+  const title=elements.find(e=>e.kind==='text'&&e.text===s.heading&&!e.hidden);
+  const body=elements.find(e=>e.kind==='text'&&e.text===s.body&&!e.hidden);
+  if(!photo||!title||!body||![photo.w,photo.h,title.font,body.font].every(Number.isFinite))continue;
+  const fitted=imageFit(s.image,0,0,photo.w*13.333333/100,photo.h*7.5/100);
+  const area=fitted.w*fitted.h,frame=photo.w*photo.h/100;
+  const coverage=frame>0?Math.min(1,area/frame):0;
+  if(!Number.isFinite(area)||area<=0)continue;
+  const preference=labels.indexOf(o.label);
+  const score=Math.min(32,body.font)*2+Math.min(42,title.font)*.8+Math.min(45,area)*.65+coverage*3+(preference===0?2:preference===1?1:0);
+  candidates.push({index,score});
+ }
+ if(!candidates.length)return fallback;
+ return candidates.sort((a,b)=>b.score-a.score||Number(b.index===fallback)-Number(a.index===fallback)||a.index-b.index)[0].index;
 }
 window.recommendCreationImageLayout=recommendImageLayout;
 async function api(path,body){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(body?570000:6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка локального сервера');return d;}
