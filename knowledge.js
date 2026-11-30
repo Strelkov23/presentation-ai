@@ -157,7 +157,7 @@ function createBrowserKnowledge(storage=null){
   for(const hit of hits){
    if(out.length>=4)break;
    const body=hit.body;let best='';
-   const segments=body.match(/[^\n.!?…]+(?:[.!?…]+(?=\s|$)|$)/gu)||[];
+   const segments=body.split(/\n/u).flatMap(row=>row.includes('|')||/\d[.,]\d|[а-яa-z]\.\s*[а-яa-z]\./iu.test(row)?[row]:row.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$)/gu)||[row]);
    let score=-1;
    for(const segment of segments){
     const q=segment.trim();if(q.length<12||q.length>180)continue;
