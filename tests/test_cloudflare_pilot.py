@@ -107,6 +107,41 @@ assert.equal(exhausted.status,429);
 assert.equal(exhausted.headers.get('Access-Control-Allow-Origin'),editor);
 assert.equal(calls,beforeExternal+2);
 
+// Anonymous beta: opt-in, no fallback after invalid credentials, bounded
+// per-address and global budgets. Synthetic edge headers only in this test.
+memory.clear();
+const beta={...external,DAILY_CALLS:'5',PUBLIC_EDITOR_BETA:'true',PUBLIC_DAILY_CALLS:'3'};
+const anon=ip=>({Origin:editor,'Content-Type':'application/json','CF-Connecting-IP':ip});
+const beforeBeta=calls;
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,external)).status,401);
+assert.equal((await request(route,'POST',{Origin:editor,'Content-Type':'application/json'},message,beta)).status,403);
+assert.equal((await request(route,'POST',{...anon('192.0.2.1'),Authorization:'Bearer invalid'},message,beta)).status,401);
+assert.equal((await request('/api/public/status','GET',{Origin:editor},undefined,beta)).status,200);
+assert.equal(calls,beforeBeta);
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status,200);
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status,429);
+let state=memory.get('public-daily');
+const client=Object.keys(state.clients)[0];
+assert.match(client,/^[a-f0-9]{64}$/);
+assert(!JSON.stringify(state).includes('192.0.2.1'));
+state.clients[client].last-=31000;
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status,200);
+state=memory.get('public-daily');
+state.clients[client].last-=31000;
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status,429);
+assert.equal((await request(route,'POST',anon('192.0.2.2'),message,beta)).status,200);
+assert.equal((await request(route,'POST',anon('192.0.2.3'),message,beta)).status,429);
+assert.equal(calls,beforeBeta+3);
+assert.equal(memory.get('daily').used,3);
+assert.equal(memory.get('public-daily').used,3);
+assert.equal((await request(route,'POST',access,message,beta)).status,200);
+assert.equal(memory.get('daily').used,4);
+assert.equal(memory.get('public-daily').used,3);
+memory.clear();
+memory.set('public-daily',{day:today,used:1,clients:{}});
+assert.equal((await request(route,'POST',anon('192.0.2.1'),message,beta)).status,503);
+assert.equal(calls,beforeBeta+4);
+
 assert.throws(()=>checkedOutput('chat',{}, {response:{answer:'Текст'},finish_reason:'length'}));
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
