@@ -372,6 +372,60 @@ function rhetoricalComposition(s,t,i,variant=0){
 }
 window.rhetoricalRole=rhetoricalRole;
 window.rhetoricalComposition=rhetoricalComposition;
+// Labelled explanatory patterns. Require both a relevant heading and
+// exact, ordered field labels; no causal claims are inferred from plain rows.
+function explanationPattern(s){
+ if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
+ const rows=lines(s.body);
+ if(rows.length<2||rows.length>3||rows.some(v=>/[|→]/u.test(v)))return null;
+ const fields=rows.map(row=>row.match(/^([^:：]{1,35})[:：]\s*(\S.*)$/u));
+ if(fields.some(v=>!v))return null;
+ const labels=fields.map(v=>v[1].trim().toLocaleLowerCase('ru').replace(/ё/g,'е'));
+ const heading=s.heading.trim().replace(/^\d+(?:\.\d+)*\.?\s+/u,'');
+ const patterns=[
+  [/^(?:механизм|принцип работы|как работает|mechanism|how it works)(?:\s|[:.—–-]|$)/iu,['вход','процесс','выход'],'mechanism','Механизм · вход, процесс, выход'],
+  [/^(?:механизм|принцип работы|как работает|mechanism|how it works)(?:\s|[:.—–-]|$)/iu,['input','process','output'],'mechanism','Механизм · вход, процесс, выход'],
+  [/^(?:причины и последствия|причинно-следственн\p{L}*|cause and effect)(?:\s|[:.—–-]|$)/iu,['причина','следствие'],'causal','Причина и следствие'],
+  [/^(?:понятие|определение|что такое|definition)(?:\s|[:.—–-]|$)/iu,['определение','пример'],'definition','Определение и пример'],
+  [/^(?:вопрос и ответ|вопросы и ответы|question and answer|q&a)(?:\s|[:.—–-]|$)/iu,['вопрос','ответ'],'question','Вопрос и ответ'],
+  [/^(?:проблема и решение|problem and solution)(?:\s|[:.—–-]|$)/iu,['проблема','решение'],'solution','Проблема и решение']
+ ];
+ const found=patterns.find(([re,keys])=>re.test(heading)&&keys.length===labels.length&&keys.every((v,i)=>v===labels[i]));
+ return found?{role:found[2],label:found[3],fields:fields.map(m=>({label:m[1]+m[0][m[1].length],value:m[2],row:m[0]}))}:null;
+}
+function explanationComposition(s,t,i,variant=0){
+ const pattern=explanationPattern(s);if(!pattern||hasGradient(t))return null;
+ const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),soft=accessible(tint,fg),on=accessible(ac,t.bg);
+ const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
+ let ok=true;const tx=(text,x,y,w,h,pref,bold,color,min)=>{
+  if(!text.trim())return;
+  const font=exportTextSize(text,w*13.333333/100,h*7.5/100,pref,t.font,bold);
+  if(!Number.isFinite(font)||font<min)ok=false;
+  a.push({kind:'text',text,x,y,w,h,font,bold,color,align:'left'});
+ };
+ tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,18,36,true,fg,22);
+ const fields=pattern.fields;
+ // Keep complete labelled rows in a single editable text object so that
+ // punctuation, numerical units and reading order survive all transformations.
+ function panel(field,x,y,w,h,primary){
+  const fill=primary?ac:tint,ink=primary?on:soft;
+  rect(x,y,w,h,fill);rect(x,y,1.1,h,primary?on:ac);
+  tx(field.row,x+3,y+2,w-6,h-4,25,false,ink,18);
+ }
+ if(variant===0&&pattern.role==='mechanism'){
+  const w=(88-8)/3;fields.forEach((v,j)=>panel(v,6+j*(w+4),34,w,49,j===1));
+ }else if(variant===0&&pattern.role==='causal'){
+  fields.forEach((v,j)=>panel(v,6+45*j,34,43,49,false));
+ }else{
+  const h=(51-(fields.length-1)*3)/fields.length;
+  fields.forEach((v,j)=>panel(v,6,33+j*(h+3),88,h,pattern.role==='mechanism'?j===1:pattern.role==='causal'?false:j===0));
+ }
+ rect(6,89,88,.35,ac);tx(s.source,6,92,88,5,11,false,fg,9);
+ if(!ok)return null;
+ return safeVisual(s,{...s,layout:'free',elements:validElements(a)},i);
+}
+window.explanationPattern=explanationPattern;
+window.explanationComposition=explanationComposition;
 // Use specialized compositions only when all required labels are explicitly present.
 function structuredEditorial(s,t,i){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
@@ -542,6 +596,10 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
      return safeVisual(part,window.autoVisualCandidate(part,part.theme,structuredOnly),i);
     };
     let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
+    if(!visual&&explanationPattern(part)){
+     const options=[0,1].map(v=>explanationComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
+     visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
+    }
     if(!visual&&rhetoricalRole(part)){
      const options=[0,1].map(v=>rhetoricalComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
      visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
@@ -678,6 +736,11 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
    if(seen.has(key)||JSON.stringify(source.elements)===key)return;
    seen.add(key);result.push({label,slide:next,category});
   };
+  const explanation=explanationPattern(base);
+  if(explanation){
+   add(explanation.label,explanationComposition(base,baseTheme,i,0),'geometry');
+   if(['mechanism','causal'].includes(explanation.role))add(explanation.label+' · строки',explanationComposition(base,baseTheme,i,1),'geometry');
+  }
   if(rhetoricalRole(base)){
    add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · карточки':'Главный вывод · пояснения',rhetoricalComposition(base,baseTheme,i,0),'geometry');
    if(rhetoricalRole(base)==='comparison')add('Равноправное сравнение · строки',rhetoricalComposition(base,baseTheme,i,1),'geometry');
