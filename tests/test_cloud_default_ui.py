@@ -20,6 +20,8 @@ with sync_playwright() as pw:
             data=r.request.post_data_json
             assert data['topic']=='Экономика'
             assert 'model' not in data
+            assert 'Самостоятельно выбери' in data['task']
+            assert 'не выдумывай статистику' in data['task']
             slides=[{'layout':'title' if i==0 else 'body','heading':'Экономика' if i==0 else 'Тема '+str(i),'body':'' if i==0 else ('Межотраслевой баланс согласует ресурсы.' if i==1 else 'Самостоятельный тезис '+str(i)), 'notes':'','source':'','kicker':''} for i in range(5)]
             r.fulfill(json={'slides':slides,'report':{'term_coverage':{'visible':['межотраслевой баланс'],'notes_only':[],'absent':[]},'review_status':'improved'}})
         else:r.abort()
@@ -50,7 +52,9 @@ with sync_playwright() as pw:
     assert 'межотраслевой баланс' in page.locator('#lastAiCurrentTerms').inner_text()
     page.click('#lastAiReportClose')
     page.evaluate("document.getElementById('generate').click()")
+    page.click('#createAdvanced > summary')
     page.select_option('#genmode','browser')
+    page.click('#createModelDetails > summary')
     assert page.locator('#loadmodels').is_visible()
     # Exercise actual hosted client against malformed and unavailable gateways.
     failures=[]
