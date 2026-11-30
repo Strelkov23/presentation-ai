@@ -116,7 +116,17 @@ function createProjectStore(read,write,parse,serialize,initial){
 const storage='presentation-ai-v1',projectStore=createProjectStore(()=>localStorage.getItem(storage),v=>localStorage.setItem(storage,v),v=>validate(JSON.parse(v)),JSON.stringify,initial());
 let project=projectStore.project,selected=0,shown=0;
 const history=[],future=[];let lastState=JSON.stringify(project),lastSelected=selected,scope='deck',typingSession=null;
-const endTyping=()=>{typingSession=null};
+// Batch only frequent typing writes. The first edit sets a bounded deadline;
+// later keystrokes replace the pending snapshot without extending it forever.
+function createTypingSaveQueue(write,schedule=setTimeout,cancelTimer=clearTimeout,delay=300){
+ let timer=null,pending=null;
+ function cancel(){if(timer!==null)cancelTimer(timer);timer=null;pending=null}
+ function flush(){if(pending===null)return false;const value=pending;cancel();write(value);return true}
+ function push(value){pending=value;if(timer===null)timer=schedule(flush,delay)}
+ return {push,flush,cancel,get pending(){return pending!==null}};
+}
+const typingSaves=createTypingSaveQueue(snapshot=>saveLocal(snapshot));
+const endTyping=()=>{typingSession=null;typingSaves.flush()};
 function notice(s){$('notice').textContent=s}
 function historyButtons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length}
 const storageAlert=E('section','notice'),storageMessage=E('p'),storageBackup=E('button','','Скачать сохранённую версию'),storageReplace=E('button','','Заменить сохранённую версию'),storageCurrent=E('button','','Скачать текущий проект'),storageRetry=E('button','','Повторить автосохранение'),storageOpen=E('button','','Открыть сохранённую версию');
@@ -138,26 +148,29 @@ storageOpen.onclick=()=>{
  if(!confirm('Открыть сохранённую версию? Текущая работа останется в истории отмены до закрытия страницы. Для надёжности скачайте её JSON.'))return;
  const next=projectStore.adopt(current.raw);updateStorageAlert();
  if(!next){notice('Не удалось открыть: данные повреждены или версия изменилась.');return}
- project=next;selected=0;refresh();persist(false);
+ typingSaves.cancel();project=next;selected=0;refresh();persist(false);
  notice('Открыта сохранённая версия. Предыдущий проект доступен через отмену.');
 };
 storageReplace.onclick=()=>{
  const current=projectStore.inspect();if(!current.ok){notice('Хранилище недоступно.');return}
  if(!confirm('Перезаписать сохранённую версию текущим проектом? Сначала скачайте обе версии, если хотите их сохранить.'))return;
- const ok=projectStore.save(JSON.stringify(project),true,current.raw);updateStorageAlert();
+ typingSaves.cancel();const ok=projectStore.save(JSON.stringify(project),true,current.raw);updateStorageAlert();
  notice(ok?'Сохранено в браузере':'Не удалось сохранить: версия изменилась или хранилище недоступно.');
 };
 function saveLocal(snapshot=JSON.stringify(project)){
+ typingSaves.cancel();
  const ok=projectStore.save(snapshot);updateStorageAlert();
  notice(ok?'Сохранено в браузере':'Автосохранение остановлено. Скачайте проект JSON.');
 }
 window.addEventListener('storage',e=>{if(e.key===storage||e.key===null){projectStore.externalChanged();updateStorageAlert()}});
-window.addEventListener('beforeunload',e=>{if(projectStore.dirty(JSON.stringify(project))){e.preventDefault();e.returnValue=''}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')typingSaves.flush()});
+window.addEventListener('pagehide',()=>typingSaves.flush());
+window.addEventListener('beforeunload',e=>{typingSaves.flush();if(projectStore.dirty(JSON.stringify(project))){e.preventDefault();e.returnValue=''}});
 updateStorageAlert();
 function persist(save=true,typingField=null){
  const next=JSON.stringify(project),now=performance.now(),current=project.slides[selected];
  const merge=typingField!==null&&typingSession?.slide===current&&typingSession.field===typingField&&now-typingSession.at<=750&&lastSelected===selected&&history.length>0;
- if(typingField===null)endTyping();
+ if(typingField===null){typingSession=null;if(save)typingSaves.cancel();}
  if(next!==lastState){
   if(!merge){
    history.push({data:lastState,selected:lastSelected});
@@ -167,9 +180,9 @@ function persist(save=true,typingField=null){
   typingSession=typingField!==null?{slide:current,field:typingField,at:now}:null;
   future.length=0;lastState=next;
  }
- lastSelected=selected;historyButtons();if(save)saveLocal(next)
+ lastSelected=selected;historyButtons();if(save){if(typingField===null)saveLocal(next);else{typingSaves.push(next);if(!['conflict','invalid','unavailable'].includes(projectStore.status))notice('Сохранение изменений…')}}
 }
-function restore(from,to){endTyping();if(!from.length)return;to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal()}
+function restore(from,to){typingSession=null;if(!from.length)return;typingSaves.cancel();to.push({data:lastState,selected});const item=from.pop();project=JSON.parse(item.data);selected=Math.min(item.selected,project.slides.length-1);lastState=item.data;lastSelected=selected;refresh();historyButtons();saveLocal()}
 $('undo').onclick=()=>restore(history,future);$('redo').onclick=()=>restore(future,history);
 function activeTheme(){return scope==='slide'?themeOf(slide()):project.theme}
 function applyTheme(t){if(scope==='slide')slide().theme={...t};else project.theme={...t};refresh();persist()}
