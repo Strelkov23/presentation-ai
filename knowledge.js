@@ -129,7 +129,7 @@ function createBrowserKnowledge(storage=null){
  function search({query,expanded=false,doc_ids}={}){
   checkStorage();
   if(typeof query!=='string'||query.length>500)throw Error('Введите поисковые слова (до 500 символов).');
-  const words=queryWords(query);
+  const words=queryWords(query),phrase=sequence(query).slice(0,24);
   if(!words.length)throw Error('Введите поисковые слова длиной от трёх символов.');
   if(doc_ids!==undefined&&(!Array.isArray(doc_ids)||doc_ids.length>MAX_DOCS))throw Error('Некорректная область поиска.');
   const scope=doc_ids===undefined?null:new Set(doc_ids);
@@ -164,7 +164,6 @@ function createBrowserKnowledge(storage=null){
    if(distance<=8)score+=2/distance;
    if(words.length>1&&words.every(w=>index.bag.has(w)))score+=2;
    // Exact phrase bonus uses the original query sequence, including stopwords.
-   const phrase=sequence(query).slice(0,24);
    if(phrase.length>=2&&phrase.length<=8&&index.seq.some((_,i)=>phrase.every((w,j)=>index.seq[i+j]===w)))score+=3;
    hits.push({doc_id:d.id,name:d.name,...p,matched_terms:exact+approx,total_terms:words.length,exact_terms:exact,score});
   }
@@ -284,7 +283,7 @@ function renderResults(){
   const label=el('label');label.style.cssText='display:flex;align-items:center;gap:6px';
   const check=el('input');check.type='checkbox';check.checked=chosen.has(i);check.dataset.kbIndex=i;
   check.onchange=()=>{if(check.checked)chosen.add(i);else chosen.delete(i);updateSelection()};
-  label.append(check,el('span',f.name+' · '+f.doc_id.slice(0,10)+' '+f.location+' · фрагмент '+f.position+' · совпадений '+f.matched_terms+'/'+f.total_terms+(f.semantic_score!=null?' · близость '+f.semantic_score.toFixed(2):'')));
+  label.append(check,el('span',f.name+' · '+f.doc_id.slice(0,10)+' '+f.location+' · фрагмент '+f.position+' · совпадений '+f.matched_terms+'/'+f.total_terms+(Number.isInteger(f.exact_terms)?' (точных: '+f.exact_terms+')':'')+(f.semantic_score!=null?' · близость '+f.semantic_score.toFixed(2):'')));
   const text=el('div',f.body);text.style.cssText='white-space:pre-wrap;font-size:12px;max-height:120px;overflow:auto';
   row.append(label,text);root.append(row)
  }
@@ -317,7 +316,7 @@ by('kbIndex').onclick=()=>run(async()=>{
 });
 if(!local){
  by('kbSemantic').checked=false;by('kbSemantic').disabled=true;by('kbIndex').disabled=true;
- by('kbSemanticStatus').textContent='Поиск по словам в документах браузера. Смысловой индекс доступен только в локальном редакторе.';
+ by('kbSemanticStatus').textContent='Поиск учитывает точные фразы, редкие слова и близость терминов. Приближённые словоформы могут давать неточные совпадения. Смысловой индекс доступен только в локальном редакторе.';
  const panel=by('knowledgePanel');panel.querySelector('summary').textContent='Мои документы';
  const intro=panel.querySelector('p');intro.textContent='Добавьте выбранные файлы и найдите нужные выдержки. До 30 документов.';
  const storagePanel=el('div'),label=el('label'),remember=el('input'),erase=el('button','Очистить базу документов'),info=el('p');
