@@ -4,7 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 script=r"""
 import assert from 'node:assert/strict';
-import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput} from './deployment/cloudflare/worker.mjs';
+import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput,verifiedQuote,sourceAudit} from './deployment/cloudflare/worker.mjs';
 import {webcrypto} from 'node:crypto';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const data={topic:'Экономика',count:5,required_terms:'межотраслевой баланс\nточность',material:'Выпуск 120 тонн.',genre:'research'};
@@ -49,6 +49,23 @@ const fixed=acceptReview({required_terms:''},sample,sampleTargets,{response:{rev
 assert(fixed);
 assert.deepEqual(fixed.report.content_defects.similar_theses,[]);
 assert.deepEqual(fixed.report.content_defects.title_only,[]);
+// File and page labels are not evidence; quotations may not cross boundaries.
+const marked='[Источник: Отчёт 2025 года]\n[Страница 7]\nВыпуск 120 тонн.\n[Страница 9]\nЗатраты 45 рублей.';
+assert.equal(verifiedQuote(marked,'Выпуск 120 тонн.'),'Выпуск 120 тонн.');
+assert.equal(verifiedQuote(marked,'Источник: Отчёт 2025 года'),'');
+assert.equal(verifiedQuote(marked,'тонн.\n[Страница 9]\nЗатраты'),'');
+const audit=sourceAudit([
+ {heading:'Тема',body:'',notes:''},
+ {heading:'Выпуск',body:'Выпуск 120 тонн.',notes:'Затраты 45 рублей.',source:'Материал пользователя: «Выпуск 120 тонн.»'},
+ {heading:'Итог',body:'Выпуск 150 тонн.',notes:'Показатель 99%',source:'Материал пользователя: «Источник: Отчёт 2025 года»'},
+ {heading:'Показатели',body:'2025 год; 7; 9',notes:'',source:''}
+],marked);
+assert.deepEqual(audit.supported_slides,[2]);
+assert.deepEqual(audit.without_quote,[3,4]);
+assert.deepEqual(audit.visible_unmatched,[3,4]);
+assert.deepEqual(audit.notes_unmatched,[3]);
+assert.equal(sourceAudit(result.slides,''),null);
+assert.deepEqual(result.report.source_audit.supported_slides,[2]);
 const targets=reviewTargets(result.slides,result.report);
 assert.deepEqual(targets.map(t=>t.id),[2,5]);
 const good={response:{revisions:[
