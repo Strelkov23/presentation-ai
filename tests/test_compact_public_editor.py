@@ -12,6 +12,7 @@ with sync_playwright() as pw:
       project=validate({theme:themes[0],slides:Array.from({length:21},(_,i)=>({...blank(),heading:'Слайд '+(i+1),body:'Тезис '+(i+1)}))});
       selected=0;changed();
       window.originalDeck=JSON.stringify(project);
+      window.originalControls=Object.fromEntries(['layout','heading','body','source','kicker','size','imageFile','reviseTextOpen','batchRevisionOpen','elementOpacity','elementX','quickUpload','quickPhoto','imageGenOpen'].map(id=>[id,document.getElementById(id)]));
       simplifyPublicStudio();
     }""")
     assert p.locator('#generate').is_visible() and p.locator('#pptx').is_visible()
@@ -29,6 +30,16 @@ with sync_playwright() as pw:
     assert p.locator('#focusStudio').get_attribute('aria-pressed')=='false'
     p.click('#toggleProps')
     assert p.locator('.right').is_visible()
+    assert p.evaluate("Object.entries(originalControls).every(([id,node])=>node&&document.getElementById(id)===node)")
+    assert p.locator('#heading').is_visible() and p.locator('#body').is_visible()
+    assert p.locator('#studioAiEdit').is_visible()
+    assert p.locator('#source').is_hidden() and p.locator('#imageFile').is_hidden()
+    p.click('#slideMetadataDetails > summary')
+    assert p.locator('#source').is_visible() and p.locator('#kicker').is_visible()
+    p.click('#slideMetadataDetails > summary')
+    p.click('#slideIllustrationDetails > summary')
+    assert p.locator('#size').is_visible() and p.locator('#imageFile').is_visible()
+    p.click('#slideIllustrationDetails > summary')
     p.click('#closeProps')
     assert p.locator('.right').is_hidden()
     assert p.locator('#customDesignDetails').is_visible()
@@ -61,6 +72,12 @@ with sync_playwright() as pw:
       selected=0;changed();
     }""")
     p.click('#toggleProps')
+    assert p.locator('#objectEffectsDetails > summary').is_visible()
+    assert p.locator('#elementOpacity').is_hidden()
+    p.click('#objectEffectsDetails > summary')
+    assert p.locator('#elementOpacity').is_visible()
+    p.click('#objectEffectsDetails > summary')
+    assert p.locator('#elementX').is_visible()
     assert p.locator('#objectArrangeDetails > summary').is_visible()
     assert p.locator('#selectAllObjects').is_hidden()
     p.click('#objectArrangeDetails > summary')
