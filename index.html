@@ -158,11 +158,44 @@ $('fitZoom').onclick=()=>{fitCanvas=true;fitCurrentCanvas()};
 if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitCurrentCanvas());observer.observe(canvasViewport)}
 window.addEventListener('resize',fitCurrentCanvas);
 requestAnimationFrame(fitCurrentCanvas);
-function decorate(){const a=stage.querySelector('.freeobj.active');for(const n of stage.querySelectorAll('.resizeGrip'))if(n.parentElement!==a)n.remove();if(a&&!a.querySelector('.resizeGrip')&&!a.isContentEditable&&!freeItems()[Number(a.dataset.element)]?.locked&&!freeItems()[Number(a.dataset.element)]?.hidden&&!a.classList.contains('multi-active')){const g=E('span','resizeGrip');g.setAttribute('aria-label','Изменить размер');a.append(g)}}
+function decorate(){const a=stage.querySelector('.freeobj.active');for(const n of stage.querySelectorAll('.resizeGrip'))if(n.parentElement!==a)n.remove();if(a&&!a.querySelector('.resizeGrip')&&!a.isContentEditable&&!freeItems()[Number(a.dataset.element)]?.locked&&!freeItems()[Number(a.dataset.element)]?.hidden&&!a.classList.contains('multi-active')){const g=E('span','resizeGrip');g.setAttribute('aria-label','Изменить размер');g.title='Изменить размер · Shift — сохранить пропорции';a.append(g)}}
 const originalSync=syncFree;syncFree=function(){originalSync();decorate()};
 // Thumbnail previews are maintained by syncThumbnails in app.js; do not rebuild them here.
 const originalUpdate=updateStage;updateStage=function(...args){originalUpdate(...args);decorate()};
-stage.addEventListener('pointerdown',e=>{if(e.target.isContentEditable){e.stopImmediatePropagation();return}const grip=e.target.closest('.resizeGrip');if(!grip||e.button!==0)return;const guarded=freeItems()[Number(grip.parentElement.dataset.element)];if(guarded?.locked||guarded?.hidden)return;e.preventDefault();e.stopImmediatePropagation();const n=grip.parentElement,item=freeItems()[Number(n.dataset.element)],target=slide(),r=n.parentElement.getBoundingClientRect(),x=e.clientX,y=e.clientY,w=item.w,h=item.h;grip.setPointerCapture(e.pointerId);const moving=ev=>{item.w=Math.round(clamp(w+(ev.clientX-x)/r.width*100,elementMinSize(item.kind),100-item.x,w)*10)/10;item.h=Math.round(clamp(h+(ev.clientY-y)/r.height*100,elementMinSize(item.kind),100-item.y,h)*10)/10;n.style.width=item.w+'%';n.style.height=item.h+'%';$('elementW').value=item.w;$('elementH').value=item.h};const done=ev=>{grip.removeEventListener('pointermove',moving);grip.removeEventListener('pointerup',done);grip.removeEventListener('pointercancel',done);if(target!==slide())return;if(ev.type==='pointercancel'){item.w=w;item.h=h;refresh();return}if(item.w!==w||item.h!==h)changed()};grip.addEventListener('pointermove',moving);grip.addEventListener('pointerup',done);grip.addEventListener('pointercancel',done)},true);
+stage.addEventListener('pointerdown',e=>{
+ if(e.target.isContentEditable){e.stopImmediatePropagation();return}
+ const grip=e.target.closest('.resizeGrip');if(!grip||e.button!==0)return;
+ const n=grip.parentElement,index=Number(n.dataset.element),item=freeItems()[index],target=slide();
+ if(!item||item.locked||item.hidden||item.group&&freeItems().some(o=>o.group===item.group&&(o.locked||o.hidden)))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const art=n.parentElement,r=art.getBoundingClientRect(),x=e.clientX,y=e.clientY,start={...item},before=JSON.stringify(item),pointer=e.pointerId;
+ if(!r.width||!r.height)return;
+ let candidate=null,finished=false;
+ const valid=()=>target===slide()&&n.isConnected&&freeItems()[index]===item&&JSON.stringify(item)===before;
+ function moving(ev){
+  if(finished||ev.pointerId!==pointer||!valid())return;
+  const dx=(ev.clientX-x)/r.width*100,dy=(ev.clientY-y)/r.height*100;
+  const proportional=ev.shiftKey||start.kind==='photo';
+  const next=proportional?window.resizeCornerGeometry?.([start],'se',dx,dy)?.[0]:{
+   x:start.x,y:start.y,w:clamp(start.w+dx,elementMinSize(start.kind),100-start.x,start.w),h:clamp(start.h+dy,elementMinSize(start.kind),100-start.y,start.h)};
+  if(!next)return;
+  candidate=next;n.style.width=next.w+'%';n.style.height=next.h+'%';
+ }
+ function done(ev){
+  if(finished||ev.pointerId!==pointer)return;
+  if(ev.type==='pointerup')moving(ev);finished=true;
+  for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.removeEventListener(type,fn);
+  document.removeEventListener('keydown',escape,true);
+  if(grip.hasPointerCapture(pointer))grip.releasePointerCapture(pointer);
+  if(valid()&&ev.type==='pointerup'&&candidate&&(Math.abs(candidate.w-start.w)>1e-7||Math.abs(candidate.h-start.h)>1e-7)){
+   item.w=candidate.w;item.h=candidate.h;changed();
+  }else if(target===slide())refresh();
+ }
+ function escape(ev){if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();done({pointerId:pointer,type:'pointercancel'})}}
+ try{grip.setPointerCapture(pointer)}catch{return}
+ for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.addEventListener(type,fn);
+ document.addEventListener('keydown',escape,true);
+},true);
 stage.addEventListener('dblclick',e=>{const n=e.target.closest('.freeobj.text,h1');if(!n||n.isContentEditable)return;const target=slide(),idx=n.dataset.element===undefined?null:Number(n.dataset.element),item=idx===null?null:target.elements[idx];if(idx!==null&&(!item||item.locked||item.hidden||item.group&&target.elements.some(o=>o.group===item.group&&(o.locked||o.hidden))))return;const old=item?item.text:target.heading;let cancelled=false;n.querySelector('.resizeGrip')?.remove();n.contentEditable='plaintext-only';n.focus();const range=document.createRange();range.selectNodeContents(n);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);const finish=()=>{if(!n.isContentEditable)return;const val=n.innerText.slice(0,item?500:180);n.contentEditable='false';if(!cancelled&&slide()===target){if(item){const revision=window.revisionTarget?.(target,null,idx),next=revision&&window.revisedSlide?.(target,revision,val);if(!next){refresh();notice('Текст не изменён: поле защищено, неоднозначно или превышает ограничение. Используйте свойства объекта для независимого текста.');return}Object.assign(target,next)}else target.heading=val;}if(slide()===target)changed()};n.addEventListener('blur',finish,{once:true});n.addEventListener('keydown',ev=>{if(ev.key==='Escape'){cancelled=true;n.textContent=old;n.blur()}else if(ev.key==='Enter'&&(ev.ctrlKey||!item)){ev.preventDefault();n.blur()}})});
 document.addEventListener('keydown',e=>{if(e.defaultPrevented||e.target.isContentEditable||e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog')||document.querySelector('dialog[open]')||[...document.querySelectorAll('.overlay')].some(n=>!n.hidden)||!$('show').hidden)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('redo').click()}});
 refresh();
