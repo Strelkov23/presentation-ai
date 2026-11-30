@@ -4,6 +4,8 @@
  if(!open)return;
  const local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
  const hosted=()=>!local&&window.PresentationHostedAI?.enabled===true;
+ const browserDocs=()=>!local&&!!window.PresentationBrowserKnowledge;
+ const documentSearch=()=>browserDocs()&&by('assistantChatKnowledge').checked;
  const dialog=document.createElement('dialog');dialog.id='assistantChatDialog';
  dialog.setAttribute('aria-labelledby','assistantChatTitle');
  dialog.style.cssText='width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
@@ -207,34 +209,35 @@
   log.scrollTop=log.scrollHeight;
  }
  function controls(){
-  const web=by('assistantChatWeb').checked;
+  const web=by('assistantChatWeb').checked,docs=documentSearch();
   refreshContextPreview();
-  by('assistantChatContextScope').disabled=busy||web;
-  by('assistantChatSend').disabled=busy||loading||knowledgeLoading||selectedContextValue()===null||(!web&&((by('assistantChatKnowledge').checked&&!selectedDocuments().length)||!available()||(local&&!by('assistantChatModel').value)));
+  by('assistantChatContextScope').disabled=busy||web||docs;
+  by('assistantChatSend').disabled=busy||loading||knowledgeLoading||(!docs&&selectedContextValue()===null)||(!web&&((by('assistantChatKnowledge').checked&&!selectedDocuments().length)||(!docs&&(!available()||(local&&!by('assistantChatModel').value)))));
   by('assistantChatModels').disabled=web||!local||busy||loading;
   by('assistantChatModel').disabled=web||!local||busy||loading;
-  by('assistantChatQuestion').disabled=busy;by('assistantChatContext').disabled=busy||web;
+  by('assistantChatQuestion').disabled=busy;by('assistantChatContext').disabled=busy||web||docs;
   by('assistantChatWeb').disabled=busy||knowledgeLoading;
   by('assistantChatWebQuery').disabled=busy||!web;
   by('assistantChatClear').disabled=busy||loading;
   for(const id of ['assistantChatThreads','assistantChatDelete','assistantChatErase','assistantChatRemember'])by(id).disabled=busy||loading;
-  by('assistantChatKnowledge').disabled=web||!local||busy||knowledgeLoading;
-  for(const id of ['assistantChatKnowledgeRefresh','assistantChatDocuments','assistantChatSearch'])by(id).disabled=web||!local||busy||knowledgeLoading||!by('assistantChatKnowledge').checked;
+  by('assistantChatKnowledge').disabled=web||(!local&&!browserDocs())||busy||knowledgeLoading;
+  for(const id of ['assistantChatKnowledgeRefresh','assistantChatDocuments','assistantChatSearch'])by(id).disabled=web||(!local&&!browserDocs())||busy||knowledgeLoading||!by('assistantChatKnowledge').checked;
  }
  async function request(path,data,signal){
   const r=await fetch('/api/'+path,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal,cache:'no-store',credentials:'same-origin'});
   const out=await r.json();if(!r.ok)throw Error(out.error||'Модель недоступна.');return out;
  }
- const selectedDocuments=()=>[...by('assistantChatDocuments').selectedOptions].map(o=>o.value).filter(id=>/^[a-f0-9]{64}$/.test(id));
+ const validDocumentId=id=>typeof id==='string'&&(local?/^[a-f0-9]{64}$/.test(id):/^web-[a-z0-9]{1,8}$/.test(id));
+ const selectedDocuments=()=>[...by('assistantChatDocuments').selectedOptions].map(o=>o.value).filter(validDocumentId);
  const knowledgeStatus=v=>by('assistantChatKnowledgeStatus').textContent=v;
  async function refreshDocuments(){
-  if(!local||busy||knowledgeLoading||!by('assistantChatKnowledge').checked)return;
+  if((!local&&!browserDocs())||busy||knowledgeLoading||!by('assistantChatKnowledge').checked)return;
   knowledgeLoading=true;controls();const ticket=serial;
   try{
-   const result=await request('knowledge/list',null,AbortSignal.timeout(10000));
+   const result=local?await request('knowledge/list',null,AbortSignal.timeout(10000)):{documents:window.PresentationBrowserKnowledge.list()};
    if(ticket!==serial||!dialog.open||!by('assistantChatKnowledge').checked)return;
    const field=by('assistantChatDocuments'),selected=new Set(selectedDocuments());
-   const docs=(Array.isArray(result.documents)?result.documents:[]).filter(d=>d&&typeof d.id==='string'&&/^[a-f0-9]{64}$/.test(d.id)&&typeof d.name==='string').slice(0,100);
+   const docs=(Array.isArray(result.documents)?result.documents:[]).filter(d=>d&&validDocumentId(d.id)&&typeof d.name==='string').slice(0,100);
    field.replaceChildren();
    const counts=new Map();
    for(const d of docs)counts.set(d.name,(counts.get(d.name)||0)+1);
@@ -249,12 +252,18 @@
   controls();
  };
  by('assistantChatKnowledge').onchange=()=>{
-  if(by('assistantChatKnowledge').checked)void refreshDocuments();
+  if(by('assistantChatKnowledge').checked){if(browserDocs()){by('assistantChatContext').checked=false;status('Поиск выдержек в ваших документах без отправки на сервер.')}void refreshDocuments()}
   controls();
  };
  by('assistantChatKnowledgeRefresh').onclick=refreshDocuments;
  by('assistantChatDocuments').onchange=controls;
- if(!local)knowledgeStatus('База документов доступна только в локальном режиме.');
+ if(!local){
+  knowledgeStatus(browserDocs()?'Выберите документы из базы браузера.':'База документов недоступна.');
+  const panel=by('assistantChatKnowledgePanel');
+  panel.querySelector('summary').textContent='Поиск по моим документам';
+  by('assistantChatKnowledge').parentElement.lastChild.textContent=' Найти выдержки в документах браузера';
+  panel.querySelector('p:last-child').textContent='Результаты — буквальные выдержки без нейросети. Документы не отправляются на сервер.';
+ }
  by('assistantChatModels').onclick=async()=>{
   if(!local||loading||busy)return;
   loading=true;controls();const ticket=serial;status('Поиск локальных моделей…');
@@ -297,6 +306,20 @@
    finally{clearTimeout(timer);if(controller===c){controller=null;busy=false;controls()}}
    return;
   }
+  if(documentSearch()){
+   const question=by('assistantChatQuestion').value.trim(),query=by('assistantChatSearch').value.trim()||question,doc_ids=selectedDocuments();
+   if(!question||question.length>1200||!query||query.length>500||!doc_ids.length){status('Введите вопрос и выберите документы; поисковые слова — до 500 символов.');return}
+   const thread=active();if(!thread)return;
+   try{
+    const found=window.PresentationBrowserKnowledge.excerpts({query,doc_ids}),sources=safeSources(found);
+    if(sources.length!==found.length)throw Error('Некорректные выдержки.');
+    if(!sources.length){status('Совпадений нет. Уточните поисковые слова.');return}
+    const answer='Найденные выдержки из ваших документов (не ответ нейросети):\n\n'+sources.map(s=>'['+s.id+'] '+s.quote).join('\n\n');
+    thread.rows.push({question,answer,sources});thread.rows=thread.rows.slice(-MAX_ROWS);by('assistantChatQuestion').value='';
+    render();persist();status('Найдено выдержек: '+sources.length+'. Текст не отправлялся на сервер.');
+   }catch(e){status(e.message||'Поиск по документам недоступен.')}
+   return;
+  }
   if(!available())return;
   const question=by('assistantChatQuestion').value.trim(),model=by('assistantChatModel').value;
   if(!question||question.length>1200||local&&!model){status('Введите вопрос и выберите модель.');return}
@@ -307,8 +330,8 @@
   const search=by('assistantChatSearch').value.trim()||question;
   if(useKnowledge&&(!docIds.length||search.length>500)){status('Выберите документы и укажите поисковые слова длиной до 500 символов.');return}
   const thread=active();if(!thread)return;
-  const history=thread.rows.slice(-4).map(r=>({question:r.question,answer:r.answer}));
-  if(hosted()&&!confirm('Отправить вопрос, последние сообщения диалога'+(selectedContext?' и выбранный видимый контекст презентации ('+selectedContext.length+' символов)':'')+' на сервер ИИ?'))return;
+  const history=thread.rows.slice(-4).filter(r=>!hosted()||!r.sources?.length&&!r.webSources?.length).map(r=>({question:r.question,answer:r.answer}));
+  if(hosted()&&!confirm('Отправить вопрос, последние сообщения обычного диалога (без результатов поиска по документам и статьям)'+(selectedContext?' и выбранный видимый контекст презентации ('+selectedContext.length+' символов)':'')+' на сервер ИИ?'))return;
   const ticket=++serial,c=new AbortController();controller=c;busy=true;controls();status('ИИ готовит ответ…');
   const timer=setTimeout(()=>c.abort(),220000);
   try{
