@@ -17,12 +17,13 @@
  // The optional operator pilot uses a separate token held only in this tab's
  // JavaScript memory. No local/session storage, URL or project serialization.
  const requiresAccess=!!(endpoint?.crossOrigin&&window.PRESENTATION_HOSTED_CONFIG?.editorPilot===true);
- let controller=null,readyAt=0,statusRequest=null,accessToken='',retryAt=0;
+ let controller=null,readyAt=0,statusRequest=null,accessToken='',retryAt=0,quotaReason='',limited=false;
  function cloudError(code,message,retryAfter=0){
   const e=Error(message);e.code=code;e.retryAfter=retryAfter;return e;
  }
  function retrySeconds(){return Math.max(0,Math.ceil((retryAt-Date.now())/1000))}
- function retryMessage(seconds){
+ function retryMessage(seconds,reason=''){
+  if(reason==='daily')return 'Дневной лимит облачного ИИ исчерпан. Попробуйте после обновления квоты или выберите другой способ создания.';
   if(seconds>0&&seconds<=60)return 'ИИ временно ограничил запросы. Повторите через '+seconds+' сек.';
   if(seconds>60)return 'Лимит облачного ИИ исчерпан. Попробуйте позже или выберите другой способ создания.';
   return 'Лимит запросов к ИИ исчерпан или сервис перегружен. Повторите позже.';
@@ -42,11 +43,11 @@
   // output or quota. Keep the positive readiness cache for those cases.
   return !['quota','request','output'].includes(error?.code);
  }
- function checkCooldown(){const seconds=retrySeconds();if(seconds)throw cloudError('quota',retryMessage(seconds),seconds)}
+ function checkCooldown(){const seconds=retrySeconds();if(seconds)throw cloudError('quota',retryMessage(seconds,quotaReason),seconds)}
  function setAccess(value){
   if(!requiresAccess||controller||statusRequest)return false;
   if(typeof value!=='string'||value&&!/^[A-Za-z0-9_-]{32,128}$/.test(value))return false;
-  accessToken=value;readyAt=0;retryAt=0;return true;
+  accessToken=value;readyAt=0;retryAt=0;quotaReason='';limited=false;return true;
  }
  function hasAccess(){return !requiresAccess||!!accessToken}
 
@@ -69,7 +70,8 @@
    if(response.status===429){
     const seconds=retryDelay(response.headers?.get?.('Retry-After'));
     retryAt=Math.max(retryAt,Date.now()+seconds*1000);
-    throw cloudError('quota',retryMessage(seconds),seconds);
+    const reason=response.headers?.get?.('X-Quota-Reason');quotaReason=['daily','cooldown'].includes(reason)?reason:'';
+    throw cloudError('quota',retryMessage(seconds,quotaReason),seconds);
    }
    if(response.status>=500)throw cloudError('unavailable','ИИ временно недоступен. Повторите запрос позже.');
    const message=typeof result?.error==='string'?result.error.trim():'';
@@ -91,7 +93,7 @@
     try{
      const d=await api('status',null,c.signal);
      if(d.ready!==true)throw cloudError('unavailable','ИИ пока не готов.');
-     readyAt=Date.now();return true;
+     limited=d.limited===true;readyAt=Date.now();return true;
     }catch(e){
      if(c.signal.aborted)throw cloudError('unavailable','ИИ не ответил на проверку доступности. Повторите позже.');
      throw e;
@@ -131,7 +133,7 @@
   try{
    progress('Проверяем доступность ИИ…');
    checkCooldown();await awaitReady(c.signal);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
-   progress('ИИ создаёт презентацию. Можно отменить запрос.');
+   progress(limited?'ИИ создаёт презентацию в ограниченном облачном режиме. Можно отменить запрос.':'ИИ создаёт презентацию. Можно отменить запрос.');
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
@@ -171,5 +173,5 @@
   }catch(e){if(!c.signal.aborted&&readinessInvalidated(e))readyAt=0;if(c.signal.aborted)throw cloudError('cancelled','Диалог отменён или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,requiresAccess,hasAccess,setAccess,status,retrySeconds,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
+ window.PresentationHostedAI={enabled,requiresAccess,hasAccess,setAccess,status,retrySeconds,isLimited:()=>limited,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();
