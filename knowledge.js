@@ -8,9 +8,11 @@ const scopeIds=()=>[...by('kbScope').selectedOptions].map(o=>o.value).filter(Boo
 const scopeRequest=()=>{const ids=scopeIds();return ids.length?{doc_ids:ids}:{}};
 const msg=t=>status.textContent=t;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
-// Browser-only document collection. Session memory, no network search or
-// automatic upload. The browser importer explicitly reports its own limits.
-function createBrowserKnowledge(){
+// Browser-only collection. Optional local persistence of extracted text,
+// never automatic upload. Rebuild fragments from validated stored originals.
+function createBrowserKnowledge(storage=null){
+ const STORAGE='presentation-ai-document-library-v1',MAX_STORAGE=1500000;
+ let remembered=false,stored=null,conflict=false,storageError='';
  const docs=new Map(),MAX_DOCS=30,MAX_CHARS=600000,MAX_EXCERPT=20000;
  let serial=0;
  const tokens=value=>[...new Set(String(value||'').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[])].filter(w=>w.length>=3);
@@ -35,17 +37,80 @@ function createBrowserKnowledge(){
   flush();return out;
  }
  const meta=d=>({id:d.id,name:d.name,characters:d.text.length,truncated:d.truncated,warnings:[...d.warnings]});
+ function decode(raw){
+  if(typeof raw!=='string'||raw.length>MAX_STORAGE)throw Error('Размер сохранённой базы превышен.');
+  const saved=JSON.parse(raw);
+  if(saved?.version!==1||!Array.isArray(saved.documents)||saved.documents.length>MAX_DOCS||
+     !Number.isSafeInteger(saved.serial)||saved.serial<0||saved.serial>1000000000)throw Error('Некорректная база документов.');
+  const next=new Map(),texts=new Set();let total=0;
+  for(const d of saved.documents){
+   if(!d||typeof d.id!=='string'||!/^web-[a-z0-9]{1,8}$/.test(d.id)||next.has(d.id)||
+      parseInt(d.id.slice(4),36)>saved.serial||parseInt(d.id.slice(4),36)<1||
+      typeof d.name!=='string'||!d.name.trim()||d.name.length>180||/[\r\n\[\]]/.test(d.name)||
+      typeof d.text!=='string'||!d.text.trim()||d.text.includes('\0')||d.text.length>MAX_EXCERPT||texts.has(d.text)||
+      typeof d.truncated!=='boolean'||!Array.isArray(d.warnings)||d.warnings.length>20||
+      d.warnings.some(w=>typeof w!=='string'||w.length>300))throw Error('Некорректная запись базы.');
+   total+=d.text.length;if(total>MAX_CHARS)throw Error('Лимит базы превышен.');
+   const parts=fragments(d.text);if(!parts.length)throw Error('Пустой документ.');
+   texts.add(d.text);next.set(d.id,{id:d.id,name:d.name,text:d.text,truncated:d.truncated,warnings:[...d.warnings],parts});
+  }
+  return {next,serial:saved.serial};
+ }
+ function replaceDocs(next){docs.clear();for(const [id,d] of next)docs.set(id,d)}
+ function load(){
+  if(!storage)return;
+  try{
+   stored=storage.getItem(STORAGE);
+   if(stored===null)return;
+   const loaded=decode(stored);replaceDocs(loaded.next);serial=loaded.serial;remembered=true;
+  }catch{conflict=true;storageError='Сохранённая база повреждена или недоступна. Очистите её перед новым сохранением.'}
+ }
+ function checkStorage(){
+  if(!remembered)return;
+  try{if(storage.getItem(STORAGE)===stored)return}catch{}
+  remembered=false;conflict=true;replaceDocs(new Map());
+  storageError='База изменилась в другой вкладке. Откройте страницу заново.';
+  throw Error(storageError);
+ }
+ function write(next,nextSerial){
+  if(!storage||conflict)throw Error('Хранение недоступно. Проверьте состояние базы.');
+  if(storage.getItem(STORAGE)!==stored)throw Error('База изменилась в другой вкладке.');
+  const raw=JSON.stringify({version:1,serial:nextSerial,documents:[...next.values()].map(({parts,...d})=>d)});
+  if(raw.length>MAX_STORAGE)throw Error('Размер сохранённой базы превышен.');
+  // Write before modifying memory: a failed quota write preserves the old state.
+  storage.setItem(STORAGE,raw);stored=raw;
+ }
+ function commit(next,nextSerial=serial){
+  checkStorage();if(remembered)write(next,nextSerial);
+  replaceDocs(next);serial=nextSerial;
+ }
+ function setRemember(value){
+  checkStorage();
+  if(value===remembered)return true;
+  if(value){write(docs,serial);remembered=true;storageError='';return true}
+  storage.removeItem(STORAGE);stored=null;remembered=false;storageError='';return true;
+ }
+ function eraseAll(){
+  // Explicit destructive action; remove even an invalid stored snapshot.
+  if(storage)storage.removeItem(STORAGE);
+  replaceDocs(new Map());serial=0;remembered=false;stored=null;conflict=false;storageError='';
+ }
+ function state(){return {remembered,conflict,error:storageError,available:!!storage}}
+ function externalChange(){try{checkStorage()}catch{}return state()}
+ load();
  function add(name,value,warnings=[]){
+  checkStorage();
   if(typeof name!=='string'||!name.trim()||typeof value!=='string'||!value.trim()||value.includes('\0'))throw Error('Нет читаемого текста.');
   const clean=value.slice(0,MAX_EXCERPT),safeName=name.replace(/[\r\n\[\]]/g,'_').slice(0,180);
   for(const d of docs.values())if(d.text===clean)return {...meta(d),duplicate:true};
   if(docs.size>=MAX_DOCS||[...docs.values()].reduce((n,d)=>n+d.text.length,0)+clean.length>MAX_CHARS)throw Error('Лимит базы: 30 документов и 600 000 символов. Удалите ненужные материалы.');
   const parts=fragments(clean);if(!parts.length)throw Error('Не найдены текстовые фрагменты.');
   const notices=Array.isArray(warnings)?warnings.filter(w=>typeof w==='string').slice(0,20).map(w=>w.slice(0,300)):[];
-  const d={id:'web-'+(++serial).toString(36),name:safeName,text:clean,parts,warnings:notices,truncated:value.length>MAX_EXCERPT||notices.some(w=>/огранич|сокращ|лимит/iu.test(w))};
-  docs.set(d.id,d);return {...meta(d),duplicate:false};
+  const d={id:'web-'+(serial+1).toString(36),name:safeName,text:clean,parts,warnings:notices,truncated:value.length>MAX_EXCERPT||notices.some(w=>/огранич|сокращ|лимит/iu.test(w))};
+  const next=new Map(docs);next.set(d.id,d);commit(next,serial+1);return {...meta(d),duplicate:false};
  }
  function search({query,expanded=false,doc_ids}={}){
+  checkStorage();
   if(typeof query!=='string'||query.length>500)throw Error('Введите поисковые слова (до 500 символов).');
   const words=tokens(query).slice(0,24);
   if(!words.length)throw Error('Введите поисковые слова длиной от трёх символов.');
@@ -66,9 +131,12 @@ function createBrowserKnowledge(){
   }
   return hits.sort((a,b)=>b.score-a.score||b.matched_terms-a.matched_terms||a.doc_id.localeCompare(b.doc_id)||a.position-b.position).slice(0,24);
  }
- return {add,list:()=>[...docs.values()].map(meta),search,remove:id=>docs.delete(id)};
+ function remove(id){checkStorage();if(!docs.has(id))return false;const next=new Map(docs);next.delete(id);commit(next);return true}
+ return {add,list:()=>{checkStorage();return [...docs.values()].map(meta)},search,remove,setRemember,eraseAll,state,externalChange,storageKey:STORAGE};
 }
-const browserKnowledge=createBrowserKnowledge();
+let documentStorage=null;
+if(!local){try{documentStorage=window.localStorage}catch{}}
+const browserKnowledge=createBrowserKnowledge(documentStorage);
 window.PresentationBrowserKnowledge=browserKnowledge;
 async function browserCall(path,payload){
  if(path==='list')return {documents:browserKnowledge.list()};
@@ -160,7 +228,36 @@ by('kbIndex').onclick=()=>run(async()=>{
  if(stopIndex&&!d.complete)semanticStatus.textContent+=' · приостановлено, можно продолжить';
  }catch(e){semanticStatus.textContent='Индекс: '+e.message}finally{by('kbIndexStop').disabled=true}
 });
-if(!local){by('kbSemantic').checked=false;by('kbSemantic').disabled=true;by('kbIndex').disabled=true;by('kbSemanticStatus').textContent='Поиск по словам в документах этой вкладки. Смысловой индекс доступен только в локальном редакторе.';const panel=by('knowledgePanel');panel.querySelector('summary').textContent='Мои документы';panel.querySelector('p').textContent='Добавьте выбранные файлы в базу этой вкладки и найдите нужные выдержки. До 30 документов; данные не сохраняются после перезагрузки.';}
+if(!local){
+ by('kbSemantic').checked=false;by('kbSemantic').disabled=true;by('kbIndex').disabled=true;
+ by('kbSemanticStatus').textContent='Поиск по словам в документах браузера. Смысловой индекс доступен только в локальном редакторе.';
+ const panel=by('knowledgePanel');panel.querySelector('summary').textContent='Мои документы';
+ const intro=panel.querySelector('p');intro.textContent='Добавьте выбранные файлы и найдите нужные выдержки. До 30 документов.';
+ const storagePanel=el('div'),label=el('label'),remember=el('input'),erase=el('button','Очистить базу документов'),info=el('p');
+ remember.type='checkbox';remember.id='kbRemember';remember.style.width='auto';label.append(remember,document.createTextNode(' Сохранять извлечённый текст в этом браузере'));
+ erase.id='kbErase';erase.type='button';info.id='kbStorageStatus';info.className='muted';info.setAttribute('role','status');
+ storagePanel.append(label,info,erase);intro.after(storagePanel);
+ function syncStorage(){
+  const state=browserKnowledge.state();remember.checked=state.remembered;remember.disabled=busy||!state.available||state.conflict;
+  erase.disabled=busy;
+  info.textContent=state.error||(state.remembered?'Текст сохраняется на этом устройстве без шифрования. Другие пользователи браузера могут получить доступ.':'Текст доступен до закрытия страницы. Сохранение отключено.');
+ }
+ remember.onchange=()=>{
+  if(busy){syncStorage();return}
+  if(remember.checked&&!confirm('Сохранять извлечённый текст документов в браузере без шифрования? Не используйте это на общем устройстве.')){syncStorage();return}
+  try{browserKnowledge.setRemember(remember.checked);syncStorage()}
+  catch(e){syncStorage();msg('Не удалось изменить хранение: '+e.message)}
+ };
+ erase.onclick=()=>{if(busy||!confirm('Удалить все документы из базы и сохранённую копию? Уже вставленные выдержки и созданные презентации останутся.'))return;
+  run(async()=>{browserKnowledge.eraseAll();resetResults();await list();syncStorage();msg('База документов очищена.')});
+ };
+ window.addEventListener('storage',e=>{
+  if(e.key!==browserKnowledge.storageKey&&e.key!==null)return;
+  const state=browserKnowledge.externalChange();if(state.conflict){resetResults();list().catch(()=>{});syncStorage();msg(state.error)}
+ });
+ panel.addEventListener('toggle',()=>{if(panel.open&&!busy){syncStorage();run(list)}});
+ syncStorage();
+}
 by('kbSearch').onclick=()=>run(search);by('kbTopic').onclick=()=>{by('kbQuery').value=by('topic').value.trim();run(search)};
 by('kbApply').onclick=()=>{
  if(busy)return;
@@ -208,5 +305,5 @@ for(const id of ['make','makeai']){
   if(proceed)return original.call(button);
  };
 }
-if(!local)msg('База документов доступна в этой вкладке. Для генерации добавляйте выбранные выдержки в исходный материал.');
+if(!local)msg('Для генерации добавляйте выбранные выдержки в исходный материал. Сохранение базы на устройстве — по желанию.');
 })();
