@@ -17,8 +17,8 @@ def verify_external(origin, editor_pilot=False, token='', public_daily_calls=0, 
     if type(public_daily_calls) is not int or not 0<=public_daily_calls<=20:
         raise ValueError('Invalid beta allowance.')
     opener=opener or urllib.request.build_opener(NoRedirect())
-    def check(label, method, headers, expected, cors=False, ready=None):
-        req=urllib.request.Request(origin+STATUS,method=method,headers={'User-Agent':USER_AGENT,**headers})
+    def check(label, method, headers, expected, cors=False, ready=None, path=STATUS):
+        req=urllib.request.Request(origin+path,method=method,headers={'User-Agent':USER_AGENT,**headers})
         try:
             with opener.open(req,timeout=15) as result:
                 status,head,raw=result.status,result.headers,result.read(4096)
@@ -34,10 +34,12 @@ def verify_external(origin, editor_pilot=False, token='', public_daily_calls=0, 
         if ready is not None and json.loads(raw)!=ready:
             raise RuntimeError(f'{label}: unexpected readiness response.')
         if method=='OPTIONS' and cors and expected==204:
-            if head.get('Access-Control-Allow-Methods')!='GET':
+            if head.get('Access-Control-Allow-Methods')!=headers.get('Access-Control-Request-Method'):
                 raise RuntimeError(f'{label}: wrong method permission.')
-            if 'authorization' not in head.get('Access-Control-Allow-Headers','').lower():
-                raise RuntimeError(f'{label}: missing authorization permission.')
+            allowed={v.strip().lower() for v in head.get('Access-Control-Allow-Headers','').split(',')}
+            requested={v.strip().lower() for v in headers.get('Access-Control-Request-Headers','').split(',')}
+            if not requested<=allowed:
+                raise RuntimeError(f'{label}: missing request header permission.')
     active=editor_pilot or public_daily_calls>0
     check('Untrusted origin','GET',{'Origin':'https://untrusted.example'},401)
     check('Unauthenticated editor','GET',{'Origin':EDITOR},200 if public_daily_calls else 401,
@@ -45,6 +47,18 @@ def verify_external(origin, editor_pilot=False, token='', public_daily_calls=0, 
     check('Editor preflight','OPTIONS',{'Origin':EDITOR,'Access-Control-Request-Method':'GET',
           'Access-Control-Request-Headers':'authorization'},204 if active else 401,cors=active)
     check('Invalid bearer','GET',{'Origin':EDITOR,'Authorization':'Bearer invalid'},401,cors=active)
+    # Status alone does not establish that a browser may send JSON to the
+    # inference endpoints. OPTIONS verifies access without executing inference.
+    for route in ('generate','chat','revise-text','revise-batch'):
+        path='/api/public/'+route
+        check('Preflight '+route,'OPTIONS',{'Origin':EDITOR,
+              'Access-Control-Request-Method':'POST',
+              'Access-Control-Request-Headers':'authorization,content-type' if editor_pilot else 'content-type'},
+              204 if active else 401,cors=active,path=path)
+    if active:
+        check('Forbidden preflight header','OPTIONS',{'Origin':EDITOR,
+              'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'x-unknown'},
+              403,cors=True,path='/api/public/generate')
     if editor_pilot:
         check('Protected editor','GET',{'Origin':EDITOR,'Authorization':'Bearer '+token},200,
               cors=True,ready={'ready':True})
