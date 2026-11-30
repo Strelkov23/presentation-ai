@@ -14,11 +14,24 @@
   return {base:raw+'/api/public/',credentials:'omit',crossOrigin:true};
  }
  const endpoint=resolveEndpoint(window.PRESENTATION_HOSTED_CONFIG,location),enabled=!!endpoint;
- let controller=null,readyAt=0,statusRequest=null;
+ // The optional operator pilot uses a separate token held only in this tab's
+ // JavaScript memory. No local/session storage, URL or project serialization.
+ const requiresAccess=!!(endpoint?.crossOrigin&&window.PRESENTATION_HOSTED_CONFIG?.editorPilot===true);
+ let controller=null,readyAt=0,statusRequest=null,accessToken='';
+ function setAccess(value){
+  if(!requiresAccess||controller||statusRequest)return false;
+  if(typeof value!=='string'||value&&!/^[A-Za-z0-9_-]{32,128}$/.test(value))return false;
+  accessToken=value;readyAt=0;return true;
+ }
+ function hasAccess(){return !requiresAccess||!!accessToken}
+
  const api=async(path,body,signal)=>{
+  if(!hasAccess())throw Error('Для закрытого испытания необходим ключ доступа.');
+  const headers=body?{'Content-Type':'application/json'}:{};
+  if(requiresAccess)headers.Authorization='Bearer '+accessToken;
   let response;
   try{
-   response=await fetch(endpoint.base+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{}),signal,credentials:endpoint.credentials,mode:endpoint.crossOrigin?'cors':'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+   response=await fetch(endpoint.base+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{}),signal,credentials:endpoint.credentials,mode:endpoint.crossOrigin?'cors':'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   }catch(e){
    if(signal?.aborted)throw e;
    throw Error('Нет связи с ИИ. Проверьте подключение и повторите запрос.');
@@ -128,5 +141,5 @@
   }catch(e){if(!c.signal.aborted)readyAt=0;if(c.signal.aborted)throw Error('Диалог отменён или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(controller===c)controller=null}
  }
- window.PresentationHostedAI={enabled,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
+ window.PresentationHostedAI={enabled,requiresAccess,hasAccess,setAccess,status,generate,revise,chat,reviseBatch:(r,signal)=>revise(r,signal,true),checkSlides,cancel:()=>controller?.abort()};
 })();
