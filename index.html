@@ -151,10 +151,51 @@
 <div class="overlay" hidden="" id="libraryDialog"><div aria-labelledby="libTitle" aria-modal="true" class="dialog" role="dialog"><h2 id="libTitle">Мои презентации</h2><p class="muted">Именованные копии сохраняются в этом браузере. Текущий черновик сохраняется отдельно. Для резервного копирования используйте JSON.</p><label for="projectName">Название копии</label><input id="projectName" maxlength="80"/><div class="actions"><button class="primary" id="archive">Сохранить текущую копию</button><button id="closeLibrary">Закрыть</button></div><p class="warn" id="libraryMessage" role="status"></p><div class="stack" id="libraryList"></div></div></div><div class="overlay" hidden="" id="auditDialog"><div aria-labelledby="auditTitle" aria-modal="true" class="dialog" role="dialog"><h2 id="auditTitle">Проверка презентации</h2><p class="muted">Локальная проверка структуры, читаемости и источников. Не проверяет истинность фактов.</p><details id="numberCheck" style="margin:12px 0"><summary>Сверить числа с выдержкой из источника</summary><div class="fields"><label>Слайд<select id="numberSlide"></select></label><p id="numberSource" class="muted"></p><label>Выдержка из источника<textarea id="numberPassage" maxlength="20000" rows="4"></textarea></label><p class="muted">Сверяются числа в тексте, их знак, проценты и процентные пункты. Проверьте название показателя, период и единицу измерения по строке источника.</p><button type="button" id="numberCompare">Сверить числа</button><div id="numberResults" class="stack" aria-live="polite"></div></div></details><div class="stack" id="auditResults"></div><button id="repairOpen" class="primary" style="margin-top:12px">Предложить автоисправления</button><button id="auditClose" style="margin-top:12px">Закрыть</button></div></div><script src="vendor/pptxgen.bundle.js"></script><script src="app.js"></script><script src="free.js"></script><script src="library.js"></script><script src="hosted-config.js"></script><script src="hostedai.js"></script><script src="browserai.js"></script><script src="opensources.js"></script><script src="ai.js"></script><script src="browserdocs.js"></script><script src="documents.js"></script><script>'use strict';
 (()=>{
 const workspace=document.querySelector('.workspace'),stage=$('stage');let currentTool='design';
-function openProps(){workspace.classList.remove('props-closed','layers-only')}
-function openTool(tool){if(tool==='ai'){ $('generate').click();return }if(tool==='projects'){ $('library').click();return }currentTool=tool;workspace.classList.remove('tools-closed');for(const name of ['design','element','text','upload'])$(name+'Pane').hidden=name!==(tool==='elements'?'element':tool);for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed',String(b.dataset.tool===tool));$('tooltitle').textContent={design:'Дизайн',elements:'Элементы',text:'Текст',upload:'Загрузки'}[tool];}
+const toolButtons=[...document.querySelectorAll('[data-tool]')];
+const rightPanel=workspace.querySelector('.right');rightPanel.id='editorProperties';rightPanel.setAttribute('aria-label','Свойства слайда');
+$('toolpanel').setAttribute('aria-labelledby','tooltitle');
+$('toggleProps').setAttribute('aria-controls','editorProperties');
+function editorPanelState(classes){
+ const focused=classes.contains('studio-mode'),layers=classes.contains('layers-only');
+ return {tools:!focused&&!classes.contains('tools-closed'),properties:!focused&&!layers&&!classes.contains('props-closed')};
+}
+function syncEditorPanels(){
+ const state=editorPanelState(workspace.classList);
+ for(const b of toolButtons){
+  if(!['design','elements','text','upload'].includes(b.dataset.tool))continue;
+  const active=state.tools&&b.dataset.tool===currentTool;
+  b.setAttribute('aria-controls','toolpanel');b.setAttribute('aria-expanded',String(active));b.setAttribute('aria-pressed',String(active));
+ }
+ $('toggleProps').setAttribute('aria-expanded',String(state.properties));
+}
+new MutationObserver(syncEditorPanels).observe(workspace,{attributes:true,attributeFilter:['class']});
+syncEditorPanels();
+window.editorPanelState=editorPanelState;
+// Arrow navigation supplements, rather than replaces, normal Tab navigation.
+function toolRailNext(index,count,key){
+ if(!count||index<0||index>=count)return null;
+ if(key==='Home')return 0;if(key==='End')return count-1;
+ if(['ArrowRight','ArrowDown'].includes(key))return (index+1)%count;
+ if(['ArrowLeft','ArrowUp'].includes(key))return (index+count-1)%count;
+ return null;
+}
+window.toolRailNext=toolRailNext;
+workspace.querySelector('.toolrail').addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+ const available=toolButtons.filter(b=>!b.disabled&&!b.hidden);
+ const next=toolRailNext(available.indexOf(e.target),available.length,e.key);
+ if(next!==null){e.preventDefault();available[next].focus()}
+});
+function openProps(){workspace.classList.remove('props-closed','layers-only','studio-mode')}
+function openTool(tool){if(tool==='ai'){ $('generate').click();return }if(tool==='projects'){ $('library').click();return }currentTool=tool;workspace.classList.remove('tools-closed','studio-mode');for(const name of ['design','element','text','upload'])$(name+'Pane').hidden=name!==(tool==='elements'?'element':tool);for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed',String(b.dataset.tool===tool));$('tooltitle').textContent={design:'Дизайн',elements:'Элементы',text:'Текст',upload:'Загрузки'}[tool];syncEditorPanels();}
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>openTool(b.dataset.tool);
-$('closeTools').onclick=()=>{workspace.classList.add('tools-closed');for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed','false')};$('closeProps').onclick=()=>workspace.classList.add('props-closed');$('toggleProps').onclick=()=>{if(workspace.classList.contains('layers-only'))workspace.classList.remove('layers-only','props-closed');else workspace.classList.toggle('props-closed')};
+$('closeTools').onclick=()=>{workspace.classList.add('tools-closed');syncEditorPanels();toolButtons.find(b=>b.dataset.tool===currentTool)?.focus({preventScroll:true})};
+$('closeProps').onclick=()=>{workspace.classList.add('props-closed');syncEditorPanels();$('toggleProps').focus({preventScroll:true})};
+$('toggleProps').onclick=()=>{
+ if(workspace.classList.contains('studio-mode')||workspace.classList.contains('layers-only'))openProps();
+ else workspace.classList.toggle('props-closed');
+ syncEditorPanels();
+};
 for(const b of document.querySelectorAll('[data-add]'))b.onclick=()=>{if(slide().layout!=='free'){$('layout').value='free';$('layout').dispatchEvent(new Event('change'))}addElement(b.dataset.add);openProps()};for(const b of document.querySelectorAll('[data-text-preset]'))b.onclick=()=>{if(slide().layout!=='free'){$('layout').value='free';$('layout').dispatchEvent(new Event('change'))}const presets={heading:{text:'Заголовок',font:44,bold:true,w:80,h:20},subheading:{text:'Подзаголовок',font:28,bold:true,w:70,h:15},body:{text:'Основной текст',font:22,w:70,h:22},label:{text:'ПОДПИСЬ',font:13,bold:true,letterSpacing:1.5,w:50,h:8}};addElement('text',presets[b.dataset.textPreset]);openProps()};$('quickUpload').onclick=()=>{$('imageFile').click()};$('editHeading').onclick=()=>{openProps();$('heading').focus()};
 // Fit the actual 16:9 canvas inside both dimensions of the workspace.
 const canvasViewport=stage.closest('.canvasScroll');
@@ -1443,16 +1484,18 @@ const workspace=document.querySelector('.workspace'),focus=E('button','','Фок
  const narrow=()=>matchMedia('(max-width:850px)').matches;
  const mobileNav=E('nav','mobile-editor-nav');mobileNav.setAttribute('aria-label','Разделы редактора');
  const canvas=workspace.querySelector('main'),slides=workspace.querySelector('.left'),tools=workspace.querySelector('.toolpanel'),props=workspace.querySelector('.right');
- function jump(panel){if(narrow())panel.scrollIntoView({block:'start',behavior:'auto'})}
+ canvas.id='editorCanvas';canvas.setAttribute('aria-label','Редактор слайда');slides.id='editorSlides';slides.setAttribute('aria-label','Слайды презентации');
+ function jump(panel,focusPanel=false){if(!narrow())return;if(focusPanel){panel.tabIndex=-1;panel.focus({preventScroll:true})}panel.scrollIntoView({block:'start',behavior:'auto'})}
  function navButton(label,id,action){const b=E('button','',label);b.type='button';b.id=id;b.onclick=action;return b}
- mobileNav.append(navButton('Холст','mobileCanvas',()=>jump(canvas)),navButton('Слайды','mobileSlides',()=>jump(slides)),navButton('Свойства','mobileProps',()=>{
-  workspace.classList.remove('props-closed','studio-mode','layers-only');jump(props);
+ mobileNav.append(navButton('Холст','mobileCanvas',()=>jump(canvas,true)),navButton('Слайды','mobileSlides',()=>jump(slides,true)),navButton('Свойства','mobileProps',()=>{
+  workspace.classList.remove('props-closed','studio-mode','layers-only');jump(props,true);
  }),navButton('Дизайн','mobileDesign',()=>{
-  workspace.classList.remove('studio-mode');document.querySelector('[data-tool="design"]').click();jump(tools);
+  workspace.classList.remove('studio-mode');document.querySelector('[data-tool="design"]').click();jump(tools,true);
  }));
+ for(const [id,panel] of [['mobileCanvas',canvas],['mobileSlides',slides],['mobileProps',props],['mobileDesign',tools]])mobileNav.querySelector('#'+id).setAttribute('aria-controls',panel.id);
  canvas.prepend(mobileNav);
  for(const [panel,id] of [[slides,'mobileBackSlides'],[tools,'mobileBackTools'],[props,'mobileBackProps']]){
-  const back=navButton('← К холсту',id,()=>jump(canvas));back.className='mobile-editor-back';panel.prepend(back);
+  const back=navButton('← К холсту',id,()=>jump(canvas,true));back.className='mobile-editor-back';panel.prepend(back);
  }
  // Keep focus indicator synchronized when another tool reveals a side panel.
  function syncFocusButton(){const on=workspace.classList.contains('studio-mode');focus.setAttribute('aria-pressed',String(on));focus.textContent=on?'Выйти из фокуса':'Фокус'}
