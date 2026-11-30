@@ -16,6 +16,10 @@ on:
         description: 'Run real AI smoke test on configured private pilot (up to 5 model calls; may incur charges)'
         type: boolean
         default: false
+      editor_pilot:
+        description: 'Enable protected external GitHub Pages API (requires separate EDITOR_API_TOKEN secret)'
+        type: boolean
+        default: false
       daily_calls:
         description: 'Daily model call limit (1–100, not a monetary limit)'
         type: number
@@ -44,6 +48,7 @@ jobs:
           python tests/test_cloudflare_pilot.py
           python tests/test_cloudflare_review.py
           python tests/test_cloudflare_smoke.py
+          python tests/test_hosted_endpoint_config.py
       - name: Build private pilot
         run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
       - name: Validate Wrangler bundle without cloud credentials
@@ -71,7 +76,11 @@ jobs:
         env:
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           DAILY_CALLS: ${{ inputs.daily_calls }}
-        run: python deployment/cloudflare/package_pilot.py --origin "$PILOT_ORIGIN" --output cloud-pilot --daily-calls "$DAILY_CALLS"
+          EDITOR_PILOT: ${{ inputs.editor_pilot }}
+        run: |
+          args=()
+          if [ "$EDITOR_PILOT" = true ]; then args+=(--editor-pilot); fi
+          python deployment/cloudflare/package_pilot.py --origin "$PILOT_ORIGIN" --output cloud-pilot --daily-calls "$DAILY_CALLS" "${args[@]}"
       - name: Install pinned deployment tool before reading secrets
         run: npm install --prefix "$RUNNER_TEMP/presentation-deploy" --no-audit --no-fund --save-exact wrangler@4.169.0
       - name: Deploy private pilot with secret
@@ -80,6 +89,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+          EDITOR_PILOT: ${{ inputs.editor_pilot }}
+          EDITOR_API_TOKEN: ${{ secrets.EDITOR_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
           set -euo pipefail
@@ -97,7 +108,13 @@ jobs:
           password=os.environ.get('PILOT_PASSWORD','')
           if not re.fullmatch(r'[!-~]{24,128}',password):
               raise SystemExit('Configure a random pilot password of 24–128 ASCII characters.')
-          Path(os.environ['SECRET_FILE']).write_text(json.dumps({'PILOT_PASSWORD':password}),encoding='utf-8')
+          secrets={'PILOT_PASSWORD':password}
+          if os.environ.get('EDITOR_PILOT')=='true':
+              token=os.environ.get('EDITOR_API_TOKEN','')
+              if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',token) or token==password:
+                  raise SystemExit('Configure a separate random editor pilot access token.')
+              secrets['EDITOR_API_TOKEN']=token
+          Path(os.environ['SECRET_FILE']).write_text(json.dumps(secrets),encoding='utf-8')
           PY
           "$RUNNER_TEMP/presentation-deploy/node_modules/.bin/wrangler" deploy --secrets-file "$SECRET_FILE"
       - name: Verify authentication and readiness without spending model quota
