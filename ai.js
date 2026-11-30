@@ -337,6 +337,7 @@ async function makeBrowserDeck(){
    if(t){rows.push('Обязательные понятия: '+t.visible.length+' из '+(t.visible.length+t.notes_only.length+t.absent.length));if(t.notes_only.length)rows.push('Только в заметках: '+t.notes_only.join(', '));if(t.absent.length)rows.push('Пропущено: '+t.absent.join(', '))}
    if(d.report.repeated_bodies?.length)rows.push('Повтор текста: '+d.report.repeated_bodies.map(r=>r.slide+' и '+r.duplicates).join('; '));
    if(d.report.generic_headings?.length)rows.push('Общие заголовки: '+d.report.generic_headings.join(', '));
+   if(d.report.long_body?.length)rows.push('Длинный текст: слайды '+d.report.long_body.join(', ')+'. Текст сохранён целиком; проверьте читаемость и при необходимости разделите его.');
    const audit=d.report.source_audit;
    if(audit){
     rows.push('Слайды с буквальной цитатой: '+audit.supported_slides.length+' из '+(audit.supported_slides.length+audit.without_quote.length));
