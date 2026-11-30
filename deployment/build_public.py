@@ -69,6 +69,9 @@ def checked_api_origin(origin):
 
 def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, api_origin=None, editor_pilot=False):
     origin = checked_origin(origin)
+    # This GitHub Pages project is served under a repository path, not /.
+    # Preserve its canonical address for both activation and rollback builds.
+    canonical = CURRENT if origin == 'https://strelkov23.github.io' else origin+'/'
     if api_origin is not None:
         if not enable_ai:
             raise ValueError('An external API origin requires explicit --enable-ai.')
@@ -90,7 +93,7 @@ def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, a
             dest = stage/name
             dest.parent.mkdir(parents=True,exist_ok=True)
             if name in ('index.html','about.html','sitemap.xml'):
-                dest.write_text(source.read_text(encoding='utf-8').replace(CURRENT,CURRENT if editor_pilot else origin+'/'),encoding='utf-8')
+                dest.write_text(source.read_text(encoding='utf-8').replace(CURRENT,canonical),encoding='utf-8')
             elif name == 'hosted-config.js':
                 config = '{enabled:'+str(bool(enable_ai)).lower()
                 if api_origin is not None:
@@ -101,7 +104,7 @@ def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, a
             else:
                 shutil.copyfile(source,dest)
         if konva_archive is not None:stage_konva(stage,konva_archive,root)
-        (stage/'robots.txt').write_text('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: '+(CURRENT if editor_pilot else origin+'/')+'sitemap.xml\n',encoding='utf-8')
+        (stage/'robots.txt').write_text('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: '+canonical+'sitemap.xml\n',encoding='utf-8')
         stage.chmod(0o755)
         for item in stage.rglob('*'):
             item.chmod(0o755 if item.is_dir() else 0o644)
