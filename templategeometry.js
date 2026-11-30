@@ -50,28 +50,55 @@
   }else return null;
   return out.length===children.length&&out.every((p,i)=>inside(children[i],p))?out:null;
  }
+ // A repeat may contract only when all original children expose the same
+ // explicitly named editable field structure. Ignore sample values entirely.
+ function repeatSignature(children){
+  const signature=e=>{
+   if(!e||typeof e.name!=='string'||!e.name||e.name.length>80||e.rotation!=null&&e.rotation!==0||e.flip_h||e.flip_v)return null;
+   const name=e.name.replace(/_\d+$/u,'');
+   const field=v=>v?.type==='text'&&v.decorative===false&&typeof v.name==='string'&&v.name.length<=80?v.name.replace(/_\d+$/u,''):null;
+   if(e.type==='text'){const key=field(e);return key?JSON.stringify(['text',key]):null}
+   if(e.type!=='group'||!Array.isArray(e.children)||e.children.length>16)return null;
+   const fields=[];
+   for(const c of e.children){
+    if(c?.type==='text'&&c.decorative===false){const key=field(c);if(!key)return null;fields.push(key)}
+    else if(!c||!['text','image','vector'].includes(c.type))return null;
+   }
+   return fields.length?JSON.stringify(['group',name,fields]):null;
+  };
+  if(!Array.isArray(children)||children.length<2||children.length>16)return false;
+  const first=signature(children[0]);return !!first&&children.every(c=>signature(c)===first);
+ }
  function extract(data){
   if(!data||!Array.isArray(data.layouts)||!data.layouts.length||data.layouts.length>MAX_LAYOUTS)
    throw Error('Нужен файл Template V2 с 1–80 макетами.');
-  let visited=0;
-  const output=[];
-  for(const [index,layout] of data.layouts.entries()){
-   if(!layout||!Array.isArray(layout.components))continue;
+  let visited=0,variantVisits=0;
+  const output=[],variations=[];
+  function read(layout,index,variation=null){
+   if(!layout||!Array.isArray(layout.components))return null;
    const slots=[];let ignored=0,invalid=false;
-   function visit(e,ox,oy,depth){
-    if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');
+   const tick=()=>{if(variation){if(++variantVisits>MAX_VISITED)return false}else if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');return true};
+   function visit(e,ox,oy,depth,resolved=null){
+    if(!tick()){invalid=true;return}
     if(!e||typeof e!=='object'||depth>6){invalid=true;return}
-    const pos=position(e.position);
-    if(!pos||e.rotation!=null&&e.rotation!==0){ignored++;return}
+    const pos=resolved||position(e.position);
+    if(!pos||e.rotation!=null&&e.rotation!==0||e.flip_h===true||e.flip_v===true){ignored++;return}
     const x=ox+pos.x,y=oy+pos.y;
     if(e.type==='group'){
      if(!Array.isArray(e.children)){invalid=true;return}
      e.children.forEach(child=>visit(child,x,y,depth+1));return;
     }
     if(e.type==='grid'||e.type==='flex'){
-     const positions=containerPositions(e);
-     if(!positions){ignored++;return}
-     e.children.forEach((child,i)=>visit({...child,position:positions[i]},x,y,depth+1));return;
+     const current=variation?.node===e?{...e,children:e.children.slice(0,variation.count)}:e;
+     const positions=containerPositions(current);
+     if(!positions){ignored++;if(variation?.node===e)invalid=true;return}
+     if(!variation&&variations.length<24){
+      const min=e.min_children,max=e.max_children,n=e.children.length;
+      if(Number.isInteger(min)&&Number.isInteger(max)&&min>=1&&min<n&&n<=max&&repeatSignature(e.children)){
+       for(const count of [...new Set([n-1,min])])if(variations.length<24)variations.push({layout,index,node:e,count});
+      }
+     }
+     current.children.forEach((child,i)=>visit(child,x,y,depth+1,positions[i]));return;
     }
     if(e.type!=='text'||e.decorative!==false){ignored++;return}
     const w=e.size?.width,h=e.size?.height,font=e.font?.size;
@@ -90,18 +117,31 @@
       limit,minimum,role,verticalAlign});
    }
    for(const c of layout.components){
-    if(++visited>MAX_VISITED)throw Error('Файл содержит слишком много элементов.');
+    if(!tick()){invalid=true;break}
     const pos=position(c?.position);
     if(!pos||!Array.isArray(c?.elements)){invalid=true;break}
     c.elements.forEach(e=>visit(e,pos.x,pos.y,0));
    }
-   if(invalid||!slots.length||slots.length>16)continue;
+   if(invalid||!slots.length||slots.length>16)return null;
    // Largest text region is the heading only if it lies in the upper half.
    const explicit=slots.filter(v=>v.role==='heading'&&v.y<50);
    const heading=explicit.length===1?explicit[0]:slots.filter(v=>v.y<50).sort((a,b)=>b.font-a.font||a.y-b.y||a.x-b.x)[0];
-   if(!heading)continue;
+   if(!heading)return null;
    const body=slots.filter(v=>v!==heading).sort((a,b)=>a.y-b.y||a.x-b.x);
-   output.push({index,label:cleanLabel(layout.id,80)||'Макет '+(index+1),heading,body,ignored});
+   const label=cleanLabel(layout.id,80)||'Макет '+(index+1);
+   return {index,label:variation?label+' · '+variation.count+' блока':label,heading,body,ignored,...(variation?{repeatCount:variation.count}:{})};
+  }
+  const baseByIndex=new Map();
+  for(const [index,layout] of data.layouts.entries()){
+   const item=read(layout,index);if(item){output.push(item);baseByIndex.set(index,item)}
+  }
+  // Preserve all original candidates first; add only bounded contractions of
+  // certified repetitions. Never clone extra cards or extrapolate dimensions.
+  for(const v of variations){
+   if(output.length>=MAX_LAYOUTS||variantVisits>=MAX_VISITED)break;
+   const base=baseByIndex.get(v.index);if(!base)continue;
+   const item=read(v.layout,v.index,v);
+   if(item&&item.body.length&&item.body.length<base.body.length&&JSON.stringify(item.heading)===JSON.stringify(base.heading))output.push(item);
   }
   return output;
  }
