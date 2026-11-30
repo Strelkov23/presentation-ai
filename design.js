@@ -323,6 +323,55 @@ function editorialRole(s,t,i,isLast){
  if(!valid)return null;const next={...s,layout:'free',elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
 }
+// Explicit rhetorical roles, not inferred factual relationships. Equal-weight
+// comparisons must not make one side look preferable merely because it is first.
+function rhetoricalRole(s){
+ if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return '';
+ const rows=lines(s.body);
+ if(rows.length<2||rows.length>4||rows.some(v=>/[|→]/u.test(v)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v)))return '';
+ const heading=s.heading.trim().replace(/^\d+(?:\.\d+)*\.?\s+/u,'');
+ if(/^(?:сравнени[ея]|сопоставлени[ея]|сравнительн\p{L}*\s+анализ|comparison|compare|pros and cons|преимущества и недостатки)(?:\s|[:.—–-]|$)/iu.test(heading))return 'comparison';
+ if(rows.length<=3&&/^(?:главный тезис|ключевой вывод|основной вывод|главная мысль|key takeaway|main conclusion)(?:\s|[:.—–-]|$)/iu.test(heading)&&/^(?:главный тезис|ключевой вывод|основной вывод|главная мысль|вывод|key takeaway|main conclusion)\s*[:：]/iu.test(rows[0]))return 'takeaway';
+ return '';
+}
+function rhetoricalComposition(s,t,i,variant=0){
+ const role=rhetoricalRole(s);if(!role||hasGradient(t))return null;
+ const rows=lines(s.body),a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),ink=accessible(tint,fg);
+ const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
+ let ok=true;const tx=(text,x,y,w,h,pref,bold,color,min=16)=>{
+  if(!text.trim())return null;
+  const font=exportTextSize(text,w*13.333333/100,h*7.5/100,pref,t.font,bold);
+  if(!Number.isFinite(font)||font<min)ok=false;
+  const o={kind:'text',text,x,y,w,h,font,bold,color,align:'left'};a.push(o);return o;
+ };
+ tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,18,36,true,fg,22);
+ const peers=[],panel=(row,x,y,w,h,primary=false)=>{
+  rect(x,y,w,h,primary?ac:tint);rect(x,y,w,.65,primary?ink:ac);
+  const el=tx(row,x+3,y+3,w-6,h-6,primary?29:25,primary,primary?accessible(ac,t.bg):ink,18);
+  if(el&&!primary)peers.push(el);
+ };
+ if(role==='comparison'){
+  if(variant===0&&rows.length<=3){
+   const w=(88-(rows.length-1)*3)/rows.length;rows.forEach((v,j)=>panel(v,6+j*(w+3),33,w,51));
+  }else if(variant===0&&rows.length===4){
+   rows.forEach((v,j)=>panel(v,6+45*(j%2),33+27*Math.floor(j/2),43,24));
+  }else{
+   const h=(51-(rows.length-1)*2)/rows.length;rows.forEach((v,j)=>panel(v,6,33+j*(h+2),88,h));
+  }
+ }else{
+  panel(rows[0],6,33,88,23,true);
+  const n=rows.length-1,w=(88-(n-1)*3)/n;
+  rows.slice(1).forEach((v,j)=>panel(v,6+j*(w+3),59,w,25));
+ }
+ // Equal text scale for comparable claims, even when their lengths differ.
+ if(peers.length){const size=Math.min(...peers.map(o=>o.font));peers.forEach(o=>o.font=size)}
+ rect(6,89,88,.35,ac);tx(s.source,6,92,88,5,11,false,fg,9);
+ if(!ok)return null;
+ const next={...s,layout:'free',elements:validElements(a)};
+ return safeVisual(s,next,i);
+}
+window.rhetoricalRole=rhetoricalRole;
+window.rhetoricalComposition=rhetoricalComposition;
 // Use specialized compositions only when all required labels are explicitly present.
 function structuredEditorial(s,t,i){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
@@ -493,6 +542,10 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
      return safeVisual(part,window.autoVisualCandidate(part,part.theme,structuredOnly),i);
     };
     let visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;
+    if(!visual&&rhetoricalRole(part)){
+     const options=[0,1].map(v=>rhetoricalComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
+     visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
+    }
     if(!visual)visual=safeVisual(part,window.explicitDiagramCandidate?.(part,part.theme),i)||auto(true);
     const structured=!!visual;
     if(!visual){
@@ -625,6 +678,10 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
    if(seen.has(key)||JSON.stringify(source.elements)===key)return;
    seen.add(key);result.push({label,slide:next,category});
   };
+  if(rhetoricalRole(base)){
+   add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · карточки':'Главный вывод · пояснения',rhetoricalComposition(base,baseTheme,i,0),'geometry');
+   if(rhetoricalRole(base)==='comparison')add('Равноправное сравнение · строки',rhetoricalComposition(base,baseTheme,i,1),'geometry');
+  }
   if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
    const n=lines(base.body).length;
    if(n>=1&&n<=6)for(const v of (n===1||n>=4?[0,1,2]:[0,1,2,3]))add('Фирменная композиция '+(v+1),systemComposition({...base,theme:baseTheme},baseTheme,i,v),'system');
