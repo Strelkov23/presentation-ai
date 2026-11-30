@@ -129,7 +129,7 @@
    if(!heading)return null;
    const body=slots.filter(v=>v!==heading).sort((a,b)=>a.y-b.y||a.x-b.x);
    const label=cleanLabel(layout.id,80)||'Макет '+(index+1);
-   return {index,label:variation?label+' · '+variation.count+' блока':label,heading,body,ignored,...(variation?{repeatCount:variation.count}:{})};
+   return {index,label:variation?label+' · блоков: '+variation.count:label,heading,body,ignored,...(variation?{repeatCount:variation.count}:{})};
   }
   const baseByIndex=new Map();
   for(const [index,layout] of data.layouts.entries()){
