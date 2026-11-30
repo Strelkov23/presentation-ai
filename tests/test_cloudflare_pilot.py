@@ -9,6 +9,21 @@ with tempfile.TemporaryDirectory() as tmp:
     cfg=json.loads((target/'wrangler.json').read_text())
     assert cfg['assets']['run_worker_first'] is True
     assert cfg['vars']['DAILY_CALLS']=='3' and cfg['ai']['binding']=='AI'
+    assert cfg['vars']['PUBLIC_EDITOR_BETA']=='false'
+    assert cfg['vars']['PUBLIC_DAILY_CALLS']=='0'
+    assert cfg['vars']['EDITOR_PILOT_ENABLED']=='false'
+    assert cfg['vars']['EDITOR_ORIGIN']==''
+    beta=package(Path(tmp)/'beta','https://presentation-ai-pilot.example.workers.dev',5,True,3)
+    v=json.loads((beta/'wrangler.json').read_text())['vars']
+    assert v['PUBLIC_EDITOR_BETA']=='true' and v['PUBLIC_DAILY_CALLS']=='3'
+    assert v['EDITOR_PILOT_ENABLED']=='true' and v['EDITOR_ORIGIN']=='https://strelkov23.github.io'
+    for limit in (-1,5,21,True):
+        try:
+            package(Path(tmp)/'invalid','https://presentation-ai-pilot.example.workers.dev',5,False,limit)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Invalid beta limit accepted')
     assert 'enabled:true' in (target/'public'/'hosted-config.js').read_text()
     assert not (target/'public'/'server.py').exists()
     assert 'Disallow: /' in (target/'public'/'robots.txt').read_text()
@@ -72,7 +87,7 @@ assert.equal(calls,4);
 // Origin alone is never sufficient; neither Basic credentials nor cookies
 // grant cross-origin access to the inference routes.
 const editor='https://strelkov23.github.io',editorToken='editor-test-token-12345678901234567890';
-const external={...env,EDITOR_ORIGIN:editor,EDITOR_API_TOKEN:editorToken};
+const external={...env,EDITOR_ORIGIN:editor,EDITOR_API_TOKEN:editorToken,EDITOR_PILOT_ENABLED:'true'};
 const request=(path,method,headers,body,settings=external)=>worker.fetch(
  new Request(origin+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),settings);
 const route='/api/public/chat',message={question:'Вопрос',context:'',history:[]};
@@ -91,6 +106,7 @@ assert.equal((await request(route,'POST',{Origin:editor,'Content-Type':'applicat
 assert.equal((await request(route,'POST',{...access,Authorization:headers.Authorization},message)).status,401);
 assert.equal((await request(route,'POST',{...access,Authorization:'Bearer wrong-token'},message)).status,401);
 assert.equal((await request(route,'POST',access,message,env)).status,401);
+assert.equal((await request(route,'POST',access,message,{...external,EDITOR_PILOT_ENABLED:'false'})).status,401);
 assert.equal((await request(route,'POST',access,message,{...external,EDITOR_API_TOKEN:password})).status,401);
 assert.equal((await request('/','GET',access)).status,401);
 assert.equal((await request('/api/private','GET',access)).status,404);
