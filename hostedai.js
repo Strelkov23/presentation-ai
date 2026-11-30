@@ -114,16 +114,48 @@
   });
  }
  function checkSlides(d,count){
-  if(!Array.isArray(d?.slides)||d.slides.length!==count)throw Error('Сервер не завершил все слайды.');
+  if(!Array.isArray(d?.slides)||d.slides.length!==count)throw cloudError('output','Сервер не завершил все слайды.');
   const headings=new Set(),bodies=new Set();
   for(let i=0;i<d.slides.length;i++){
    const s=d.slides[i];
-   if(!s||typeof s.heading!=='string'||!s.heading.trim()||s.heading.length>180||typeof s.body!=='string'||s.body.length>1500||(i>0&&!s.body.trim()))throw Error('Сервер вернул незаполненный слайд.');
+   if(!s||typeof s.heading!=='string'||!s.heading.trim()||s.heading.length>180||typeof s.body!=='string'||s.body.length>1500||(i>0&&!s.body.trim()))throw cloudError('output','Сервер вернул незаполненный слайд.');
    const h=s.heading.trim().toLocaleLowerCase('ru'),b=s.body.trim().toLocaleLowerCase('ru').replace(/\s+/gu,' ');
-   if(headings.has(h)||i>0&&bodies.has(b))throw Error('Сервер вернул повторяющиеся слайды.');
+   if(headings.has(h)||i>0&&bodies.has(b))throw cloudError('output','Сервер вернул повторяющиеся слайды.');
    headings.add(h);if(i>0)bodies.add(b);
   }
   return d.slides;
+ }
+ // Diagnostics are optional and cannot be allowed to break an otherwise
+ // valid deck. Project only known bounded fields used by the editor.
+ function checkedReport(raw,count){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+  const out={},object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  const terms=v=>Array.isArray(v)&&v.length<=12&&v.every(t=>typeof t==='string'&&t.trim()&&t.length<=80);
+  const ids=v=>Array.isArray(v)&&v.length<=count&&v.every(i=>Number.isInteger(i)&&i>=1&&i<=count)&&new Set(v).size===v.length;
+  const t=raw.term_coverage;
+  if(object(t)&&['visible','notes_only','absent'].every(k=>terms(t[k]))){
+   const all=[...t.visible,...t.notes_only,...t.absent];
+   if(all.length<=12&&new Set(all).size===all.length)out.term_coverage={visible:t.visible.slice(),notes_only:t.notes_only.slice(),absent:t.absent.slice()};
+  }
+  const audit=raw.source_audit,ak=['supported_slides','without_quote','visible_unmatched','notes_unmatched'];
+  if(object(audit)&&ak.every(k=>ids(audit[k]))&&new Set([...audit.supported_slides,...audit.without_quote]).size===audit.supported_slides.length+audit.without_quote.length)
+   out.source_audit=Object.fromEntries(ak.map(k=>[k,audit[k].slice()]));
+  const defects=raw.content_defects,dk=['filler_rows','duplicate_rows','repeated_theses','similar_theses','title_only','markup'];
+  if(object(defects)&&dk.every(k=>ids(defects[k])))out.content_defects=Object.fromEntries(dk.map(k=>[k,defects[k].slice()]));
+  if(ids(raw.literal_cleanup))out.literal_cleanup=raw.literal_cleanup.slice();
+  if(['improved','unchanged','rejected','quota_exhausted','not_completed','not_needed','public_limit'].includes(raw.review_status))out.review_status=raw.review_status;
+  return Object.keys(out).length?out:null;
+ }
+ function checkedBatch(result,targets){
+  const fail=()=>{throw cloudError('output','Некорректный список правок.')};
+  if(!Array.isArray(targets)||!targets.length||targets.length>4||!Array.isArray(result?.revisions)||result.revisions.length!==targets.length)fail();
+  const expected=new Map(targets.map(t=>[t.id,t.limit])),got=new Map();
+  if(expected.size!==targets.length)fail();
+  for(const item of result.revisions){
+   if(!item||!expected.has(item.id)||got.has(item.id)||typeof item.text!=='string'||!item.text.trim()||item.text.length>expected.get(item.id))fail();
+   got.set(item.id,{id:item.id,text:item.text});
+  }
+  return targets.map(t=>got.get(t.id));
  }
  async function generate(r,progress=()=>{},active=()=>true){
   if(!enabled)throw Error('Серверный режим ещё не подключён.');
@@ -137,7 +169,7 @@
    // Allowlisted fields only: no project history, settings, or model selection.
    const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
-   return {slides:checkSlides(data,r.count),warning:'Презентация создана с ИИ. Проверьте факты и источники.',report:data.report||null};
+   return {slides:checkSlides(data,r.count),warning:'Презентация создана с ИИ. Проверьте факты и источники.',report:checkedReport(data.report,r.count)};
   }catch(e){if(!c.signal.aborted&&readinessInvalidated(e))readyAt=0;if(c.signal.aborted)throw cloudError('cancelled','Запрос остановлен или превышено время ожидания.');throw e}
   finally{clearTimeout(timer);if(controller===c)controller=null}
  }
@@ -153,7 +185,7 @@
    checkCooldown();await awaitReady(c.signal);if(c.signal.aborted)throw Error('Правка отменена.');
    const result=await api(batch?'revise-batch':'revise-text',batch?{instruction:r.instruction,targets:r.targets.map(t=>({id:t.id,original:t.original,limit:t.limit}))}:{original:r.original,instruction:r.instruction,limit:r.limit},c.signal);
    if(c.signal.aborted)throw Error('Правка отменена.');
-   if(batch){if(!Array.isArray(result?.revisions))throw Error('Некорректный список правок.');return {revisions:result.revisions};}
+   if(batch)return {revisions:checkedBatch(result,r.targets)};
    if(typeof result?.text!=='string'||!result.text.trim()||result.text.length>r.limit)throw Error('Некорректный текст модели.');
    return {text:result.text,limitations:'Проверьте факты и смысл предложенной правки.'};
   }catch(e){if(!c.signal.aborted&&readinessInvalidated(e))readyAt=0;if(c.signal.aborted)throw cloudError('cancelled','Правка отменена или превышено время ожидания.');throw e}
