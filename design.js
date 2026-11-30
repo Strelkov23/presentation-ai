@@ -303,6 +303,67 @@ function editorialCover(s,t,i){
  const next={...s,layout:'free',cover:true,elements:validElements(a)};
  return visibleIssues(next,i).length?null:next;
 }
+// Cover variants are native shapes and text, not flattened images.
+// Long titles receive more usable area instead of a smaller type scale.
+function coverComposition(s,t,i,variant=0){
+ if(s.layout!=='title'||s.image||s.elements?.length||!s.heading.trim()||hasGradient(t))return null;
+ const a=[],fg=accessible(t.bg,t.fg),ac=accessible(t.bg,t.ac,3),tint=mix(t.bg,t.ac,.12),on=accessible(ac,t.bg);
+ const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
+ let ok=true;const tx=(text,x,y,w,h,pref,bold,color,min,align='left')=>{
+  if(!text.trim())return;
+  const font=exportTextSize(text,w*13.333333/100,h*7.5/100,pref,t.font,bold);
+  if(!Number.isFinite(font)||font<min)ok=false;
+  a.push({kind:'text',text,x,y,w,h,font,bold,color,align});
+ };
+ const subtitle=!!s.body.trim();
+ if(variant===0){
+  // Wide editorial title; the bottom band is reserved for the subtitle.
+  rect(6,7,88,.65,ac);rect(6,88,88,.45,ac);
+  tx(s.kicker,7,10,86,8,16,true,fg,12);
+  tx(s.heading,7,22,86,subtitle?39:60,52,true,fg,28);
+  if(subtitle){rect(7,66,2,18,ac);tx(s.body,12,66,81,18,25,false,fg,17)}
+ }else if(variant===1){
+  // Framed title on a lightly tinted field, readable even with a long title.
+  rect(4,4,92,82,tint);rect(4,4,92,.8,ac);rect(4,85,92,.8,ac);
+  const ink=accessible(tint,fg);
+  tx(s.kicker,10,9,80,8,16,true,ink,12,'center');
+  tx(s.heading,10,22,80,subtitle?38:56,50,true,ink,28,'center');
+  if(subtitle)tx(s.body,11,65,78,15,24,false,ink,17,'center');
+ }else{
+  // Accent field and separate light footer. No text is placed on a gradient.
+  rect(0,0,100,subtitle?65:86,ac);rect(7,6,16,.9,on);
+  tx(s.kicker,7,10,86,8,16,true,on,12);
+  tx(s.heading,7,22,86,subtitle?37:58,52,true,on,28);
+  if(subtitle)tx(s.body,7,69,86,16,25,false,fg,17);
+ }
+ tx(s.source,7,92,86,5,11,false,fg,9);
+ if(!ok)return null;
+ return safeVisual(s,{...s,layout:'free',cover:true,elements:validElements(a)},i);
+}
+function coverOptions(s,t,i){
+ if(s.layout!=='title')return [];
+ const options=[
+  ['Авторская обложка',systemComposition(s,t,i)],
+  ['Широкая типографика',coverComposition(s,t,i,0)],
+  ['Центральная обложка',coverComposition(s,t,i,1)],
+  ['Акцентная обложка',coverComposition(s,t,i,2)],
+  ['Редакционная обложка',editorialCover(s,t,i)]
+ ];
+ return options.map(([label,slide],index)=>({label,slide:safeVisual(s,slide,i),index})).filter(v=>v.slide);
+}
+function preferredCover(s,t,i){
+ const options=coverOptions(s,t,i);
+ if(!options.length)return null;
+ const titleFont=o=>o.slide.elements.find(e=>e.kind==='text'&&e.text===s.heading)?.font||0;
+ // Preserve family styling on compact titles. On long titles choose the
+ // largest readable heading, with the original family as the tie-break.
+ if(s.heading.length>85||s.body.length>130){
+  return options.slice().sort((a,b)=>titleFont(b)-titleFont(a)||a.index-b.index)[0].slide;
+ }
+ return options[0].slide;
+}
+window.coverOptions=coverOptions;
+window.coverComposition=coverComposition;
 // Role-aware compositions use the same inset, palette and accent band as the cover.
 // A heading alone never turns ordinary prose into a quotation or invented conclusion.
 function editorialRole(s,t,i,isLast){
@@ -587,7 +648,7 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
   let parts=fix?fix.parts:[s];if(fix){repaired++;budget-=parts.length-1;added+=parts.length-1}
   for(let part of parts){
    let appliedEditorial=false,appliedInfographic='';
-   const composition=(part.layout==='title'?systemComposition(part,part.theme,result.length):null)||safeVisual(part,editorialCover(part,part.theme,result.length),result.length)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
+   const composition=(part.layout==='title'?preferredCover(part,part.theme,result.length):null)||safeVisual(part,editorialRole(part,part.theme,result.length,sourceIndex===deck.slides.length-1&&part===parts.at(-1)),result.length);if(composition){part=composition;visuals++}
    if(window.autoVisualCandidate&&!repairIssues(part,result.length).length){
     const i=result.length;
     const auto=structuredOnly=>{
@@ -736,6 +797,7 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
    if(seen.has(key)||JSON.stringify(source.elements)===key)return;
    seen.add(key);result.push({label,slide:next,category});
   };
+  if(base.layout==='title')for(const v of coverOptions(base,baseTheme,i))add(v.label,v.slide,'geometry');
   const explanation=explanationPattern(base);
   if(explanation){
    add(explanation.label,explanationComposition(base,baseTheme,i,0),'geometry');
