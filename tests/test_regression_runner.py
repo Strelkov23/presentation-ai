@@ -67,4 +67,24 @@ class RegressionRunnerTest(unittest.TestCase):
         self.assertEqual(rows['test_syntax.py']['status'],'fail')
         self.assertEqual(rows['test_z_script.py']['status'],'pass')
 
+    def test_multiple_patterns_are_deduplicated_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            tests=root/'tests'; tests.mkdir()
+            shutil.copyfile(RUNNER,tests/'run_all.py')
+            for name in ('test_a.py','test_ab.py','test_b.py'):
+                (tests/name).write_text('assert True\n',encoding='utf-8')
+            output=root/'results'
+            command=[sys.executable,str(tests/'run_all.py'),'--output',str(output)]
+            run=subprocess.run(command+['--pattern','test_a*.py','--pattern','test_ab.py'],
+                               capture_output=True,text=True,timeout=30)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+            rows=json.loads((output/'summary.json').read_text(encoding='utf-8'))
+            self.assertEqual([r['file'] for r in rows],['test_a.py','test_ab.py'])
+            self.assertTrue(all(r['status']=='pass' for r in rows))
+            run=subprocess.run(command+['--pattern','test_a.py','--pattern','missing.py'],
+                               capture_output=True,text=True,timeout=30)
+            self.assertEqual(run.returncode,2)
+            self.assertIn('no tests matched: missing.py',run.stderr)
+
 if __name__=='__main__':unittest.main()
