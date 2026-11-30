@@ -20,14 +20,15 @@ class FakeResponse(io.BytesIO):
         self.headers=headers
 
 class FakeOpener:
-    def __init__(self,protected=False,beta=False):
+    def __init__(self,protected=False,beta=False,broken_route=None):
         self.protected,self.beta=protected,beta
+        self.broken_route=broken_route
         self.calls=[]
     def open(self,req,timeout):
-        assert req.full_url==ORIGIN+STATUS
+        assert req.full_url in {ORIGIN+'/api/public/'+route for route in ('status','generate','chat','revise-text','revise-batch')}
         assert req.method in ('GET','OPTIONS')
         assert req.data is None
-        self.calls.append(req.method)
+        self.calls.append((req.method,req.full_url))
         headers=Message()
         origin=req.get_header('Origin')
         auth=req.get_header('Authorization')
@@ -36,9 +37,13 @@ class FakeOpener:
         if active:
             headers['Access-Control-Allow-Origin']=EDITOR
             if req.method=='OPTIONS':
-                status=204
-                headers['Access-Control-Allow-Methods']='GET'
-                headers['Access-Control-Allow-Headers']='Authorization, Content-Type'
+                requested=req.get_header('Access-control-request-headers','').lower()
+                if 'x-unknown' in requested:
+                    status=403
+                else:
+                    status=204
+                    headers['Access-Control-Allow-Methods']='GET' if req.full_url.endswith(STATUS) else 'POST'
+                    headers['Access-Control-Allow-Headers']='Authorization' if self.broken_route and req.full_url.endswith(self.broken_route) else 'Authorization, Content-Type'
             elif self.protected and auth=='Bearer '+TOKEN:
                 status,data=200,{'ready':True}
             elif not auth and self.beta:
@@ -53,7 +58,12 @@ class ExternalVerificationTest(unittest.TestCase):
             with self.subTest(protected=protected,beta=beta):
                 opener=FakeOpener(protected,beta)
                 self.assertTrue(verify_external(ORIGIN,protected,TOKEN,3 if beta else 0,opener))
-                self.assertEqual(len(opener.calls),5 if protected else 4)
+                self.assertEqual(len(opener.calls),4+4+int(protected or beta)+int(protected))
+                self.assertTrue(all(method in ('GET','OPTIONS') for method,_ in opener.calls))
+    def test_missing_post_permission_blocks_activation(self):
+        for route in ('generate','chat','revise-text','revise-batch'):
+            with self.subTest(route=route), self.assertRaises(RuntimeError):
+                verify_external(ORIGIN,False,'',3,FakeOpener(False,True,route))
     def test_rollback_detects_stale_access(self):
         with self.assertRaises(RuntimeError):
             verify_external(ORIGIN,False,'',0,FakeOpener(True,False))
