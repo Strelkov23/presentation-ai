@@ -31,7 +31,13 @@ for(const [family,suffix,name,bg,fg,ac,font] of [
  ["system-brief","navy","Бриф · деловой синий","#f4f7fc","#192c46","#294e85","Arial"],
  ["system-brief","wine","Бриф · бордовый","#fbf3f4","#39242b","#843c52","Arial"],
  ["system-atlas","sand","Атлас · песчаник","#fbf1df","#403125","#88542e","Georgia"],
- ["system-atlas","sea","Атлас · морской","#eaf6f5","#183d40","#1d646c","Georgia"]
+ ["system-atlas","sea","Атлас · морской","#eaf6f5","#183d40","#1d646c","Georgia"],
+ ["system-journal","gallery","Журнал · галерея","#f9f4f2","#35262d","#8c3657","Georgia"],
+ ["system-studio","space","Студия · космос","#13182e","#f4f5ff","#a9b5ff","Arial"],
+ ["system-academic","classroom","Монография · аудитория","#fff8e9","#293447","#8c4d22","Arial"],
+ ["system-academic","law","Монография · право","#f2f4f9","#202d48","#63512b","Georgia"],
+ ["system-brief","economy","Бриф · экономика","#f3f8f6","#17382f","#21684e","Arial"],
+ ["system-atlas","botany","Атлас · ботаника","#eff6e8","#253e24","#416834","Georgia"]
 ])themes.push({id:family+'-'+suffix,name,bg,fg,ac,font,family,style:'classic'});
 // Shared definitions: manual kits and the generation palette selector use
 // exactly the same colors and fonts. Automatic layout is still content-driven.
@@ -537,12 +543,27 @@ function rankGenThemes(topic,genre='auto'){
 function recommendGenTheme(topic,genre='auto'){
  return themes.find(t=>t.id===rankGenThemes(topic,genre)[0].id)||themes[0];
 }
-function recommendPublicTheme(topic,genre='auto'){
+// Keep the genre's coordinated geometry while choosing a content-specific
+// palette. No randomization between preview, generation and saved project.
+function publicThemeChoices(topic,genre='auto'){
  const rank=rankGenThemes(topic,genre)[0].id;
  const familiesByTopic={forest:'system-atlas',ocean:'system-atlas',history:'system-journal',editorial:'system-journal',tech:'system-studio',future:'system-studio',science:'system-academic',business:'system-brief',state:'system-academic',education:'system-academic',minimal:'system-journal',mono:'system-journal'};
  const family=({research:'system-academic',report:'system-brief',learning:'system-academic',product:'system-brief',tutorial:'system-studio',creative:'system-journal',story:'system-journal'})[genre]||familiesByTopic[rank]||'system-journal';
- return themes.find(t=>t.id===family)||recommendGenTheme(topic,genre);
+ const preferred={
+  'system-journal':{history:'sepia',editorial:'gallery',tech:'ink',science:'ink',state:'ink'},
+  'system-studio':{tech:'cyan',future:'space',editorial:'violet'},
+  'system-academic':{science:'paper',state:'law',education:'classroom',tech:'slate',future:'slate',business:'slate'},
+  'system-brief':{business:'economy',state:'navy',tech:'navy',editorial:'wine'},
+  'system-atlas':{forest:'botany',ocean:'sea',history:'sand'}
+ };
+ const suffix=preferred[family]?.[rank],primary=suffix?family+'-'+suffix:family;
+ const eligible=themes.filter(t=>t.family===family&&contrast(t.bg,t.fg)>=4.5&&contrast(t.bg,t.ac)>=4.5);
+ return [...new Set([primary,family,...eligible.map(t=>t.id)])].map(id=>eligible.find(t=>t.id===id)).filter(Boolean);
 }
+function recommendPublicTheme(topic,genre='auto'){
+ return publicThemeChoices(topic,genre)[0]||recommendGenTheme(topic,genre);
+}
+window.publicThemeChoices=publicThemeChoices;
 function generatedTheme(){const chosen=$('genTheme').value,genre=['rules','summary'].includes($('genmode').value)?'auto':$('genGenre').value;
  const base=chosen==='auto-topic'?(document.body.classList.contains('public-studio')&&['browser','hosted'].includes($('genmode').value)?recommendPublicTheme(resolveTopic(),genre):recommendGenTheme(resolveTopic(),genre)):[...themes,...(window.brandThemes?.()||[])].find(t=>t.id===chosen)||project.theme;
  const art=$('genArt').value==='auto'?(genre==='research'||genre==='report'?'minimal':genre==='creative'||genre==='product'?'bold':'editorial'):$('genArt').value;
@@ -552,7 +573,7 @@ function updateGenTheme(){const t=generatedTheme(),e=$('genThemePreview'),reason
  const ranked=rankGenThemes(resolveTopic(),genre),auto=$('genTheme').value==='auto-topic';
  reason.textContent=auto?(String(t.family).startsWith('system-')?'Рекомендованный дизайн: ':'Рекомендованная палитра: ')+t.name+(ranked[0].hits.length?' · признаки темы: '+ranked[0].hits.slice(0,5).join(', '):' · подбор по жанру или нейтральная палитра')+'. Локальная эвристика, не оценка художественного качества.':'';
  let suggestions=$('genThemeSuggestions');if(!suggestions){suggestions=E('div','actions');suggestions.id='genThemeSuggestions';reason.after(suggestions)}
- suggestions.replaceChildren();if(auto){const ids=[...new Set([ranked[0].id,...ranked.filter(x=>x.score>0).map(x=>x.id),'minimal','editorial','mono'])].slice(0,3);for(const id of ids){const theme=themes.find(v=>v.id===id);if(!theme||id===ranked[0].id)continue;const b=E('button','','Вариант: '+theme.name);b.type='button';b.onclick=()=>{$('genTheme').value=id;updateGenTheme()};suggestions.append(b)}}e.style.background=t.bg;e.style.color=t.fg;e.style.borderLeft='6px solid '+t.ac;e.style.fontFamily=t.font;e.textContent=resolveTopic()||'Заголовок презентации';e.style.borderLeft=t.art==='minimal'?'1px solid '+t.ac:'6px solid '+t.ac;e.style.background=t.art==='bold'?t.ac:themeBackground(t);e.style.color=t.art==='bold'?(contrast(t.ac,'#ffffff')>=4.5?'#ffffff':'#000000'):t.fg;$('genGradientStatus').textContent=['horizontal','vertical'].includes($('genGradient').value)&&!hasGradient(t)?'Градиент отключён: недостаточный контраст исходной палитры.':hasGradient(t)?'Градиент будет использован для фона.':'Однотонный фон.'}
+ suggestions.replaceChildren();if(auto){const system=String(t.family).startsWith('system-'),ids=system?publicThemeChoices(resolveTopic(),genre).filter(v=>v.id!==t.id).slice(0,3).map(v=>v.id):[...new Set([ranked[0].id,...ranked.filter(x=>x.score>0).map(x=>x.id),'minimal','editorial','mono'])].slice(0,3);for(const id of ids){const theme=themes.find(v=>v.id===id);if(!theme||id===t.id)continue;const b=E('button','','Вариант: '+theme.name);b.type='button';b.onclick=()=>{$('genTheme').value=id;$('genTheme').dispatchEvent(new Event('change',{bubbles:true}))};suggestions.append(b)}}e.style.background=t.bg;e.style.color=t.fg;e.style.borderLeft='6px solid '+t.ac;e.style.fontFamily=t.font;e.textContent=resolveTopic()||'Заголовок презентации';e.style.borderLeft=t.art==='minimal'?'1px solid '+t.ac:'6px solid '+t.ac;e.style.background=t.art==='bold'?t.ac:themeBackground(t);e.style.color=t.art==='bold'?(contrast(t.ac,'#ffffff')>=4.5?'#ffffff':'#000000'):t.fg;$('genGradientStatus').textContent=['horizontal','vertical'].includes($('genGradient').value)&&!hasGradient(t)?'Градиент отключён: недостаточный контраст исходной палитры.':hasGradient(t)?'Градиент будет использован для фона.':'Однотонный фон.'}
 $('genTheme').onchange=()=>{const t=window.brandThemes?.().find(x=>x.id===$('genTheme').value);if(t){$('genArt').value=t.art;$('genGradient').value='inherit'}updateGenTheme()};$('genArt').onchange=updateGenTheme;$('genGradient').onchange=updateGenTheme;$('topic').addEventListener('input',updateGenTheme);$('material').addEventListener('input',updateGenTheme);$('genGenre').addEventListener('change',updateGenTheme);$('genmode').addEventListener('change',updateGenTheme);
 // Offline outline: parse document structure, not arbitrary line fragments.
 function cleanMaterialLine(value){return value.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/__([^_]+)__/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^\s*(?:[-*+]\s+|>\s*)/,'').trim()}
