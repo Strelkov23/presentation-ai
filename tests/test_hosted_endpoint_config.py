@@ -94,5 +94,36 @@ function instance(config,location=page){
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 checked_api_origin(bad)
 
+    def test_quota_cooldown_without_inference_retry(self):
+        script = r"""
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync('hostedai.js','utf8');
+let now=100000;
+class Clock extends Date{static now(){return now}}
+const calls=[],window={PRESENTATION_HOSTED_CONFIG:{enabled:true,apiOrigin:'https://ai.example.org'}};
+const fetch=async(url,options)=>{
+ calls.push(url);
+ if(url.endsWith('/status'))return {ok:true,json:async()=>({ready:true})};
+ return {ok:false,status:429,headers:{get:n=>n==='Retry-After'?'30':null},json:async()=>({error:'limited'})};
+};
+vm.runInNewContext(source,{window,location:{protocol:'https:',origin:'https://strelkov23.github.io'},fetch,AbortController,setTimeout,clearTimeout,Date:Clock});
+(async()=>{
+ const api=window.PresentationHostedAI;
+ const generate=()=>api.generate({topic:'Тема',count:5});
+ await assert.rejects(generate(),e=>e.code==='quota'&&e.retryAfter===30);
+ assert.equal(api.retrySeconds(),30);
+ assert.equal(calls.length,2);
+ await assert.rejects(api.chat({question:'Вопрос',context:'',history:[]}),e=>e.code==='quota');
+ assert.equal(calls.length,2);
+ now+=31000;
+ await assert.rejects(generate(),e=>e.code==='quota');
+ assert.equal(calls.length,4);
+ assert.equal(api.retrySeconds(),30);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+        run=subprocess.run(['node','-e',script],cwd=ROOT,capture_output=True,text=True,timeout=30)
+        self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
 if __name__=='__main__':
     unittest.main()
