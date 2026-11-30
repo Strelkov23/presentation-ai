@@ -4,7 +4,7 @@ const by=id=>document.getElementById(id), input=by('docfiles'), material=by('mat
 if(!input||!material)return;
 const limit=20000,maxBytes=8*1024*1024,local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
 let busy=false;
-const update=()=>count.textContent=`Материал: ${material.value.length.toLocaleString('ru-RU')} / 20 000 символов. Документы не отправляются во внешние сервисы.`;
+const update=()=>count.textContent=`Материал: ${material.value.length.toLocaleString('ru-RU')} / 20 000 символов. Файлы читаются при импорте; в облачном режиме извлечённый текст отправляется только после подтверждения генерации.`;
 material.addEventListener('input',update);update();
 const base64=async file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Не удалось прочитать файл'));reader.readAsDataURL(file)});
 async function read(file){
@@ -32,7 +32,7 @@ async function run(append,create=false){
   if(material.value!==original){logs.push('Материал изменился во время импорта: результат не применён.');return}
   if(success){material.value=next;material.dispatchEvent(new Event('input',{bubbles:true}));if(!by('topic').value.trim()){by('topic').value=firstName.replace(/\.[^.]+$/,'').slice(0,180);by('topic').dispatchEvent(new Event('input',{bubbles:true}))}}else logs.push('Исходный материал сохранён без изменений.');
  }finally{report.textContent=logs.join('\n\n');busy=false;input.disabled=by('docreplace').disabled=by('docappend').disabled=by('doccreate').disabled=false;update()}
- if(create&&success===files.length&&!shortened&&!by('gen').hidden&&originalProject===JSON.stringify(project)&&originalMode===by('genmode').value){const isAI=['browser','ai','refine','pipeline','variants'].includes(by('genmode').value);by(isAI?'makeai':'make').click()}else if(create&&success)report.textContent+='\n\nИмпорт требует проверки (частичный результат, лимит или изменение настроек). Запустите создание вручную.';
+ if(create&&success===files.length&&!shortened&&!by('gen').hidden&&originalProject===JSON.stringify(project)&&originalMode===by('genmode').value){const isAI=['hosted','browser','ai','refine','pipeline','variants'].includes(by('genmode').value);by(isAI?'makeai':'make').click()}else if(create&&success)report.textContent+='\n\nИмпорт требует проверки (частичный результат, лимит или изменение настроек). Запустите создание вручную.';
 }
 by('docreplace').onclick=()=>run(false);by('docappend').onclick=()=>run(true);by('doccreate').onclick=()=>run(false,true);
 })();
