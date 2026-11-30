@@ -66,7 +66,8 @@ jobs:
             --pattern test_assistant_selected_context.py \
             --pattern test_cloud_default_ui.py \
             --pattern test_pptx_image_geometry.py \
-            --pattern test_public_seo.py
+            --pattern test_public_seo.py \
+            --pattern test_project_archive_conflict.py
       - name: Report
         if: always()
         uses: actions/upload-artifact@v4
