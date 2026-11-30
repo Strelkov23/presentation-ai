@@ -67,12 +67,15 @@ def checked_api_origin(origin):
         raise ValueError('Specify an exact HTTPS API origin with a DNS hostname.')
     return validated
 
-def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, api_origin=None):
+def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, api_origin=None, editor_pilot=False):
     origin = checked_origin(origin)
     if api_origin is not None:
         if not enable_ai:
             raise ValueError('An external API origin requires explicit --enable-ai.')
         api_origin = checked_api_origin(api_origin)
+    if editor_pilot and (origin != 'https://strelkov23.github.io' or not api_origin
+                         or api_origin == origin or not enable_ai):
+        raise ValueError('Editor pilot requires the existing GitHub Pages origin and a separate enabled HTTPS API.')
     target = Path(destination).resolve()
     root = Path(root).resolve()
     if target.exists() or target == root or target in root.parents:
@@ -87,16 +90,18 @@ def build(destination, origin, enable_ai=False, root=ROOT, konva_archive=None, a
             dest = stage/name
             dest.parent.mkdir(parents=True,exist_ok=True)
             if name in ('index.html','about.html','sitemap.xml'):
-                dest.write_text(source.read_text(encoding='utf-8').replace(CURRENT,origin+'/'),encoding='utf-8')
+                dest.write_text(source.read_text(encoding='utf-8').replace(CURRENT,CURRENT if editor_pilot else origin+'/'),encoding='utf-8')
             elif name == 'hosted-config.js':
                 config = '{enabled:'+str(bool(enable_ai)).lower()
                 if api_origin is not None:
                     config += ',apiOrigin:'+json.dumps(api_origin,ensure_ascii=True)
+                if editor_pilot:
+                    config += ',editorPilot:true'
                 dest.write_text('window.PRESENTATION_HOSTED_CONFIG=Object.freeze('+config+'});\n',encoding='utf-8')
             else:
                 shutil.copyfile(source,dest)
         if konva_archive is not None:stage_konva(stage,konva_archive,root)
-        (stage/'robots.txt').write_text('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: '+origin+'/sitemap.xml\n',encoding='utf-8')
+        (stage/'robots.txt').write_text('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: '+(CURRENT if editor_pilot else origin+'/')+'sitemap.xml\n',encoding='utf-8')
         stage.chmod(0o755)
         for item in stage.rglob('*'):
             item.chmod(0o755 if item.is_dir() else 0o644)
@@ -115,5 +120,6 @@ if __name__ == '__main__':
     parser.add_argument('--enable-ai',action='store_true',help='Only after the hosted gateway passes deployment and access checks.')
     parser.add_argument('--konva-archive',type=Path,help='Optional exact npm tarball konva@10.11.0 for a separate advanced-editor build.')
     parser.add_argument('--api-origin',help='Optional verified HTTPS inference origin; no credentials or paths.')
+    parser.add_argument('--editor-pilot',action='store_true',help='Opt-in closed external editor testing; no access token is embedded.')
     args=parser.parse_args()
-    print(build(args.output,args.origin,args.enable_ai,konva_archive=args.konva_archive,api_origin=args.api_origin))
+    print(build(args.output,args.origin,args.enable_ai,konva_archive=args.konva_archive,api_origin=args.api_origin,editor_pilot=args.editor_pilot))
