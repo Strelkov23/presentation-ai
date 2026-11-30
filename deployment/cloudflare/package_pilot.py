@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'deployment'))
 from build_public import build,checked_origin
 
-def package(output,origin,daily_calls=10):
+def package(output,origin,daily_calls=10,editor_pilot=False):
     origin=checked_origin(origin)
     if not re.fullmatch(r'https://presentation-ai-pilot\.[a-z0-9-]+\.workers\.dev',origin):
         raise ValueError('Use the exact presentation-ai-pilot workers.dev address')
@@ -43,6 +43,10 @@ def package(output,origin,daily_calls=10):
             'migrations':[{'tag':'v1','new_sqlite_classes':['DailyQuota']}],
             'vars':{'PUBLIC_ORIGIN':origin,'DAILY_CALLS':str(daily_calls)},
             'observability':{'enabled':False}}
+        if editor_pilot is True:
+            config['vars']['EDITOR_ORIGIN']='https://strelkov23.github.io'
+        # EDITOR_API_TOKEN must be supplied separately as a Worker secret.
+        # The package intentionally never includes credentials.
         (stage/'wrangler.json').write_text(json.dumps(config,indent=2)+'\n',encoding='utf-8')
         if target.exists():raise ValueError('Destination already exists')
         stage.rename(target)
@@ -54,5 +58,6 @@ if __name__=='__main__':
     p.add_argument('--origin',required=True)
     p.add_argument('--output',required=True)
     p.add_argument('--daily-calls',type=int,default=10)
+    p.add_argument('--editor-pilot',action='store_true',help='Opt in to the protected GitHub Pages API test; requires separate EDITOR_API_TOKEN secret.')
     a=p.parse_args()
-    print(package(a.output,a.origin,a.daily_calls))
+    print(package(a.output,a.origin,a.daily_calls,a.editor_pilot))
