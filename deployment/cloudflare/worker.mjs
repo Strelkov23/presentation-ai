@@ -211,13 +211,30 @@ async function boundedJSON(req){
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}catch{invalid()}
 }
 const configured=env=>typeof env.PILOT_PASSWORD==='string'&&/^[\x21-\x7e]{24,128}$/.test(env.PILOT_PASSWORD)&&env.AI&&env.QUOTA&&env.ASSETS&&typeof env.PUBLIC_ORIGIN==='string'&&/^https:\/\/[a-z0-9.-]+$/.test(env.PUBLIC_ORIGIN)&&/^\d+$/.test(env.DAILY_CALLS||'')&&Number(env.DAILY_CALLS)>=1&&Number(env.DAILY_CALLS)<=100;
+// Optional, explicitly configured external editor pilot. CORS is not
+// authentication: require a separate high-entropy secret on every request.
+export function editorAccess(env){
+ const origin=env.EDITOR_ORIGIN,token=env.EDITOR_API_TOKEN;
+ if(origin!=='https://strelkov23.github.io'||origin===env.PUBLIC_ORIGIN||
+    typeof token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(token)||token===env.PILOT_PASSWORD)return null;
+ return {origin,token};
+}
+async function equalSecret(candidate,expected){
+ const bytes=v=>new TextEncoder().encode(v);
+ const [a,b]=await Promise.all([crypto.subtle.digest('SHA-256',bytes(candidate)),crypto.subtle.digest('SHA-256',bytes(expected))]);
+ const x=new Uint8Array(a),y=new Uint8Array(b);let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];return diff===0;
+}
+function cors(response,origin){
+ const headers=new Headers(response.headers);
+ headers.set('Access-Control-Allow-Origin',origin);
+ headers.set('Vary','Origin');
+ return new Response(response.body,{status:response.status,headers});
+}
 async function authorized(req,env){
  const auth=req.headers.get('Authorization')||'';
  if(auth.length>300||!auth.startsWith('Basic '))return false;
  let candidate;try{candidate=atob(auth.slice(6))}catch{return false}
- const bytes=v=>new TextEncoder().encode(v);
- const [a,b]=await Promise.all([crypto.subtle.digest('SHA-256',bytes(candidate)),crypto.subtle.digest('SHA-256',bytes('pilot:'+env.PILOT_PASSWORD))]);
- const x=new Uint8Array(a),y=new Uint8Array(b);let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];return diff===0;
+ return equalSecret(candidate,'pilot:'+env.PILOT_PASSWORD);
 }
 // A single globally shared, durable counter. Reserve BEFORE inference, never
 // refund on failures, cancellation, or retries. Counts calls, not exact money.
@@ -243,7 +260,26 @@ export class DailyQuota{
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(!configured(env)||url.origin!==env.PUBLIC_ORIGIN)return error(503,'Облачный пилот не настроен.');
+ const external=editorAccess(env),origin=req.headers.get('Origin');
+ if(external&&origin===external.origin&&url.pathname.startsWith('/api/')){
+  const route=url.pathname.replace(/^\/api\/public\//,'');
+  const expected=url.pathname==='/api/public/status'?'GET':ROUTES.has(route)&&url.pathname==='/api/public/'+route?'POST':null;
+  if(url.search||!expected)return cors(error(404,'Не найдено.'),origin);
+  if(req.method==='OPTIONS'){
+   const method=req.headers.get('Access-Control-Request-Method');
+   const headers=(req.headers.get('Access-Control-Request-Headers')||'').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean);
+   if(method!==expected||headers.some(v=>!['authorization','content-type'].includes(v)))return cors(error(403,'Запрещённый запрос.'),origin);
+   return cors(new Response(null,{status:204,headers:{'Access-Control-Allow-Methods':expected,'Access-Control-Allow-Headers':'Authorization, Content-Type','Cache-Control':'no-store'}}),origin);
+  }
+  if(req.method!==expected)return cors(error(405,'Метод недоступен.'),origin);
+  const auth=req.headers.get('Authorization')||'';
+  if(auth.length>140||!auth.startsWith('Bearer ')||!await equalSecret(auth.slice(7),external.token))return cors(error(401,'Требуется доступ к пилоту.'),origin);
+  return cors(await serve(req,env,url,origin),origin);
+ }
  if(!await authorized(req,env))return json({error:'Требуется доступ к пилоту.'},401,{'WWW-Authenticate':'Basic realm="Presentation AI pilot", charset="UTF-8"'});
+ return serve(req,env,url,env.PUBLIC_ORIGIN);
+}};
+async function serve(req,env,url,allowedOrigin){
  if(!url.pathname.startsWith('/api/')){
   if(!['GET','HEAD'].includes(req.method))return error(405,'Метод недоступен.');
   const headers=new Headers(req.headers);headers.delete('Authorization');
@@ -260,7 +296,7 @@ export default {async fetch(req,env){
  const route=url.pathname.replace(/^\/api\/public\//,'');
  if(!ROUTES.has(route)||url.pathname!=='/api/public/'+route)return error(404,'Не найдено.');
  if(req.method!=='POST')return error(405,'Метод недоступен.');
- if(req.headers.get('Origin')!==env.PUBLIC_ORIGIN)return error(403,'Запрещённый источник.');
+ if(req.headers.get('Origin')!==allowedOrigin)return error(403,'Запрещённый источник.');
  let data;try{data=payload(route,await boundedJSON(req))}catch(e){return error(422,e instanceof Bad?e.message:'Некорректное задание.')}
  if(req.signal.aborted)return error(408,'Запрос отменён.');
  try{
@@ -288,4 +324,4 @@ export default {async fetch(req,env){
   }catch{result.report.review_status='rejected'}
   return json(result);
  }catch{return error(503,'Облачная модель временно недоступна.')}
-}};
+}
