@@ -33,6 +33,19 @@ for(const [family,suffix,name,bg,fg,ac,font] of [
  ["system-atlas","sand","Атлас · песчаник","#fbf1df","#403125","#88542e","Georgia"],
  ["system-atlas","sea","Атлас · морской","#eaf6f5","#183d40","#1d646c","Georgia"]
 ])themes.push({id:family+'-'+suffix,name,bg,fg,ac,font,family,style:'classic'});
+// Shared definitions: manual kits and the generation palette selector use
+// exactly the same colors and fonts. Automatic layout is still content-driven.
+const deckKits=[
+ {id:'academic',name:'Научный доклад',description:'Цель, методика, доказательства, ограничения и выводы',bg:'#f6f1e7',fg:'#24323e',ac:'#285b66',font:'Georgia',pages:['cover','question','research','evidence','limits','takeaways','bibliography']},
+ {id:'business',name:'Деловой отчёт',description:'Задача, показатели, альтернативы и план действий',bg:'#f3f6fb',fg:'#20354c',ac:'#315c89',font:'Arial',pages:['cover','agenda','problem','numbers','compare','roadmap','closing']},
+ {id:'economics',name:'Экономический анализ',description:'Ресурсы, динамика, сценарии и риски',bg:'#edf5f2',fg:'#1e3832',ac:'#27664f',font:'Arial',pages:['cover','indicator','balance','planfact','scenarios','risk','takeaways']},
+ {id:'education',name:'Учебное занятие',description:'Понятия, примеры, практика и самопроверка',bg:'#f5f0fa',fg:'#332a48',ac:'#65499d',font:'Arial',pages:['cover','chapter','lesson','formula','workshop','lessoncheck','closing']},
+ {id:'product',name:'Презентация проекта',description:'Идея, преимущества, команда и реализация',bg:'#192c3e',fg:'#f4f7fb',ac:'#9bd8cb',font:'Arial',pages:['split','problem','productintro','featuregrid','teamintro','milestones','closing']},
+ {id:'story',name:'История и культура',description:'Контекст, герои, события и итог',bg:'#faf2e7',fg:'#49372e',ac:'#985c3b',font:'Georgia',pages:['cover','chapter','character','storyarc','museumobject','quote','closingvisual']}
+];
+families.push({id:'deck-kits',name:'Тематические наборы'});
+for(const kit of deckKits)themes.push({id:'kit-'+kit.id,name:kit.name+' · набор',family:'deck-kits',bg:kit.bg,fg:kit.fg,ac:kit.ac,font:kit.font,style:'classic'});
+function kitTheme(kit){return validTheme(themes.find(t=>t.id==='kit-'+kit.id))}
 const layouts=['title','body','metrics','chart','process','quote','image','comparison','free'],fonts=['Arial','Georgia','Verdana','Trebuchet MS','Calibri','Aptos','Cambria','Tahoma','Times New Roman','Courier New','Segoe UI','Century Gothic'];
 const blank=()=>({layout:'body',kicker:'',heading:'Новый слайд',body:'',source:'',notes:''});
 const initial=()=>({version:4,theme:{...themes[1]},slides:[
