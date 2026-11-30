@@ -2,7 +2,7 @@
 (()=>{
 const by=id=>document.getElementById(id), local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname), status=by('kbStatus');
 if(!status)return;
-let busy=false,results=[],chosen=new Set();
+let busy=false,results=[],chosen=new Set(),syncBrowserStorage=()=>{};
 const controls=['kbAdd','kbList','kbTopic','kbSearch','kbIndex','kbScope'];
 const scopeIds=()=>[...by('kbScope').selectedOptions].map(o=>o.value).filter(Boolean).sort();
 const scopeRequest=()=>{const ids=scopeIds();return ids.length?{doc_ids:ids}:{}};
@@ -145,7 +145,7 @@ async function browserCall(path,payload){
  throw Error('Эта функция доступна только в локальном редакторе.');
 }
 async function call(path,payload){if(!local)return browserCall(path,payload);const r=await fetch('/api/knowledge/'+path,{...(payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),cache:'no-store',signal:AbortSignal.timeout(path.startsWith('semantic/')||payload?.semantic?240000:60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка базы знаний');return d}
-async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');updateSelection()}}
+async function run(fn){if(busy)return;busy=true;controls.forEach(id=>by(id).disabled=true);by('kbApply').disabled=true;syncBrowserStorage();try{await fn()}catch(e){msg(e.message)}finally{busy=false;controls.forEach(id=>by(id).disabled=!local&&id==='kbIndex');syncBrowserStorage();updateSelection()}}
 async function list(){const d=await call('list'),root=by('kbDocs'),scope=by('kbScope'),selected=new Set(scopeIds());root.replaceChildren();
  scope.replaceChildren(new Option('Вся база знаний',''));
  for(const {id,label} of sourceOptions(d.documents.map(f=>({doc_id:f.id,name:f.name})))){const opt=new Option(label,id);opt.selected=selected.has(id);scope.append(opt)}
@@ -256,7 +256,7 @@ if(!local){
   const state=browserKnowledge.externalChange();if(state.conflict){resetResults();list().catch(()=>{});syncStorage();msg(state.error)}
  });
  panel.addEventListener('toggle',()=>{if(panel.open&&!busy){syncStorage();run(list)}});
- syncStorage();
+ syncBrowserStorage=syncStorage;syncStorage();
 }
 by('kbSearch').onclick=()=>run(search);by('kbTopic').onclick=()=>{by('kbQuery').value=by('topic').value.trim();run(search)};
 by('kbApply').onclick=()=>{
