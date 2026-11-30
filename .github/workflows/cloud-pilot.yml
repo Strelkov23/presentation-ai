@@ -6,6 +6,8 @@ on:
       - 'deployment/cloudflare/**'
       - '.github/workflows/cloud-pilot.yml'
       - 'tests/test_cloudflare_*.py'
+      - 'tests/test_cloud_*.py'
+      - 'tests/test_hosted_*.py'
       - 'tests/test_hosted_endpoint_config.py'
       - 'hostedai.js'
       - 'deployment/build_public.py'
@@ -57,6 +59,11 @@ jobs:
           python tests/test_cloudflare_smoke.py
           python tests/test_cloudflare_external.py
           python tests/test_hosted_endpoint_config.py
+          python tests/test_hosted_cooldown_policy.py
+          python tests/test_cloud_literal_cleanup.py
+          python tests/test_cloud_balanced_anchors.py
+          python tests/test_cloud_operator_reserve.py
+          python tests/test_hosted_response_integrity.py
       - name: Build private pilot
         run: python deployment/cloudflare/package_pilot.py --origin https://presentation-ai-pilot.example.workers.dev --output cloud-pilot
       - name: Validate Wrangler bundle without cloud credentials
