@@ -3,11 +3,13 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = re.compile(r'<script src="([^"]+)"></script>')
+SCRIPT = re.compile(r'<script src="([^"?]+)(?:\?v=[A-Za-z0-9_-]+)?"></script>')
 
 def editor_html(overrides=None):
     """Inline every declared local asset in document order; optional test-only transforms."""
-    overrides = overrides or {}
+    # Tests default to an offline, disabled hosted configuration even after a
+    # public deployment. Cloud tests opt in explicitly via overrides.
+    overrides = {'hosted-config.js': lambda _: 'window.PRESENTATION_HOSTED_CONFIG=Object.freeze({enabled:false});', **(overrides or {})}
     html = (ROOT / 'index.html').read_text(encoding='utf-8')
     paths = SCRIPT.findall(html)
     if not paths or len(paths) != len(set(paths)):
