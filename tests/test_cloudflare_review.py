@@ -4,7 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 script=r"""
 import assert from 'node:assert/strict';
-import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput,verifiedQuote,sourceAudit} from './deployment/cloudflare/worker.mjs';
+import worker,{DailyQuota,diagnoseDeck,reviewTargets,acceptReview,checkedOutput,verifiedQuote,sourceAudit,genreGuidance,materialAnchors,modelRequest} from './deployment/cloudflare/worker.mjs';
 import {webcrypto} from 'node:crypto';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const data={topic:'Экономика',count:5,required_terms:'межотраслевой баланс\nточность',material:'Выпуск 120 тонн.',genre:'research'};
@@ -66,6 +66,35 @@ assert.deepEqual(audit.visible_unmatched,[3,4]);
 assert.deepEqual(audit.notes_unmatched,[3]);
 assert.equal(sourceAudit(result.slides,''),null);
 assert.deepEqual(result.report.source_audit.supported_slides,[2]);
+// Genre-specific instructions and navigation across the full original material.
+const genres=['auto','overview','learning','story','creative','tutorial','product','report','research'];
+assert.equal(new Set(genres.map(genreGuidance)).size,9);
+const anchorRows=Array.from({length:12},(_,i)=>
+ 'Раздел '+(i+1)+' содержит описание производственного процесса и конкретные условия его реализации.');
+const anchorMaterial=anchorRows.slice(0,6).join('\n')+'\n[Страница 7]\n'+anchorRows.slice(6).join('\n');
+const anchorData={...data,material:anchorMaterial,topic:'Производственный процесс'};
+const anchors=materialAnchors(anchorData);
+assert.equal(anchors.length,4);
+assert(anchors.every(a=>anchorMaterial.includes(a)));
+assert(anchors.some(a=>anchorRows.slice(9).includes(a)));
+assert(!anchors.some(a=>a.includes('[Страница')));
+assert.deepEqual(materialAnchors(anchorData),anchors);
+const decimal='Показатель выпуска составил 12,5 тонн за отчётный период предприятия.';
+assert.deepEqual(materialAnchors({...data,material:decimal}),[decimal]);
+const table='Предприятие | 120 тонн | Производственный результат за отчётный период';
+assert.deepEqual(materialAnchors({...data,material:table}),[table]);
+assert.deepEqual(materialAnchors({...data,material:''}),[]);
+for(const genre of genres){
+ const request=modelRequest('generate',{...anchorData,genre});
+ const body=JSON.parse(request.messages[1].content);
+ assert.equal(body.material,anchorMaterial);
+ assert.deepEqual(body.material_anchors,anchors);
+ assert(request.messages[0].content.includes(genreGuidance(genre)));
+ assert.equal(request.response_format.json_schema.properties.slides.minItems,5);
+ assert.equal(request.response_format.json_schema.properties.slides.maxItems,5);
+}
+const chat=modelRequest('chat',{question:'Вопрос',context:'',history:[]});
+assert(!Object.hasOwn(JSON.parse(chat.messages[1].content),'material_anchors'));
 const targets=reviewTargets(result.slides,result.report);
 assert.deepEqual(targets.map(t=>t.id),[2,5]);
 const good={response:{revisions:[
