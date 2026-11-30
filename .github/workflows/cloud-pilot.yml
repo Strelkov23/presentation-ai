@@ -6,6 +6,9 @@ on:
       - 'deployment/cloudflare/**'
       - '.github/workflows/cloud-pilot.yml'
       - 'tests/test_cloudflare_*.py'
+      - 'tests/test_hosted_endpoint_config.py'
+      - 'hostedai.js'
+      - 'deployment/build_public.py'
   workflow_dispatch:
     inputs:
       deploy:
@@ -20,6 +23,10 @@ on:
         description: 'Enable protected external GitHub Pages API (requires separate EDITOR_API_TOKEN secret)'
         type: boolean
         default: false
+      public_daily_calls:
+        description: 'Public beta daily model calls (0 = off; up to 20; may incur charges)'
+        type: number
+        default: 0
       daily_calls:
         description: 'Daily model call limit (1–100, not a monetary limit)'
         type: number
@@ -76,11 +83,12 @@ jobs:
         env:
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           DAILY_CALLS: ${{ inputs.daily_calls }}
+          PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
           EDITOR_PILOT: ${{ inputs.editor_pilot }}
         run: |
           args=()
           if [ "$EDITOR_PILOT" = true ]; then args+=(--editor-pilot); fi
-          python deployment/cloudflare/package_pilot.py --origin "$PILOT_ORIGIN" --output cloud-pilot --daily-calls "$DAILY_CALLS" "${args[@]}"
+          python deployment/cloudflare/package_pilot.py --origin "$PILOT_ORIGIN" --output cloud-pilot --daily-calls "$DAILY_CALLS" --public-daily-calls "$PUBLIC_DAILY_CALLS" "${args[@]}"
       - name: Install pinned deployment tool before reading secrets
         run: npm install --prefix "$RUNNER_TEMP/presentation-deploy" --no-audit --no-fund --save-exact wrangler@4.169.0
       - name: Deploy private pilot with secret
@@ -122,6 +130,13 @@ jobs:
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
         run: python deployment/cloudflare/verify_pilot.py
+      - name: Verify configured external access without model calls
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          EDITOR_PILOT: ${{ inputs.editor_pilot }}
+          EDITOR_API_TOKEN: ${{ secrets.EDITOR_API_TOKEN }}
+          PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
+        run: python deployment/cloudflare/verify_external.py
   smoke:
     needs: [validate, deploy]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
