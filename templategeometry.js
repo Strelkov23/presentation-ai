@@ -233,22 +233,46 @@
   const priority=v=>{const i=order.indexOf(family(v));return i<0?order.length:i};
   return bank.slice().sort((a,b)=>priority(a)-priority(b)||a.index-b.index);
  }
+ // A bounded preflight ranks imported layouts before rendering. Keep the
+ // semantic order of native families; never rewrite or shorten source fields.
+ function assignment(source,template){
+  const rows=source.body.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean),slots=template?.body,heading=template?.heading;
+  if(!Array.isArray(slots)||!slots.length||!heading||source.heading.length>heading.limit||source.heading.length<(heading.minimum||0))return null;
+  if(template.builtin&&(rows.length!==template.count||rows.some(v=>/[|→]/u.test(v)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v))))return null;
+  const values=slots.length===1?[source.body]:rows.length===slots.length?rows:null;
+  if(!values||values.some((v,i)=>v.length>slots[i].limit||v.length>500||v.length<(slots[i].minimum||0)))return null;
+  return {slots,values};
+ }
+ function rankImportedLayouts(source,theme,layouts){
+  const out=[];
+  for(const [index,template] of layouts.slice(0,80).entries()){
+   const assigned=assignment(source,template);if(!assigned)continue;
+   const {slots,values}=assigned,heading=template.heading;
+   const fits=(v,box,preferred,bold)=>exportTextSize(v,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
+   const titleSize=fits(source.heading,heading,Math.max(22,heading.font),true);
+   if(!Number.isFinite(titleSize)||titleSize<22)continue;
+   const sizes=slots.map((box,i)=>fits(values[i],box,Math.max(17,box.font),box.bold));
+   if(sizes.some(n=>!Number.isFinite(n)||n<16))continue;
+   const min=Math.min(...sizes),max=Math.max(...sizes),mean=sizes.reduce((a,b)=>a+b,0)/sizes.length;
+   // Prefer readable body type and heading hierarchy to gratuitous size.
+   // Avoid treating a long multiline body as one field when separate
+   // certified fields can retain all rows at a similarly readable size.
+   const combined=slots.length===1&&values[0].includes('\n');
+   const cost=3*Math.max(0,22-min)+.35*Math.max(0,24-mean)+Math.max(0,max-min-5)+
+     2*Math.max(0,max+2-titleSize)+(combined?2:0)+Math.min(3,(template.ignored||0)*.15);
+   out.push({template,cost,index});
+  }
+  return out.sort((a,b)=>a.cost-b.cost||a.index-b.index).map(v=>v.template);
+ }
  function candidates(source,theme,layouts,index=0){
   if(!source||source.layout!=='body'||source.image||source.elements?.length||!source.heading?.trim()||!source.body?.trim()||
       theme.gradient||!window.isSafeVisualTransformation)return [];
-  const rows=source.body.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean),out=[];
-  for(const template of layouts){
+  const out=[];
+  const ordered=layouts.some(v=>v.builtin)?layouts:rankImportedLayouts(source,theme,layouts);
+  for(const template of ordered){
    if(out.length>=12)break;
-   const slots=template.body;
-   if(template.builtin&&(rows.length!==template.count||rows.some(v=>/[|→]/u.test(v)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(v))))continue;
-   if(!slots.length||source.heading.length>template.heading.limit||source.heading.length<(template.heading.minimum||0))continue;
-   // Use exactly one slot for the full body or one slot for each original row.
-   // Never split numbers, truncate text, infer facts, or fill with examples.
-   let selected,values;
-   if(slots.length===1){selected=slots;values=[source.body]}
-   else if(rows.length===slots.length){selected=slots;values=rows}
-   else continue;
-   if(values.some((v,i)=>v.length>selected[i].limit||v.length>500||v.length<(selected[i].minimum||0)))continue;
+   const assigned=assignment(source,template);if(!assigned)continue;
+   const {slots:selected,values}=assigned;
    const elements=[],fg=contrast(theme.bg,theme.fg)>=4.5?theme.fg:contrast(theme.bg,'#000000')>=4.5?'#000000':'#ffffff';
    let failed=false;
    function text(value,box,preferred,minimum,bold=false,align='left'){
@@ -337,7 +361,7 @@
    }catch(e){if(ticket===loadTicket)genStatus.textContent=e.message||'Не удалось прочитать файл.'}
   };
  }
- window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,builtInLayouts,rankedBuiltInLayouts,generationLayouts,generationToken});
+ window.PresentationTemplateGeometry=Object.freeze({extract,candidates,containerPositions,builtInLayouts,rankedBuiltInLayouts,rankImportedLayouts,generationLayouts,generationToken});
  const open=$('templateGeometryOpen');if(!open)return;
  const dialog=E('dialog');dialog.id='templateGeometryDialog';dialog.setAttribute('aria-labelledby','templateGeometryTitle');
  dialog.style.cssText='width:min(920px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
