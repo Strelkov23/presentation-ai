@@ -55,6 +55,29 @@ function instance(config,location=page){
   assert.equal(JSON.parse(t.calls[1].options.body).privateToken,undefined);
   assert.equal(JSON.parse(t.calls[1].options.body).history,undefined);
  }
+ const t=instance({enabled:true,apiOrigin:'https://ai.example.org',editorPilot:true});
+ const token='editor-test-token-12345678901234567890';
+ assert.equal(t.api.requiresAccess,true);
+ assert.equal(t.api.hasAccess(),false);
+ await assert.rejects(t.api.status(),/ключ доступа/);
+ assert.equal(t.calls.length,0);
+ assert.equal(t.api.setAccess('short'),false);
+ assert.equal(t.api.setAccess(token),true);
+ assert.equal(t.api.hasAccess(),true);
+ const pending=t.api.status();
+ assert.equal(t.api.setAccess(''),false);
+ await pending;
+ assert.equal(t.calls[0].options.headers.Authorization,'Bearer '+token);
+ await t.api.generate({topic:'Тема',count:2});
+ assert.equal(t.calls[1].options.headers.Authorization,'Bearer '+token);
+ assert(!t.calls[1].options.body.includes(token));
+ assert.equal(t.api.setAccess(''),true);
+ assert.equal(t.api.hasAccess(),false);
+ await assert.rejects(t.api.status());
+ assert.equal(t.calls.length,2);
+ const same=instance({enabled:true,editorPilot:true});
+ assert.equal(same.api.requiresAccess,false);
+ assert.equal(same.api.setAccess(token),false);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
         run=subprocess.run(['node','-e',script],cwd=ROOT,capture_output=True,text=True,timeout=30)
