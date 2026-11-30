@@ -742,9 +742,37 @@ const by=id=>document.getElementById(id);
 const local=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
 const dialog=by('runtimeDialog'),check=by('runtimeRefresh'),mode=by('runtimeMode'),list=by('runtimeChecks');
 const names=['Текстовая модель Ollama','Графическая модель Diffusers','База знаний SQLite'];
+const cloud=window.PresentationHostedAI;
+if(cloud?.requiresAccess){
+ const section=document.createElement('section');section.id='editorPilotAccess';
+ const title=E('h3','','Закрытое испытание облачного ИИ'),label=E('label','','Ключ доступа к испытанию'),input=E('input'),status=E('p','muted');
+ input.id='editorPilotToken';label.htmlFor=input.id;input.type='password';input.autocomplete='off';input.spellcheck=false;input.maxLength=128;
+ status.id='editorPilotStatus';status.setAttribute('role','status');
+ const buttons=E('div','actions'),apply=E('button','','Подключить'),clear=E('button','','Отключить');apply.type=clear.type='button';
+ apply.id='editorPilotConnect';clear.id='editorPilotDisconnect';buttons.append(apply,clear);
+ function sync(){status.textContent=cloud.hasAccess()?'Ключ действует в этой вкладке. Доступность сервера ещё нужно проверить.':'Ключ не введён.';clear.disabled=!cloud.hasAccess()}
+ apply.onclick=async()=>{
+  if(!input.value||!cloud.setAccess(input.value)){status.textContent='Не удалось принять ключ. Проверьте формат или завершите текущий запрос.';input.value='';return}
+  input.value='';apply.disabled=clear.disabled=true;status.textContent='Проверяем доступ…';
+  try{await cloud.status();status.textContent='Доступ подтверждён. Генерация модели ещё не проверена.'}
+  catch(e){cloud.setAccess('');status.textContent=e.message}
+  finally{apply.disabled=false;clear.disabled=!cloud.hasAccess()}
+ };
+ clear.onclick=()=>{input.value='';if(cloud.setAccess(''))sync();else status.textContent='Завершите или отмените текущий запрос.'};
+ dialog.addEventListener('close',()=>{input.value=''});
+ section.append(title,E('p','muted','Только для закрытого тестирования. Ключ не сохраняется между перезагрузками страницы.'),label,input,buttons,status);
+ mode.after(section);sync();
+}
+
 function render(messages){list.replaceChildren();messages.forEach((value,i)=>{const row=document.createElement('div');row.style.cssText='padding:8px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere';const title=document.createElement('strong');title.textContent=names[i]+': ';row.append(title,document.createTextNode(value));list.append(row)})}
 async function request(path){try{const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(6000),headers:{Accept:'application/json'}});const d=await r.json();return {ok:r.ok,data:d}}catch{return {ok:false,data:null}}}
-async function refresh(){if(!local){mode.textContent=navigator.gpu?'Браузерный ИИ: WebGPU доступен. Для проверки модели откройте создание презентации.':'Браузерный ИИ: WebGPU недоступен. Проверьте аппаратное ускорение в браузере.';render(['Не нужен в браузерном режиме','Требуется локальный редактор','Требуется локальный редактор']);check.disabled=false;return}
+async function refresh(){if(!local&&cloud?.enabled){
+ check.disabled=true;list.replaceChildren();mode.textContent='Облачный режим: проверка соединения…';
+ try{if(!cloud.hasAccess?.()&&cloud.requiresAccess){mode.textContent='Закрытое испытание: подключите ключ доступа.';return}await cloud.status();mode.textContent='Облачный API доступен. Реальная генерация модели ещё не проверена.'}
+ catch(e){mode.textContent=e.message}
+ finally{check.disabled=false}return
+ }
+ if(!local){mode.textContent=navigator.gpu?'Браузерный ИИ: WebGPU доступен. Для проверки модели откройте создание презентации.':'Браузерный ИИ: WebGPU недоступен. Проверьте аппаратное ускорение в браузере.';render(['Не нужен в браузерном режиме','Требуется локальный редактор','Требуется локальный редактор']);check.disabled=false;return}
 check.disabled=true;mode.textContent='Локальный адрес: проверяем компоненты…';render(names.map(()=> 'Проверка…'));
 try{const [m,i,k]=await Promise.all(['/api/models','/api/image/status','/api/knowledge/list'].map(request));
 mode.textContent=[m,i,k].some(x=>x.ok&&x.data&&typeof x.data==='object')?'Локальный режим: получен ответ API.':'Локальный API недоступен. Запустите python server.py.';
