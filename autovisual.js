@@ -13,6 +13,27 @@ function labelledRows(rows){
 function metricValue(value){
  return /^[+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?:[ \u00a0\u202f]*(?:%|‰|п\.?\s*п\.?|руб\.?|₽|€|\$|тыс\.?|млн\.?|млрд\.?|трлн\.?|шт\.?|чел\.?|кг|тонн?|т|км²?|м²|га|кВт(?:·ч)?|kWh|USD|EUR|RUB|kg|km|million|billion)){0,2}$/iu.test(value);
 }
+// Compare only explicit values with exactly the same unit spelling (apart
+// from whitespace and case). Never convert currencies, scales or percentages.
+function comparableMetrics(heading,items){
+ if(!/^(?:\d+(?:\.\d+)*\.?\s+)?(?:сравнени[ея]|сопоставлени[ея]|динамика|comparison|compare|trend)(?:\s|[:.—–-]|$)/iu.test(heading.trim())||
+    !Array.isArray(items)||items.length<2||items.length>4)return null;
+ const parsed=items.map(({value})=>{
+  const m=value.match(/^([+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?)(.*)$/u);
+  if(!m||!metricValue(value))return null;
+  const n=chartNumber(m[1]),unit=m[2].trim().toLocaleLowerCase('ru').replace(/[ \u00a0\u202f]+/gu,' ');
+  return n===null||!Number.isFinite(n)?null:{n,unit};
+ });
+ if(parsed.some(v=>!v)||!parsed.every(v=>v.unit===parsed[0].unit))return null;
+ const values=parsed.map(v=>v.n),min=Math.min(0,...values),max=Math.max(0,...values);
+ if(min===max)return null;
+ const scale=Math.max(Math.abs(min),max),span=max/scale-min/scale,zero=-min/scale/span;
+ const bars=values.map(n=>({start:zero+Math.min(0,n/scale/span),width:Math.abs(n/scale/span)}));
+ // Native elements have a minimum width. Decline a chart rather than inflate
+ // a tiny nonzero value to the minimum shape size.
+ if(bars.some(b=>b.width>0&&b.width*40<.2))return null;
+ return {zero,bars};
+}
 function classify(s){
  if(s.layout!=='body'||s.image||s.elements?.length||s.heading.length>85||!s.heading.trim())return null;
  const rows=lines(s.body);if(rows.length<2||rows.length>6||rows.some(r=>r.length>(rows.length>4?65:95)||r==='---'))return null;
@@ -30,12 +51,13 @@ function classify(s){
  if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return rows.length<=4?{type:'process',name:'Последовательность',rows}:null;
  const items=labelledRows(rows);
  if(items&&rows.length<=4){
-  if(items.every(v=>v.label.length<=26&&v.value.length<=34&&metricValue(v.value)))return {type:'metrics',name:'Числовые показатели',rows,items};
+  if(items.every(v=>v.label.length<=26&&v.value.length<=34&&metricValue(v.value)))return {type:'metrics',name:'Числовые показатели',rows,items,comparison:comparableMetrics(s.heading,items)};
   return {type:'labelled',name:'Подписанные смысловые блоки',rows,items};
  }
  return {type:'cards',name:'Карточки тезисов',rows};
 }
 window.classifyAutoVisual=s=>classify(s)?.type||null;
+window.hasComparableMetrics=s=>!!classify(s)?.comparison;
 function build(s,info,t,style='adaptive'){
  const classic=style==='classic';
  const a=[],put=(kind,x,y,w,h,color,text='',font=24,bold=false,group='')=>a.push({kind,x,y,w,h,color,text,font,bold,group});
@@ -50,7 +72,18 @@ function build(s,info,t,style='adaptive'){
  put('rect',6,26,13,1.1,accent);
  const n=info.rows.length;
  // Full-width rows on timelines and sequences provide readable space even with long labels.
- if(info.type==='metrics'&&!classic){
+ if(info.type==='metrics'&&style==='bars'&&info.comparison){
+  const gap=2,h=(51-(n-1)*gap)/n,trackX=35,trackW=40,zero=trackX+trackW*info.comparison.zero;
+  info.items.forEach((v,i)=>{
+   const y=33+i*(h+gap),g='auto-'+i,b=info.comparison.bars[i];
+   txt(v.label,6,y,27,h,20,false,g);
+   put('rect',trackX,y+h*.32,trackW,h*.36,tint,'',24,false,g);
+   if(b.width>0)put('rect',trackX+b.start*trackW,y+h*.32,b.width*trackW,h*.36,accent,'',24,false,g);
+   txt(v.value,77,y,17,h,21,true,g,titleColor,17);
+  });
+  // An editable reference line at zero, including signed data.
+  put('rect',Math.max(trackX,Math.min(trackX+trackW-.2,zero-.1)),32,.2,53,titleColor);
+ }else if(info.type==='metrics'&&!classic){
   const stacked=style==='rows',gap=3,columns=stacked?1:2,levels=Math.ceil(n/columns);
   const h=(52-(levels-1)*gap)/levels;
   const metrics=[];
@@ -164,7 +197,7 @@ function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hid
 // Every alternative is derived from the same unmodified source.
 function visualStyleChoices(info){
  const extra={metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
- return [['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
+ return [...(info.comparison?[['bars','Сравнение · полосы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
 }
 // Rank only equivalent compositions of the same identified content type.
 function autoVisualStyleOrder(info,usage=new Map(),last='',rhythm='balanced'){
