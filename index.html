@@ -602,13 +602,78 @@ for(const b of document.querySelectorAll('[data-align]'))b.onclick=()=>align(b.d
   slide().elements=next.elements;changed();notice('Размеры выровнены. Отмена — одним действием.');
  };
 
-function nearest(anchors,targets,tolerance){let best=null;for(const a of anchors)for(const t of targets){const d=t-a;if(Math.abs(d)<=tolerance&&(!best||Math.abs(d)<Math.abs(best.d)))best={d,t}}return best}
+function nearest(anchors,targets,tolerance,minDelta=-Infinity,maxDelta=Infinity){
+ let best=null;
+ for(const a of anchors)for(const t of targets){
+  const d=t-a;if(d<minDelta-1e-8||d>maxDelta+1e-8)continue;
+  if(Math.abs(d)<=tolerance&&(!best||Math.abs(d)<Math.abs(best.d)))best={d,t};
+ }
+ return best;
+}
 function guide(parent,axis,t){const g=E('div','guide-line '+(axis==='x'?'vertical':'horizontal'));g.style[axis==='x'?'left':'top']=t+'%';parent.append(g)}
-stage.addEventListener('pointerdown',e=>{let node=e.target.closest('[data-element]');if(!node||e.target.closest('.resizeGrip')||e.target.isContentEditable||slide().layout!=='free'||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();const i=+node.dataset.element,beforeFocus=slide();stage.focus({preventScroll:true});if(slide()!==beforeFocus)return;node=stage.querySelector(`[data-element="${i}"]`);if(!node)return;const group=members(i);if(e.shiftKey){const next=new Set(ids());const remove=group.every(j=>next.has(j));group.forEach(j=>remove?next.delete(j):next.add(j));if(!next.size)return;select([...next]);return}if(!chosen.has(i))select(group);else{elementIndex=i;syncFree()}if(blocked())return;const target=slide(),parent=node.parentElement,r=parent.getBoundingClientRect(),x=e.clientX,y=e.clientY,sel=ids(),a=sel.map(j=>items()[j]),start=a.map(o=>({...o})),b=bounds(start),others=items().filter((o,j)=>!chosen.has(j)&&!o.hidden),xs=[0,50,100],ys=[0,50,100];for(const o of others){xs.push(o.x,o.x+o.w/2,o.x+o.w);ys.push(o.y,o.y+o.h/2,o.y+o.h)}let moved=false;node.setPointerCapture(e.pointerId);
-function clear(){parent.querySelectorAll('.guide-line').forEach(n=>n.remove())}
-function moving(ev){const px=ev.clientX-x,py=ev.clientY-y;if(!moved&&Math.hypot(px,py)<3)return;moved=true;let dx=clamp(px/r.width*100,-b.l,100-b.r,0),dy=clamp(py/r.height*100,-b.t,100-b.b,0);clear();if($('snapObjects').checked&&!ev.altKey){const sx=nearest([b.l+dx,(b.l+b.r)/2+dx,b.r+dx],xs,6/r.width*100),sy=nearest([b.t+dy,(b.t+b.b)/2+dy,b.b+dy],ys,6/r.height*100);if(sx&&dx+sx.d>=-b.l&&dx+sx.d<=100-b.r){dx+=sx.d;guide(parent,'x',sx.t)}if(sy&&dy+sy.d>=-b.t&&dy+sy.d<=100-b.b){dy+=sy.d;guide(parent,'y',sy.t)}}a.forEach((o,j)=>{o.x=round(start[j].x+dx);o.y=round(start[j].y+dy);const n=parent.querySelector(`[data-element="${sel[j]}"]`);n.style.left=o.x+'%';n.style.top=o.y+'%'});$('elementX').value=items()[elementIndex].x;$('elementY').value=items()[elementIndex].y}
-function done(ev){node.removeEventListener('pointermove',moving);node.removeEventListener('pointerup',done);node.removeEventListener('pointercancel',done);clear();if(ev.type==='pointercancel')a.forEach((o,j)=>{o.x=start[j].x;o.y=start[j].y});if(moved&&target===slide()){if(ev.type==='pointercancel')refresh();else changed()}}
-node.addEventListener('pointermove',moving);node.addEventListener('pointerup',done);node.addEventListener('pointercancel',done);
+// Solve in slide coordinates, but use screen pixels to choose the dominant axis
+// and to keep the snapping threshold consistent at every zoom level.
+function dragGeometry(objects,others,px,py,width,height,{snap=true,axis=null}={}){
+ if(!objects.length||objects.some(o=>o.locked||o.hidden)||![px,py,width,height].every(Number.isFinite)||width<=0||height<=0)return null;
+ const b=bounds(objects),xs=[0,50,100],ys=[0,50,100];
+ for(const o of others)if(!o.hidden&&(o.opacity??100)>0){xs.push(o.x,o.x+o.w/2,o.x+o.w);ys.push(o.y,o.y+o.h/2,o.y+o.h)}
+ let dx=axis==='y'?0:clamp(px/width*100,-b.l,100-b.r,0),dy=axis==='x'?0:clamp(py/height*100,-b.t,100-b.b,0);
+ const guides=[];
+ if(snap){
+  const sx=axis==='y'?null:nearest([b.l+dx,(b.l+b.r)/2+dx,b.r+dx],xs,6/width*100,-b.l-dx,100-b.r-dx);
+  const sy=axis==='x'?null:nearest([b.t+dy,(b.t+b.b)/2+dy,b.b+dy],ys,6/height*100,-b.t-dy,100-b.b-dy);
+  if(sx){dx=clamp(dx+sx.d,-b.l,100-b.r,0);guides.push(['x',sx.t])}
+  if(sy){dy=clamp(dy+sy.d,-b.t,100-b.b,0);guides.push(['y',sy.t])}
+ }
+ // One common translation preserves fractional spacing within the selection.
+ return {dx,dy,guides,positions:objects.map(o=>({x:o.x+dx,y:o.y+dy}))};
+}
+window.dragGeometry=dragGeometry;
+let activeDrag=false;
+stage.addEventListener('pointerdown',e=>{
+ let node=e.target.closest('[data-element]');
+ if(!node||e.target.closest('.resizeGrip,.groupResizeGrip')||e.target.isContentEditable||slide().layout!=='free'||e.button!==0||activeDrag)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const i=+node.dataset.element,beforeFocus=slide();stage.focus({preventScroll:true});if(slide()!==beforeFocus)return;
+ node=stage.querySelector('[data-element="'+i+'"]');if(!node)return;
+ const group=members(i);
+ if(e.shiftKey){const next=new Set(ids()),remove=group.every(j=>next.has(j));group.forEach(j=>remove?next.delete(j):next.add(j));if(next.size)select([...next]);return}
+ if(!chosen.has(i))select(group);else{elementIndex=i;syncFree()}if(blocked())return;
+ const target=slide(),parent=node.parentElement,r=parent.getBoundingClientRect(),x=e.clientX,y=e.clientY,sel=ids(),a=sel.map(j=>items()[j]),start=a.map(o=>({...o})),before=JSON.stringify(start);
+ if(!r.width||!r.height)return;
+ const others=items().filter((o,j)=>!chosen.has(j)).map(o=>({...o})),nodes=sel.map(j=>parent.querySelector('[data-element="'+j+'"]'));
+ if(nodes.some(n=>!n))return;
+ const pointer=e.pointerId,frame=parent.querySelector('.groupResizeFrame'),b=bounds(start);
+ let moved=false,finished=false,candidate=null,axis=null;
+ const valid=()=>target===slide()&&parent.isConnected&&sel.every((j,k)=>items()[j]===a[k])&&JSON.stringify(a)===before&&JSON.stringify(ids())===JSON.stringify(sel);
+ const clear=()=>parent.querySelectorAll('.guide-line').forEach(n=>n.remove());
+ function moving(ev){
+  if(finished||ev.pointerId!==pointer||!valid())return;
+  const px=ev.clientX-x,py=ev.clientY-y;
+  if(!moved&&Math.hypot(px,py)<3)return;moved=true;
+  // Shift on initial click is multi-selection. Press Shift after dragging
+  // begins to constrain motion until Shift is released.
+  if(ev.shiftKey){if(!axis)axis=Math.abs(px)>=Math.abs(py)?'x':'y'}else axis=null;
+  const next=dragGeometry(start,others,px,py,r.width,r.height,{snap:$('snapObjects').checked&&!ev.altKey,axis});
+  if(!next)return;candidate=next;clear();
+  for(const [dir,t] of next.guides)guide(parent,dir,t);
+  next.positions.forEach((v,j)=>Object.assign(nodes[j].style,{left:v.x+'%',top:v.y+'%'}));
+  if(frame?.isConnected)Object.assign(frame.style,{left:(b.l+next.dx)+'%',top:(b.t+next.dy)+'%'});
+ }
+ function done(ev){
+  if(finished||ev.pointerId!==pointer)return;
+  if(ev.type==='pointerup')moving(ev);finished=true;
+  for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.removeEventListener(type,fn);
+  document.removeEventListener('keydown',escape,true);activeDrag=false;clear();
+  if(node.hasPointerCapture(pointer))node.releasePointerCapture(pointer);
+  if(valid()&&ev.type==='pointerup'&&candidate&&(Math.abs(candidate.dx)>1e-8||Math.abs(candidate.dy)>1e-8)){
+   a.forEach((o,j)=>Object.assign(o,candidate.positions[j]));changed();
+  }else if(moved&&target===slide())refresh();
+ }
+ function escape(ev){if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();done({pointerId:pointer,type:'pointercancel'})}}
+ try{node.setPointerCapture(pointer)}catch{return}activeDrag=true;
+ for(const [type,fn] of [['pointermove',moving],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])node.addEventListener(type,fn);
+ document.addEventListener('keydown',escape,true);
 },true);
 // Drag an empty canvas region to select fully enclosed objects and whole groups.
 // Mouse/pen only: touch scrolling must remain available on small screens.
