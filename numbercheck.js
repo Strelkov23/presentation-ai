@@ -20,7 +20,7 @@
  function resetPassage() {
   const slide = project.slides[Number(picker.value)];
   // Only prefill citations explicitly quoted by the generation pipeline.
-  const quote = slide.source.match(/^Материал M\d+(?: \([^\n]*\))?: «([\s\S]+)»$/u);
+  const quote = slide.source.match(/^Материал(?: M\d+(?: \([^\n]*\))?| пользователя): «([\s\S]+)»$/u);
   passage.value = quote ? quote[1] : '';
   $('numberSource').textContent = slide.source || 'Источник слайда не указан.';
   result.replaceChildren();
