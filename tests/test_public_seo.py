@@ -28,10 +28,16 @@ for name,url in [('index.html',BASE),('about.html',BASE+'about.html')]:
         assert data['@id']==BASE+'#application'
         assert 'Экспорт PPTX' in data['featureList']
         assert 'aggregateRating' not in data and 'offers' not in data
+        fallback=re.search(r'<noscript>(.*?)</noscript>',html,re.S).group(1)
+        assert 'JavaScript' in fallback and 'href="about.html"' in fallback
     else:
         assert data['about']['@id']==BASE+'#application'
         assert 'Как скачать презентацию в PowerPoint' in html
         assert 'Как сделать презентацию из статьи или документа' in html
+        sections={a['id'] for t,a in p.tags if t=='h2' and 'id' in a}
+        anchors={a['href'][1:] for t,a in p.tags if t=='a' and a.get('href','').startswith('#')}
+        assert sections==anchors=={'topic','documents','ai','research','export','privacy'}
+        assert '20 000 символов' in html and 'Если на сайте подключён облачный режим' in html
 ns={'s':'http://www.sitemaps.org/schemas/sitemap/0.9'}
 assert {x.text for x in ET.parse(ROOT/'sitemap.xml').findall('.//s:loc',ns)}=={BASE,BASE+'about.html'}
 assert ET.parse(ROOT/'favicon.svg').getroot().tag=='{http://www.w3.org/2000/svg}svg'
