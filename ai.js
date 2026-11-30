@@ -318,6 +318,12 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
  }catch(e){if(active())message('Не удалось собрать конспект: '+e.message)}
  finally{busy=false;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=false}
 };
+// A blank brief is a valid request; infer the presentation's purpose and
+// structure without making the visitor configure audience or genre.
+function defaultCloudTask(task,material){
+ if(task.trim())return task;
+ return 'Самостоятельно выбери уместную для темы структуру и понятный уровень объяснения. На каждом содержательном слайде раскрой отдельную мысль: конкретный тезис, пояснение или пример. Не повторяй вводные фразы; заверши выводом по теме. '+(material.trim()?'Сохраняй смысл и существенные сведения исходного текста. Не приписывай материалу отсутствующие в нём факты; отмечай дополнительные пояснения отдельно.':'Без исходного материала объясняй общие понятия; не выдумывай статистику, цитаты или источники. Примеры явно обозначай как условные.');
+}
 async function makeBrowserDeck(){
  clearPartialBrowserDeck();
  const topic=resolveTopic(),count=Number(ui('count').value);if(!topic){message('Введите тему или вставьте материал.');return}
@@ -329,7 +335,9 @@ async function makeBrowserDeck(){
  busy=true;ui('makeai').disabled=ui('loadmodels').disabled=true;ui('aireport').hidden=true;
  try{
   const engine=hosted?window.PresentationHostedAI:window.PresentationBrowserAI;
-  const d=await engine.generate({topic,count,material:ui('material').value,audience:ui('audience').value,task:ui('genTask').value,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
+  const material=ui('material').value;
+  const task=ui('genTask').value;
+  const d=await engine.generate({topic,count,material,audience:ui('audience').value,task:hosted?defaultCloudTask(task,material):task,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
   if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
   let summary='';
   if(d.report){
