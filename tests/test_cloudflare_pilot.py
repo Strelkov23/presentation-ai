@@ -181,6 +181,22 @@ for(const [raw,expected] of [
  [{response:{slides:freshRows().map((r,i)=>i===3?{...r,body:'а'.repeat(1501)}:r)}},/слайда 4/]
 ])assert.throws(()=>checkedOutput('generate',recoveryData,raw),expected);
 
+// Provider-envelope and literal thesis-array compatibility; no model calls.
+const ordinary={slides:freshRows()};
+for(const raw of [JSON.stringify(ordinary),ordinary,{choices:[{message:{content:JSON.stringify(ordinary)}}]}]){
+ assert.equal(checkedOutput('generate',recoveryData,raw).slides.length,5);
+}
+const arrayRows=freshRows();arrayRows[1].body=[' Первый тезис. ',' Второй тезис. '];
+assert.equal(checkedOutput('generate',recoveryData,{response:{slides:arrayRows}}).slides[1].body,'Первый тезис.\nВторой тезис.');
+for(const bad of [[],[''],['Тезис',7],['Тезис',{}],['1','2','3','4','5'],['а'.repeat(1000),'б'.repeat(1000)]]){
+ const invalidRows=freshRows();invalidRows[1].body=bad;
+ assert.throws(()=>checkedOutput('generate',recoveryData,{response:{slides:invalidRows}}),/слайда 2/);
+}
+assert.throws(()=>checkedOutput('generate',recoveryData,JSON.stringify({slides:freshRows().slice(0,4)})),/4 из 5/);
+assert.throws(()=>checkedOutput('generate',recoveryData,{...ordinary,finish_reason:'length'}),/ограничения длины/);
+assert.throws(()=>checkedOutput('generate',recoveryData,{response:'{broken',slides:freshRows()}),/формат/);
+assert.equal(checkedOutput('chat',{},'{"answer":"Ответ"}').answer,'Ответ');
+
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
 """
