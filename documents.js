@@ -45,8 +45,9 @@ function allocateDocumentMaterial(original,entries,cap=20000){
  let value=original;const included=[];
  for(const v of accepted){
   const raw=v.entry.text;
-  let excerpt=raw.slice(0,v.budget);
-  if(raw.length>v.budget){
+  const distributed=raw.length>v.budget&&/\.(?:txt|md|docx)$/i.test(v.entry.name)?(typeof window!=='undefined'?window.distributedDocumentExcerpt?.(raw,v.budget):null):null;
+  let excerpt=distributed||raw.slice(0,v.budget);
+  if(raw.length>v.budget&&!distributed){
    // Never leave an incomplete table row or source marker. For prose use
    // the last available word boundary, avoiding a cut surrogate pair.
    const last=excerpt.lastIndexOf('\n'),line=raw.slice(last+1,raw.indexOf('\n',v.budget)<0?raw.length:raw.indexOf('\n',v.budget));
@@ -56,7 +57,7 @@ function allocateDocumentMaterial(original,entries,cap=20000){
    }
    excerpt=excerpt.replace(/[\uD800-\uDBFF]$/u,'').trimEnd();
    // Strip a trailing page/sheet marker with no content.
-   excerpt=excerpt.replace(/(?:^|\n)\s*\[(?:Источник|Страница|Лист)[^\]\r\n]*\]\s*$/u,'').trimEnd();
+   excerpt=excerpt.replace(/(?:^|\n)\s*\[(?:Источник|Страница|Лист|Пропуск)[^\]\r\n]*\]\s*$/u,'').trimEnd();
   }
   if(!excerpt.trim()){omitted.push(v.entry);continue}
   const prefix=(value?'\n\n':'')+'[Источник: '+v.entry.name.replace(/[\r\n\[\]]/g,'_')+']\n';

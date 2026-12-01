@@ -84,6 +84,12 @@ assert.deepEqual(materialAnchors({...data,material:decimal}),[decimal]);
 const table='Предприятие | 120 тонн | Производственный результат за отчётный период';
 assert.deepEqual(materialAnchors({...data,material:table}),[table]);
 assert.deepEqual(materialAnchors({...data,material:''}),[]);
+const separated='Исходное утверждение о результатах исследования.\n[Пропуск: часть документа]\nЗаключение требует независимой проверки результатов.';
+assert(!verifiedQuote(separated,'[Пропуск: часть документа]'));
+assert(!verifiedQuote(separated,'исследования.\n[Пропуск: часть документа]\nЗаключение'));
+assert(verifiedQuote(separated,'Заключение требует независимой проверки результатов.'));
+assert(materialAnchors({...data,material:separated}).every(v=>!v.includes('Пропуск')));
+
 for(const genre of genres){
  const request=modelRequest('generate',{...anchorData,genre});
  const body=JSON.parse(request.messages[1].content);
