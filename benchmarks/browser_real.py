@@ -41,6 +41,7 @@ with sync_playwright() as pw:
         p.fill('#topic','Госплан')
         p.select_option('#count','5')
         p.locator('#browserModel').evaluate('(el,value)=>{el.value=value;el.dispatchEvent(new Event("change",{bubbles:true}))}',model)
+        p.click('#createStyleDetails > summary')
         p.select_option('#quickStyle','science')
         p.screenshot(path=str(OUT/'creator.png'))
         p.evaluate("window.testInferenceResponses=[];PresentationBrowserAI.onDiagnostic=d=>window.testInferenceResponses.push(d)")

@@ -521,8 +521,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/api/models':
             try: return self.reply(200,{'models':models()})
             except Exception: return self.reply(503,{'error':'Локальный Ollama недоступен. Запустите его и установите модель.'})
-        if self.path not in STATIC:return self.reply(404,{'error':'Не найдено'})
-        name=STATIC[self.path]; mime={'.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8','.txt':'text/plain; charset=utf-8'}.get(Path(name).suffix,'application/javascript; charset=utf-8');self.reply(200,(ROOT/name).read_bytes(),mime)
+        # Permit a bounded cache-version suffix only on allowlisted JS assets.
+        # API paths, other query parameters and traversal stay rejected.
+        static_path=self.path
+        versioned=re.fullmatch(r'(/[^?]+\.js)\?v=[A-Za-z0-9_-]{1,64}',static_path)
+        if versioned:static_path=versioned.group(1)
+        if static_path not in STATIC:return self.reply(404,{'error':'Не найдено'})
+        name=STATIC[static_path]; mime={'.html':'text/html; charset=utf-8','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8','.txt':'text/plain; charset=utf-8'}.get(Path(name).suffix,'application/javascript; charset=utf-8');self.reply(200,(ROOT/name).read_bytes(),mime)
     def do_POST(self):
         if not self.origin_ok():return self.reply(403,{'error':'Запрещённый источник'})
         if self.path not in ('/api/generate','/api/revise-text','/api/revise-batch','/api/chat','/api/chat-knowledge','/api/diagram','/api/image/generate','/api/extract','/api/knowledge/add','/api/knowledge/search','/api/knowledge/context','/api/knowledge/delete','/api/knowledge/semantic/status','/api/knowledge/semantic/index'):return self.reply(404,{'error':'Не найдено'})
