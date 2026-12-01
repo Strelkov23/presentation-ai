@@ -1974,7 +1974,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
    for(const b of routeButtons)b.setAttribute('aria-pressed',String(b.dataset.createRoute===value||(value==='rules'&&b.dataset.createRoute==='summary')));
    routeHint.textContent=value==='hosted'?'Обработка на сервере. Тема и материалы передаются ИИ. Скачивать модель не нужно.':value==='browser'?'Модель работает на устройстве. При первом запуске потребуется загрузка модели; скорость зависит от устройства.':value==='summary'?'Исходный текст превращается в конспект. Без материала создаётся план для заполнения, а не готовый доклад.':value==='rules'?'Исходный текст распределяется по слайдам без генерации новых фактов.':'Выбран расширенный режим локальной модели.';
   }
-  by('genmode').addEventListener('change',syncRoute);
+  mode.querySelector('select').addEventListener('change',syncRoute);
   new MutationObserver(()=>{for(const b of routeButtons)b.disabled=by('makeai').disabled}).observe(by('makeai'),{attributes:true,attributeFilter:['disabled']});
   const action=by('makeai'),prepare=by('loadmodels'),cancel=by('cancelgen'),make=by('make'),footer=document.createElement('div');footer.className='create-footer';
   topic.querySelector('label').textContent='Название презентации';
@@ -2000,8 +2000,8 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   theme.querySelector('select').addEventListener('change',syncStyle);
   by('genThemeSuggestions')?.addEventListener('click',syncStyle);
 
-  const variants=by('contentVariants'),report=by('aireport'),genmsg=by('genmsg'),partial=by('openPartialDeck'),sourceFallback=by('openSourceDeck');
-  const restAi=[...ai.children].filter(n=>![modeHelp,models,localModels,progress,variants,report,partial,sourceFallback].includes(n)&&!n.contains(action)&&!n.contains(prepare));
+  const variants=by('contentVariants'),report=by('aireport'),genmsg=by('genmsg'),partial=by('openPartialDeck'),sourceFallback=by('openSourceDeck'),cloudFallback=by('cloudFallback');
+  const restAi=[...ai.children].filter(n=>![modeHelp,models,localModels,progress,variants,report,partial,sourceFallback,cloudFallback].includes(n)&&!n.contains(action)&&!n.contains(prepare));
   const aiContent=details('Аудитория, жанр и обязательные понятия',restAi);
   const modelControls=details('Модель и подключение',[models,localModels,modeHelp,prepare],'createModelDetails');
   ai.replaceChildren(task,aiContent,modelControls);
@@ -2103,10 +2103,9 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
    refreshGallerySelection();
   }
   galleryPanel.addEventListener('toggle',()=>{if(galleryPanel.open)populateGallery()});
-  by('genTheme')?.addEventListener('change',refreshGallerySelection);
   theme.querySelector('select').addEventListener('change',refreshGallerySelection);
   const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
-  const status=document.createElement('div');status.className='create-status';status.append(progress,genmsg,partial,sourceFallback,by('cloudFallback'),variants,report,imageReview);
+  const status=document.createElement('div');status.className='create-status';status.append(...[progress,genmsg,partial,sourceFallback,cloudFallback,variants,report,imageReview].filter(Boolean));
   fields.replaceChildren(topic,sourceDetails,top,styleDetails,more,summary,status);
   footer.append(cancel,action,make);dialog.append(footer);
   for(const old of oldActions)if(!old.children.length)old.remove();

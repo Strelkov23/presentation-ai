@@ -5,7 +5,8 @@ from playwright.sync_api import sync_playwright
 from pptx import Presentation
 
 ROOT = Path(__file__).resolve().parents[1]
-html = re.sub(r'<script src="([^"]+)"></script>', lambda m: '<script>' + (ROOT / m[1]).read_text().replace('</script', '<\\/script') + '</script>', (ROOT / 'index.html').read_text())
+from browser_harness import editor_html
+html = editor_html()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
     page = browser.new_page(viewport={'width': 1440, 'height': 1000})

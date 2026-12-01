@@ -166,12 +166,12 @@ const freshRows=()=>Array.from({length:5},(_,i)=>({heading:i===1?'Введени
 const rows=freshRows();delete rows[0].body;delete rows[1].notes;delete rows[2].quote;
 rows[3].quote='Точная цитата из материала.';
 rows[4].body='Длинный тезис '.repeat(60)+'Конец.';rows[4].notes='Заметки '.repeat(120);rows[4].extra='ignored';
-const result=checkedOutput('generate',recoveryData,{response:'\x60\x60\x60json\n'+JSON.stringify({slides:rows})+'\n\x60\x60\x60'});
-assert.equal(result.slides.length,5);assert.equal(result.slides[0].body,'');
-assert.equal(result.slides[1].notes,'');assert.equal(result.slides[2].source,'');
-assert(result.slides[3].source.includes('Точная цитата'));assert.equal(result.slides[4].body,rows[4].body);
-assert.equal(result.slides[4].notes,rows[4].notes.trim());assert.deepEqual(result.report.generic_headings,[2]);
-assert.deepEqual(result.report.long_body,[5]);assert(!('extra' in result.slides[4]));
+const normalizedDeck=checkedOutput('generate',recoveryData,{response:'\x60\x60\x60json\n'+JSON.stringify({slides:rows})+'\n\x60\x60\x60'});
+assert.equal(normalizedDeck.slides.length,5);assert.equal(normalizedDeck.slides[0].body,'');
+assert.equal(normalizedDeck.slides[1].notes,'');assert.equal(normalizedDeck.slides[2].source,'');
+assert(normalizedDeck.slides[3].source.includes('Точная цитата'));assert.equal(normalizedDeck.slides[4].body,rows[4].body);
+assert.equal(normalizedDeck.slides[4].notes,rows[4].notes.trim());assert.deepEqual(normalizedDeck.report.generic_headings,[2]);
+assert.deepEqual(normalizedDeck.report.long_body,[5]);assert(!('extra' in normalizedDeck.slides[4]));
 for(const [raw,expected] of [
  [{response:{slides:freshRows().slice(0,4)}},/4 из 5/],
  [{response:{slides:freshRows()},finish_reason:'length'},/ограничения длины/],
@@ -196,6 +196,23 @@ assert.throws(()=>checkedOutput('generate',recoveryData,JSON.stringify({slides:f
 assert.throws(()=>checkedOutput('generate',recoveryData,{...ordinary,finish_reason:'length'}),/ограничения длины/);
 assert.throws(()=>checkedOutput('generate',recoveryData,{response:'{broken',slides:freshRows()}),/формат/);
 assert.equal(checkedOutput('chat',{},'{"answer":"Ответ"}').answer,'Ответ');
+
+// Recover only complete slide objects, never unfinished text.
+for(const count of [5,10,15,20]){
+ const requestData=payload('generate',{topic:'Большой доклад',count});
+ const slides=Array.from({length:count},(_,i)=>({heading:'Раздел '+i,body:i?'Тезис '+i:'',notes:'Символы } ] внутри строки',quote:''}));
+ const full=JSON.stringify({slides});
+ for(const text of [full,full.slice(0,-1),full.slice(0,-2)]){
+  const res=checkedOutput('generate',requestData,{response:text,finish_reason:'length'});
+  assert.equal(res.slides.length,count);
+  assert.equal(res.slides[count-1].notes,slides[count-1].notes);
+ }
+ assert.equal(checkedOutput('generate',requestData,{response:full.slice(0,-2)}).slides.length,count);
+ for(const text of [full.slice(0,-3),full.slice(0,-10),JSON.stringify({slides:slides.slice(0,-1)}).slice(0,-2),JSON.stringify({slides,extra:true}).slice(0,-1)]){
+  assert.throws(()=>checkedOutput('generate',requestData,{response:text,finish_reason:'length'}),/ограничения длины/);
+ }
+}
+assert.throws(()=>checkedOutput('generate',recoveryData,{response:'{"slides":[{"heading":"Тема","body":"незаконченный'}),/формат/);
 
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');

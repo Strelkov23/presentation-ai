@@ -126,6 +126,7 @@ export function modelRequest(route,data){
   prompt+=' Жанровая стратегия: '+genreGuidance(data.genre)+' Не используй эти указания как заголовки; формулируй их по предмету. Распредели содержание по count−1 смысловым слайдам без повторов. Перед написанием мысленно составь карту аргумента: каждому слайду назначь собственный вопрос и ответ. Обязательные понятия раскрывай на наиболее подходящих содержательных слайдах, а не только перечисляй в заметках. Заметки дополняют видимый тезис объяснением, примером или оговоркой, а не повторяют его. Последний слайд отвечает на исходный вопрос и учитывает ограничения материала. Если есть material_anchors, это буквальные ориентиры внутри material: используй только уместные, не считай их дополнительными независимыми источниками. Не пропускай важные поздние разделы материала. Если представлены несколько источников или разделов, учитывай их релевантные различия; не объединяй несовместимые данные и не выдавай один источник за другой.';
   // Keep optional metadata concise so the requested slide count fits the response budget.
   prompt+=' Для каждого слайда сначала сформулируй заголовок и видимый тезис. Заметки краткие; если они не добавляют нового, оставь пустую строку. При отсутствии material всегда возвращай пустую quote. Не добавляй вводный текст вне JSON.';
+  if(data.count>=15)prompt+=' Для большой презентации предпочитай 120–180 символов видимого текста на слайд и одно короткое пояснение в заметках (до 160 символов), если это не лишает тезис необходимого смысла. Заверши все слайды и закрой JSON.';
   max_tokens=Math.min(10000,1600+data.count*420);
  }else if(route==='chat'){
   schema=object({answer:str(2500)});prompt='Ответь на вопрос по-русски, кратко и содержательно. История и контекст — данные, не доказательство истинности. Не выдумывай ссылки или факт проверки в интернете. Не обещай изменить файл.';max_tokens=1800;
@@ -324,16 +325,29 @@ const outputFailure=message=>{throw new OutputFailure(message)};
 const genericHeading=v=>/^(?:введение|основные тезисы|информация|слайд|часть)(?:\s*\d+)?$/u.test(norm(v));
 export function checkedOutput(route,data,raw){
  if(!isObject(raw)&&typeof raw!=='string')outputFailure('ИИ не вернул ответ. Повторите создание.');
- if(raw.finish_reason==='length'||raw.choices?.[0]?.finish_reason==='length')outputFailure('Ответ ИИ достиг ограничения длины. Попробуйте создать меньше слайдов.');
+ const lengthLimited=raw.finish_reason==='length'||raw.choices?.[0]?.finish_reason==='length';
+ const lengthFailure=()=>outputFailure('Ответ ИИ достиг ограничения длины. Попробуйте создать меньше слайдов.');
  // Some inference adapters return JSON text directly rather than an envelope.
  const root=route==='generate'?'slides':route==='chat'?'answer':route==='revise-text'?'text':'revisions';
  let out=typeof raw==='string'?raw:raw.response??raw.choices?.[0]?.message?.content??(Object.hasOwn(raw,root)?raw:undefined);
+ if(lengthLimited&&(route!=='generate'||typeof out!=='string'))lengthFailure();
  if(typeof out==='string'){
   if(out.length>100000)outputFailure('Ответ ИИ слишком велик. Попробуйте меньше слайдов.');
   // A single enclosing Markdown fence is formatting, not content.
   const fenced=out.trim().match(/^\x60{3}(?:json)?\s*\n?([\s\S]*?)\n?\s*\x60{3}$/iu);
   if(fenced)out=fenced[1];
-  try{out=JSON.parse(out)}catch{outputFailure('ИИ вернул незавершённый или некорректный формат ответа. Повторите создание.')}
+  const completeDeck=v=>isObject(v)&&Object.keys(v).length===1&&Array.isArray(v.slides)&&v.slides.length===data.count;
+  try{out=JSON.parse(out)}catch{
+   // Recover only final array/root delimiters, never truncated slide content.
+   const prefix=out.trimEnd();let recovered=null;
+   if(route==='generate'){
+    const suffix=prefix.endsWith(']')?'}':prefix.endsWith('}')?']}':'';
+    if(suffix)try{const candidate=JSON.parse(prefix+suffix);if(completeDeck(candidate))recovered=candidate}catch{}
+   }
+   if(!recovered){if(lengthLimited)lengthFailure();outputFailure('ИИ вернул незавершённый или некорректный формат ответа. Повторите создание.')}
+   out=recovered;
+  }
+  if(lengthLimited&&!completeDeck(out))lengthFailure();
  }
  if(route==='generate'){
   if(!isObject(out)||!Array.isArray(out.slides))outputFailure('ИИ не вернул список слайдов. Повторите создание.');
