@@ -22,7 +22,22 @@ with sync_playwright() as pw:
         make('Вопрос и ответ','Вопрос: как проверить?\nОтвет: сопоставить данные.'),
         make('Проблема и решение','Проблема: дефицит данных.\nРешение: сверка отчётов.')
       ];
+      const research=[
+        ['Исследовательский вопрос','Вопрос: как меняются затраты?\nЦель: сравнение периодов.\nМетод: анализ отчётов.','researchframe'],
+        ['Результаты исследования','Результат: 120 тонн.\nИнтерпретация: рост выпуска.\nОграничение: один период.','findings'],
+        ['Научная дискуссия','Позиция: метод применим.\nКонтраргумент: мало данных.\nОтвет: нужна сверка.','debate'],
+        ['Воспроизводимость','Данные: открытая таблица.\nПроцедура: расчёт долей.\nПроверка: повторный расчёт.','replication']
+      ];
+      const scientific=research.every(([heading,body,role])=>{
+        const s=make(heading,body),a=window.explanationComposition(s,theme,1,0),b=window.explanationComposition(s,theme,1,1);
+        return window.explanationPattern(s)?.role===role&&!!a&&!!b&&JSON.stringify(a.elements)!==JSON.stringify(b.elements)&&
+         [a,b].every(n=>window.isSafeVisualTransformation(s,n,1)&&['heading','body','notes','source','kicker'].every(k=>n[k]===s[k])&&body.split('\n').every(v=>n.elements.some(o=>o.kind==='text'&&o.text===v)));
+      });
       return {
+        scientific,
+        scientificMissing:window.explanationPattern(make('Результаты исследования','Результат: рост.\nИнтерпретация: изменение.'))===null,
+        scientificDuplicate:window.explanationPattern(make('Результаты исследования','Результат: рост.\nРезультат: изменение.\nОграничение: данные.'))===null,
+        scientificUnrelated:window.explanationPattern(make('Общие сведения',research[0][1]))===null,
         role:window.explanationPattern(source)?.role==='mechanism',
         columns:preserved(columns)&&window.isSafeVisualTransformation(source,columns,1),
         rows:preserved(rows)&&window.isSafeVisualTransformation(source,rows,1),

@@ -449,7 +449,11 @@ function explanationPattern(s){
   [/^(?:причины и последствия|причинно-следственн\p{L}*|cause and effect)(?:\s|[:.—–-]|$)/iu,['причина','следствие'],'causal','Причина и следствие'],
   [/^(?:понятие|определение|что такое|definition)(?:\s|[:.—–-]|$)/iu,['определение','пример'],'definition','Определение и пример'],
   [/^(?:вопрос и ответ|вопросы и ответы|question and answer|q&a)(?:\s|[:.—–-]|$)/iu,['вопрос','ответ'],'question','Вопрос и ответ'],
-  [/^(?:проблема и решение|problem and solution)(?:\s|[:.—–-]|$)/iu,['проблема','решение'],'solution','Проблема и решение']
+  [/^(?:проблема и решение|problem and solution)(?:\s|[:.—–-]|$)/iu,['проблема','решение'],'solution','Проблема и решение'],
+  [/^(?:исследовательский вопрос|постановка исследования|research question)(?:\s|[:.—–-]|$)/iu,['вопрос','цель','метод'],'researchframe','Исследовательский вопрос · цель и метод'],
+  [/^(?:результаты исследования|научные результаты|research findings)(?:\s|[:.—–-]|$)/iu,['результат','интерпретация','ограничение'],'findings','Результат · интерпретация и ограничение'],
+  [/^(?:научная дискуссия|дискуссия|academic debate)(?:\s|[:.—–-]|$)/iu,['позиция','контраргумент','ответ'],'debate','Дискуссия · позиция и контраргумент'],
+  [/^(?:воспроизводимость|reproducibility)(?:\s|[:.—–-]|$)/iu,['данные','процедура','проверка'],'replication','Воспроизводимость · данные и проверка']
  ];
  const found=patterns.find(([re,keys])=>re.test(heading)&&keys.length===labels.length&&keys.every((v,i)=>v===labels[i]));
  return found?{role:found[2],label:found[3],fields:fields.map(m=>({label:m[1]+m[0][m[1].length],value:m[2],row:m[0]}))}:null;
@@ -477,6 +481,12 @@ function explanationComposition(s,t,i,variant=0){
   const w=(88-8)/3;fields.forEach((v,j)=>panel(v,6+j*(w+4),34,w,49,j===1));
  }else if(variant===0&&pattern.role==='causal'){
   fields.forEach((v,j)=>panel(v,6+45*j,34,43,49,false));
+ }else if(variant===0&&['researchframe','findings','debate','replication'].includes(pattern.role)){
+  // Put the opening claim/question first; preserve the other two fields as
+  // equally prominent evidence/context, with no arrows or invented hierarchy.
+  panel(fields[0],6,33,88,24,true);
+  panel(fields[1],6,60,43,24,false);
+  panel(fields[2],51,60,43,24,false);
  }else{
   const h=(51-(fields.length-1)*3)/fields.length;
   fields.forEach((v,j)=>panel(v,6,33+j*(h+3),88,h,pattern.role==='mechanism'?j===1:pattern.role==='causal'?false:j===0));
@@ -817,7 +827,7 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
   const explanation=explanationPattern(base);
   if(explanation){
    add(explanation.label,explanationComposition(base,baseTheme,i,0),'geometry');
-   if(['mechanism','causal'].includes(explanation.role))add(explanation.label+' · строки',explanationComposition(base,baseTheme,i,1),'geometry');
+   if(['mechanism','causal','researchframe','findings','debate','replication'].includes(explanation.role))add(explanation.label+' · строки',explanationComposition(base,baseTheme,i,1),'geometry');
   }
   if(rhetoricalRole(base)){
    add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · карточки':'Главный вывод · пояснения',rhetoricalComposition(base,baseTheme,i,0),'geometry');

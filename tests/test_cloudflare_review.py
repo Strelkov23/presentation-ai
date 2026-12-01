@@ -93,6 +93,10 @@ for(const genre of genres){
  assert.equal(request.response_format.json_schema.properties.slides.minItems,5);
  assert.equal(request.response_format.json_schema.properties.slides.maxItems,5);
 }
+const scientificPrompt=modelRequest('generate',{...anchorData,genre:'research'}).messages[0].content;
+assert(scientificPrompt.includes('Результаты исследования'));
+assert(scientificPrompt.includes('Не придумывай метод, результаты или ограничения'));
+assert(scientificPrompt.includes('при недостатке сведений используй обычные тезисы'));
 const chat=modelRequest('chat',{question:'Вопрос',context:'',history:[]});
 assert(!Object.hasOwn(JSON.parse(chat.messages[1].content),'material_anchors'));
 // A required concept should not consume multiple review slots. Exact note
