@@ -13,11 +13,23 @@ function labelledRows(rows){
 function metricValue(value){
  return /^[+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?:[ \u00a0\u202f]*(?:%|‰|п\.?\s*п\.?|руб\.?|₽|€|\$|тыс\.?|млн\.?|млрд\.?|трлн\.?|шт\.?|чел\.?|кг|тонн?|т|км²?|м²|га|кВт(?:·ч)?|kWh|USD|EUR|RUB|kg|km|million|billion)){0,2}$/iu.test(value);
 }
+// A labelled series of years is valid only when the heading explicitly
+// denotes a comparison/trend and the years are unique and increasing.
+// Do not turn dates embedded in narrative into numbers or sort input silently.
+function annualRows(heading,rows){
+ if(!/^(?:\d+(?:\.\d+)*\.?\s+)?(?:сравнени[ея]|сопоставлени[ея]|динамика|comparison|compare|trend)(?:\s|[:.—–-]|$)/iu.test(heading.trim())||rows.length<2||rows.length>6)return null;
+ const matches=rows.map(v=>v.match(/^((\d{4})(?:\s+(?:г\.|год|year))?):\s+(\S.*)$/iu));
+ if(matches.some(m=>!m))return null;
+ const years=matches.map(m=>Number(m[2]));
+ if(years.some((y,i)=>y<1000||y>2199||i>0&&y<=years[i-1]))return null;
+ const items=matches.map(m=>({label:m[1]+':',value:m[3]}));
+ return items.every(v=>v.value.length<=34&&metricValue(v.value))?items:null;
+}
 // Compare only explicit values with exactly the same unit spelling (apart
 // from whitespace and case). Never convert currencies, scales or percentages.
 function comparableMetrics(heading,items){
  if(!/^(?:\d+(?:\.\d+)*\.?\s+)?(?:сравнени[ея]|сопоставлени[ея]|динамика|comparison|compare|trend)(?:\s|[:.—–-]|$)/iu.test(heading.trim())||
-    !Array.isArray(items)||items.length<2||items.length>4)return null;
+    !Array.isArray(items)||items.length<2||items.length>6)return null;
  const parsed=items.map(({value})=>{
   const m=value.match(/^([+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?)(.*)$/u);
   if(!m||!metricValue(value))return null;
@@ -65,6 +77,12 @@ function classify(s){
  const processHeading=/(?:^|[^\p{L}])(?:этап\p{L}*|шаг\p{L}*|процесс\p{L}*|последовательност\p{L}*|алгоритм\p{L}*|порядок\s+действий|workflow|process|steps|procedure)(?!\p{L})/u.test(heading);
  const steps=rows.map(r=>r.match(/^(?:(этап|шаг|step|stage)\s+)?(\d+)[.):–—-]\s+\S/iu));
  if((processHeading||steps.every(d=>d&&d[1]))&&steps.every((d,i)=>d&&Number(d[2])===i+1))return rows.length<=4?{type:'process',name:'Последовательность',rows}:null;
+ const annual=annualRows(s.heading,rows);
+ if(annual){
+  const comparison=comparableMetrics(s.heading,annual);
+  // Mixed units, all zeros and unrepresentably small bars remain text.
+  if(comparison)return {type:'metrics',name:'Динамика по годам',rows,items:annual,comparison,annual:true};
+ }
  const items=labelledRows(rows);
  // A membership diagram requires an explicit composition heading. No arrows,
  // implied reporting lines, ranking or causal links between components.
@@ -263,6 +281,9 @@ function build(s,info,t,style='adaptive'){
 function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hidden','true');const art=renderSlide(s,-1);host.append(art);document.body.append(host);try{return [...art.querySelectorAll('.freeobj.text')].every(e=>e.scrollHeight<=e.clientHeight+3&&e.scrollWidth<=e.clientWidth+3)}finally{host.remove()}}
 // Every alternative is derived from the same unmodified source.
 function visualStyleChoices(info){
+ // Dense annual series need a common zero axis and enough room for every
+ // value. Keep a plain text fallback, not a crowded decorative card grid.
+ if(info.annual&&info.rows.length>4)return [['bars','Динамика · полосы от нуля'],['columns','Динамика · столбцы от нуля'],['classic','Список исходных значений']];
  const extra={structure:[['rows','Вертикальная схема состава']],metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
  return [...(info.comparison?[['bars','Сравнение · полосы от нуля'],['columns','Сравнение · столбцы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];
 }

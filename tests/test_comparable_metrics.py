@@ -36,6 +36,31 @@ assert(!infoOf('Показатели','А: 120 кг\nБ: 60 кг').comparison);
 assert(!infoOf('Сравнение','А: 0 кг\nБ: 0 кг').comparison);
 assert(!infoOf('Сравнение','А: 1 кг\nБ: 10000 кг').comparison);
 assert.equal(infoOf('Сравнение','А: 12,5 кг\nБ: 25 кг').comparison.bars[0].width,.5);
+const annual=infoOf('Динамика выпуска','2020: 100 тонн\n2021 г.: 125 тонн\n2023: 80 тонн\n2024: −20 тонн\n2025: 0 тонн\n2026: 50 тонн');
+assert.equal(annual.type,'metrics');assert.equal(annual.annual,true);
+assert.equal(annual.items.length,6);assert.equal(annual.items[1].label,'2021 г.:');
+assert(Math.abs(annual.comparison.zero-20/145)<1e-12);
+assert.equal(annual.comparison.bars[4].width,0);
+for(const style of ['bars','columns','classic']){
+ const annualSource={...source,heading:'Динамика выпуска',body:annual.rows.join('\n')};
+ const v=api.build(annualSource,annual,theme,style);
+ assert(v);assert(['heading','body','notes','source','kicker'].every(k=>v[k]===annualSource[k]));
+ for(const item of annual.items){
+  const values=v.elements.filter(e=>e.kind==='text').map(e=>e.text);
+  assert(values.includes(item.label+' '+item.value)||values.includes(item.label)&&values.includes(item.value));
+ }
+}
+for(const [heading,body] of [
+ ['Показатели','2020: 100 кг\n2021: 120 кг'],
+ ['Динамика','2021: 120 кг\n2020: 100 кг'],
+ ['Динамика','2020: 100 кг\n2020 г.: 120 кг'],
+ ['Динамика','2020: 100 кг\n2021: 120 т'],
+ ['Динамика','2020: 0 кг\n2021: 0 кг'],
+ ['Динамика','2020: 1 кг\n2021: 100000 кг'],
+ ['Динамика','2020: 100 кг\n2021: около 120 кг'],
+ ['Динамика','9999: 100 кг\n10000: 120 кг']
+])assert(!infoOf(heading,body)?.comparison);
+assert.equal(infoOf('Динамика','2020: 12,5 %\n2022: 25 %').comparison.bars[0].width,.5);
 console.log('PASS: exact proportional bars, zero baseline, literal labels, safe fallback');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)
