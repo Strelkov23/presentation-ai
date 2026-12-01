@@ -605,14 +605,18 @@ function chooseRhythmicVisual(options,usage,recent,rhythm){
  let best=null,bestCost=Infinity,index=0;
  // Balanced avoids ABAB; varied also avoids ABCA. A short recent window
  // is independent of total usage, so short cycles cannot appear novel.
- const windowSize=rhythm==='varied'?3:2,history=recent.slice(0,windowSize);
- const inspected=new Set();
+ const windowSize=rhythm==='varied'?3:2;
+ const history=(Array.isArray(recent)?recent:typeof recent==='string'&&recent?[recent]:[]).slice(0,windowSize);
+ const inspected=[];let attempts=0;
  for(const option of options){
   if(rhythm==='calm')return option;
+  // Bound rendering work even if every candidate differs only in decoration.
+  if(++attempts>36)break;
   const key=textSilhouette(option.slide);
-  // Color/decorative aliases must not consume the geometry ranking budget.
-  if(inspected.has(key))continue;
-  inspected.add(key);
+  // Nearby text-block coordinates do not constitute a new composition.
+  // Keep the first content-appropriate representative of each geometry.
+  if(inspected.some(k=>similarSilhouette(k,key)))continue;
+  inspected.push(key);
   const exact=usage.get(key)||0,near=[...usage].reduce((n,[k,v])=>k!==key&&similarSilhouette(key,k)?n+v:n,0);
   const seen=exact+near,age=history.findIndex(k=>similarSilhouette(key,k));
   if(age<0&&seen===0)return option;
@@ -680,14 +684,14 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
         if(safeVisual(part,option.next,i)&&!repairIssues(option.next,i).length)yield {slide:option.next,kind:'imported'};
        }
       }
-      const system=systemComposition(part,part.theme,i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
+      const system=safeVisual(part,systemComposition(part,part.theme,i),i);if(system&&!repairIssues(system,i).length)yield {slide:system,kind:'system'};
       // Try other layouts within the selected design family before leaving it.
       // The iterator stays lazy: the common first-fit case renders only once.
       if(['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(part.theme.family||part.theme.id)&&n>=1&&n<=6){
        const preferred=n===1||n>=4?i%3:i%2;
        const variants=n===1||n>=4?[0,1,2]:[2,3,0,1];
        for(const variant of variants.filter(v=>v!==preferred)){
-        const next=systemComposition(part,part.theme,i,variant);
+        const next=safeVisual(part,systemComposition(part,part.theme,i,variant),i);
         if(next&&!repairIssues(next,i).length&&(!system||textSilhouette(next)!==textSilhouette(system)))yield {slide:next,kind:'system'};
        }
       }
@@ -926,12 +930,17 @@ function designRhythm(deck){
  }
  const counts=new Map(),adjacent=[],textCounts=new Map(),textAdjacent=[];
  signatures.forEach((v,i)=>{counts.set(v,(counts.get(v)||0)+1);if(i&&v===signatures[i-1])adjacent.push([i,i+1])});
- const silhouettes=deck.slides.map(textSilhouette);
- silhouettes.forEach((v,i)=>{textCounts.set(v,(textCounts.get(v)||0)+1);if(i&&v===silhouettes[i-1])textAdjacent.push([i,i+1])});
+ const silhouettes=deck.slides.map(textSilhouette),nearGroups=[],nearAdjacent=[];
+ silhouettes.forEach((v,i)=>{
+  textCounts.set(v,(textCounts.get(v)||0)+1);if(i&&v===silhouettes[i-1])textAdjacent.push([i,i+1]);
+  if(i&&similarSilhouette(v,silhouettes[i-1]))nearAdjacent.push([i,i+1]);
+  const group=nearGroups.find(g=>similarSilhouette(g.key,v));if(group)group.count++;else nearGroups.push({key:v,count:1});
+ });
  return {unique_geometries:counts.size,palettes:palettes.size,adjacent_repeats:adjacent,
   largest_geometry_group:Math.max(0,...counts.values()),
   unique_text_silhouettes:textCounts.size,adjacent_text_repeats:textAdjacent,
   largest_text_silhouette_group:Math.max(0,...textCounts.values()),
+  distinct_text_arrangements:nearGroups.length,adjacent_similar_text_arrangements:nearAdjacent,
   limitations:'Геометрическая повторяемость не оценивает художественное качество; одинаковые макеты могут быть намеренными.'};
 }
 // Read-only deck-wide textual diagnostics, separate from layout warnings.

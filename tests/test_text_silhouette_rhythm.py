@@ -16,7 +16,8 @@ const window={},$=()=>({checked:true}),lines=s=>s.split('\n').filter(Boolean);
 const validate=x=>JSON.parse(JSON.stringify(x)),validTheme=t=>t;
 const repairProtected=s=>s.layout==='free'||!!s.protected;
 const checkedLayout=s=>s,repairOne=()=>null,repairIssues=s=>s.invalid?['bad']:[],
- editorialCover=()=>null,editorialRole=()=>null,structuredEditorial=()=>null,systemComposition=()=>null;
+ editorialCover=()=>null,editorialRole=()=>null,structuredEditorial=()=>null,systemComposition=()=>null,
+ preferredCover=()=>null,explanationPattern=()=>null,rhetoricalRole=()=>null;
 const safeVisual=(s,n)=>n&&['heading','body','notes','source'].every(k=>s[k]===n[k])?n:null;
 const candidate=(s,x,kind)=>({...s,layout:'free',elements:[
  {kind:'text',text:s.heading,x:5,y:5,w:90,h:10},
@@ -37,10 +38,19 @@ assert.notEqual(sig(one.slide),sig(two.slide));
 assert.equal(chooseRhythmicVisual([one,two],new Map(),sig(one.slide),'calm'),one);
 assert.equal(chooseRhythmicVisual([one,two],new Map(),sig(one.slide),'balanced'),two);
 assert.equal(chooseRhythmicVisual([one,two,three],new Map([[sig(one.slide),1],[sig(two.slide),1]]),'','varied'),three);
-assert.equal(chooseRhythmicVisual([one,two],new Map([[sig(one.slide),1]]),'','balanced'),one);
+assert.equal(chooseRhythmicVisual([one,two],new Map([[sig(one.slide),1]]),'','balanced'),two);
 assert.equal(chooseRhythmicVisual([one,two],new Map([[sig(one.slide),2]]),'','balanced'),two);
 assert.equal(chooseRhythmicVisual([one],new Map([[sig(one.slide),3]]),sig(one.slide),'varied'),one);
 assert.equal(chooseRhythmicVisual([],new Map(),'','varied'),null);
+assert.equal(chooseRhythmicVisual([one,two,three],new Map(),[sig(two.slide),sig(one.slide)],'balanced'),three);
+const near={slide:candidate({heading:'A',body:'B'},10,'near')};
+assert(similarSilhouette(sig(one.slide),sig(near.slide)));
+assert.equal(chooseRhythmicVisual([one,near,two],new Map([[sig(one.slide),1]]),[sig(one.slide)],'varied'),two);
+let aliases=0;function* duplicates(){for(let i=0;i<100;i++){aliases++;yield one}}
+assert.equal(chooseRhythmicVisual(duplicates(),new Map([[sig(one.slide),1]]),[sig(one.slide)],'varied'),one);
+assert(aliases<=37);
+assert.equal(designRhythm({theme,slides:[one.slide,near.slide,two.slide]}).distinct_text_arrangements,2);
+assert.deepEqual(designRhythm({theme,slides:[one.slide,near.slide,two.slide]}).adjacent_similar_text_arrangements,[[1,2]]);
 let calls=0;function* lazy(){calls++;yield one;calls++;yield two}
 assert.equal(chooseRhythmicVisual(lazy(),new Map(),'','varied'),one);assert.equal(calls,1);
 const original={theme,slides:Array.from({length:3},(_,i)=>({layout:'body',heading:'Тема '+i,body:'Тезис '+i,notes:'Пояснение '+i,source:'Источник',elements:[]}))};
