@@ -206,10 +206,47 @@ const chartData = body => lines(body)
  .filter(([,n])=>n!==null)
  .slice(0,7);
 
+/* Adapted from d3-array v3.2.4 src/ticks.js (ISC).
+ * https://github.com/d3/d3-array/blob/v3.2.4/src/ticks.js
+ * Changes: bounded zero-inclusive axis, fixed target count, shared domain
+ * for HTML and native PowerPoint. No dependencies or network requests.
+ * Copyright 2010-2023 Mike Bostock
+ * 
+ * Permission to use, copy, modify, and/or distribute this software for any purpose
+ * with or without fee is hereby granted, provided that the above copyright notice
+ * and this permission notice appear in all copies.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+ * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ * THIS SOFTWARE.
+ * 
+ */
+function chartAxis(values){
+ if(!Array.isArray(values)||!values.length||values.length>7||values.some(v=>!Number.isFinite(v)||Math.abs(v)>Number.MAX_SAFE_INTEGER))return null;
+ const low=Math.min(0,...values),high=Math.max(0,...values);
+ if(low===high)return {min:0,max:1,step:.25,ticks:[0,.25,.5,.75,1]};
+ // D3 tickSpec chooses a 1/2/5/10 step based on logarithmic error.
+ const e10=Math.sqrt(50),e5=Math.sqrt(10),e2=Math.sqrt(2);
+ const step=(high-low)/4,power=Math.floor(Math.log10(step)),error=step/Math.pow(10,power);
+ const factor=error>=e10?10:error>=e5?5:error>=e2?2:1;
+ const inc=power<0?-Math.pow(10,-power)/factor:Math.pow(10,power)*factor;
+ if(!Number.isFinite(inc)||inc===0)return null;
+ const first=inc<0?Math.floor(low*-inc):Math.floor(low/inc);
+ const last=inc<0?Math.ceil(high*-inc):Math.ceil(high/inc);
+ if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||last-first<1||last-first>8)return null;
+ const ticks=Array.from({length:last-first+1},(_,i)=>{const index=first+i;return index===0?0:inc<0?index/-inc:index*inc});
+ const min=ticks[0],max=ticks.at(-1),major=inc<0?1/-inc:inc;
+ if(![min,max,major].every(Number.isFinite)||min>low||max<high||max<=min||major<=0)return null;
+ return {min,max,step:major,ticks};
+}
 function renderBarChart(body, theme) {
  const chart=E('div','chart'), data=chartData(body);
  const values=data.map(([,v])=>v);
- const min=Math.min(0,...values), max=Math.max(0,...values);
+ const axisSpec=chartAxis(values),min=axisSpec?.min??Math.min(0,...values),max=axisSpec?.max??Math.max(0,...values);
  // Scaling before subtraction also handles imported very large finite values.
  const scale=Math.max(Math.abs(min),max) || 1;
  const span=max/scale-min/scale || 1, zero=-min/scale/span;
@@ -231,6 +268,19 @@ function renderBarChart(body, theme) {
   row.append(E('label','',label),track,E('span','',String(value)));
   chart.append(row);
  }
+ if(axisSpec&&axisSpec.ticks.length<=7&&axisSpec.ticks.every(v=>String(v).length<=12)){
+  const axisRow=E('div','chart-axis-row'),axis=E('div','chart-axis-scale');
+  axisRow.append(E('span'),axis,E('span'));
+  for(const v of axisSpec.ticks){
+   const label=E('span','chart-axis-tick',String(v).replace('.',','));
+   const fraction=(v/scale-min/scale)/span;
+   label.style.left=(fraction*100)+'%';
+   if(v===axisSpec.min)label.style.transform='none';
+   else if(v===axisSpec.max)label.style.transform='translateX(-100%)';
+   axis.append(label);
+  }
+  chart.append(axisRow);
+ }
  if (!data.length) chart.append(E('span','','Введите значения: Категория | 42'));
  return chart;
 }
@@ -238,7 +288,7 @@ function renderBarChart(body, theme) {
 function exportBarChart(slide, ppt, content, theme, y) {
  const data=chartData(content.body);
  if (!data.length) return;
- const values=data.map(([,v])=>v);
+ const values=data.map(([,v])=>v),axis=chartAxis(values);
  slide.addChart(ppt.ChartType.bar,[{
   // PptxGenJS drops numeric zero from embedded workbook cells; the numeric
   // XML writer retains the literal "0" in both the cell and chart cache.
@@ -251,8 +301,9 @@ function exportBarChart(slide, ppt, content, theme, y) {
   catAxisLabelFontFace:theme.font,catAxisLabelFontSize:14,catAxisLabelColor:col(theme.fg),
   catAxisLabelPos:'low',catAxisOrientation:'maxMin',
   valAxisLabelFontFace:theme.font,valAxisLabelColor:col(theme.fg),valAxisLabelFontSize:10,
-  valAxisMinVal:Math.min(...values)>=0?0:undefined,
-  valAxisMaxVal:Math.max(...values)<=0 && Math.min(...values)<0?0:undefined,
+  valAxisMinVal:axis?.min??(Math.min(...values)>=0?0:undefined),
+  valAxisMaxVal:axis?.max??(Math.max(...values)<=0 && Math.min(...values)<0?0:undefined),
+  valAxisMajorUnit:axis?.step,
   valGridLine:{color:col(mix(theme.bg,theme.fg,.22)),size:.5}
  });
 }
