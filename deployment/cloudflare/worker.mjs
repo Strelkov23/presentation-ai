@@ -65,6 +65,18 @@ function anchorUnits(row){
  if(row.includes('|')||/\d[.,]\d|[а-яa-z]\.\s*[а-яa-z]\.|(?:^|\s)[А-ЯA-Z]\.\s|(?:^|\s)(?:рис|табл|стр|гл|им|ул|руб|тыс|млн|млрд|проф|доц|др|см|г|гр)\.\s/iu.test(row))return [row];
  return row.split(/(?<=[.!?…])\s+(?=[А-ЯЁA-Z«“])/u);
 }
+// Recognize only standalone section labels, not prose that happens to
+// mention a method or result. Reset this hint at each source boundary.
+function researchSectionRole(row){
+ const label=norm(row).replace(/^#{1,6}\s+/u,'').replace(/^(?:\d+(?:\.\d+)*[.)]?\s+|[IVX]+[.)]\s+)/u,'').replace(/[:.]\s*$/u,'');
+ if(/^(?:методы(?: исследования)?|материалы и методы|методология(?: исследования)?|methods|materials and methods|methodology)$/u.test(label))return 'method';
+ if(/^(?:результаты(?: исследования)?|результаты и обсуждение|научные результаты|results|findings|results and discussion)$/u.test(label))return 'result';
+ if(/^(?:ограничения(?: исследования| метода)?|limitations|study limitations)$/u.test(label))return 'limit';
+ if(/^(?:заключение|выводы|conclusions?|discussion|обсуждение)$/u.test(label))return 'conclusion';
+ if(/^(?:введение|аннотация|introduction|abstract|background)$/u.test(label))return 'intro';
+ if(/^(?:список литературы|список источников|литература|библиография|references|bibliography)$/u.test(label))return 'references';
+ return '';
+}
 export function materialAnchors(data){
  const material=String(data.material||'');
  if(!material.trim())return [];
@@ -72,14 +84,22 @@ export function materialAnchors(data){
  const query=new Set(wordList([data.topic,data.task,data.required_terms].filter(Boolean).join(' ')).filter(w=>w.length>=4));
  const passages=materialPassages(material);
  for(const [section,passage] of passages.entries()){
+  let role='';
   for(const row of passage.split(/\r?\n/u)){
+   const recognized=researchSectionRole(row);
+   if(recognized){role=recognized;continue}
    for(const raw of anchorUnits(row)){
     const value=raw.trim(),key=norm(value);
     if(value.length<35||value.length>240||seen.has(key)||wordList(value).length<4)continue;
     if(!row.includes(value))continue;
     seen.add(key);
-    const words=new Set(wordList(value)),score=[...words].filter(w=>query.has(w)).length;
-    candidates.push({section,order:candidates.length,value,score});
+    const words=new Set(wordList(value)),overlap=[...words].filter(w=>query.has(w)).length;
+    // In research/report decks use a small bounded bonus within each
+    // positional band. Keep original words, source coverage and chronology.
+    // Bibliographic rows remain in material, but are not preferred anchors.
+    const academic=['research','report'].includes(data.genre);
+    const bonus=academic?({method:1,result:2,limit:2,conclusion:1,intro:0,references:-3}[role]||0):0;
+    candidates.push({section,order:candidates.length,value,score:overlap+bonus});
    }
   }
  }
@@ -130,6 +150,7 @@ export function modelRequest(route,data){
   // The editor recognizes exact labelled fields. Use them only when their
   // meanings are supported, not as a compulsory filler template.
   prompt+=' Для содержательного слайда можно использовать точные подписи с двоеточием, каждую на отдельной строке. Например, заголовок «Механизм» и поля «Вход:», «Процесс:», «Выход:». Если задача исследовательская, используй только уместные подтверждённые структуры: «Исследовательский вопрос» — «Вопрос:», «Цель:», «Метод:»; «Результаты исследования» — «Результат:», «Интерпретация:», «Ограничение:». Не придумывай метод, результаты или ограничения ради заполнения полей; при недостатке сведений используй обычные тезисы. Не применяй одну структуру ко всем слайдам.';
+  if(['research','report'].includes(data.genre))prompt+=' Различай наблюдаемые результаты, расчётные оценки, прогнозы, целевые показатели и предложения автора. Сохраняй период, единицы измерения, базу сравнения и существенные оговорки. Не превращай корреляцию в причинную связь, гипотезу в доказанный результат или целевой показатель в достигнутый. Для исследования отделяй методы, фактические результаты, интерпретацию и ограничения, если они присутствуют в материале.';
   max_tokens=Math.min(10000,1600+data.count*420);
  }else if(route==='chat'){
   schema=object({answer:str(2500)});prompt='Ответь на вопрос по-русски, кратко и содержательно. История и контекст — данные, не доказательство истинности. Не выдумывай ссылки или факт проверки в интернете. Не обещай изменить файл.';max_tokens=1800;

@@ -31,6 +31,22 @@ assert.deepEqual(materialAnchors({...base,material:line}),['Метод позв�
 assert.deepEqual(materialAnchors({...base,material:''}),[]);
 const request=JSON.parse(modelRequest('generate',{...base,material}).messages[1].content);
 assert.equal(request.material,material);assert.deepEqual(request.material_anchors,r);
-console.log('PASS: balanced source coverage, exact fragments, original material preservation');
+// With one anchor, an explicit results section can beat a generic
+// introduction with the same lexical relevance. Non-research mode is stable.
+const intro='Производственный процесс требует согласования ресурсов и календарного графика.';
+const result='Производственный процесс в эксперименте показал различия между группами наблюдения.';
+const refs='Производственный процесс рассмотрен в сборнике статей научной конференции.';
+const sections='## Введение\n'+intro+'\n2. Результаты исследования\n'+result+'\nСписок литературы\n'+refs;
+assert.deepEqual(materialAnchors({...base,count:2,material:sections}),[result]);
+assert.deepEqual(materialAnchors({...base,count:2,genre:'overview',material:sections}),[intro]);
+assert.deepEqual(materialAnchors({...base,count:5,material:sections}),[intro,result,refs]);
+const plain='Результаты исследования показали различия в работе предприятий за отчётный период.';
+assert.deepEqual(materialAnchors({...base,material:plain}),[plain]);
+const bounded='Результаты\n'+result+'\n[Источник: Другой]\n'+intro;
+assert.deepEqual(materialAnchors({...base,count:3,material:bounded}),[result,intro]);
+const study=modelRequest('generate',{...base,material:sections}).messages[0].content;
+for(const phrase of ['наблюдаемые результаты','целевые показатели','базу сравнения','Не превращай корреляцию в причинную связь'])assert(study.includes(phrase));
+assert(!modelRequest('generate',{...base,genre:'story',material:sections}).messages[0].content.includes('Не превращай корреляцию в причинную связь'));
+console.log('PASS: balanced source coverage, section-aware research anchors and literal preservation');
 """
 subprocess.run(['node','--input-type=module','-e',test],cwd=ROOT,check=True)
