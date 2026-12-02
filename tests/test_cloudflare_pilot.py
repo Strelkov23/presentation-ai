@@ -214,6 +214,15 @@ for(const count of [5,10,15,20]){
   assert.equal(res.slides[count-1].notes,slides[count-1].notes);
  }
  assert.equal(checkedOutput('generate',requestData,{response:full.slice(0,-2)}).slides.length,count);
+ const bare=JSON.stringify(slides);
+ for(const finish_reason of ['length','stop']){
+  const recovered=checkedOutput('generate',requestData,{response:bare.slice(0,-1),finish_reason});
+  assert.equal(recovered.slides.length,count);
+  assert.equal(recovered.slides.at(-1).notes,slides.at(-1).notes);
+ }
+ for(const text of [bare.slice(0,-2),bare.slice(0,-10),JSON.stringify(slides.slice(0,-1)).slice(0,-1)]){
+  assert.throws(()=>checkedOutput('generate',requestData,{response:text,finish_reason:'length'}),/ограничения длины/);
+ }
  for(const text of [full.slice(0,-3),full.slice(0,-10),JSON.stringify({slides:slides.slice(0,-1)}).slice(0,-2),JSON.stringify({slides,extra:true}).slice(0,-1)]){
   assert.throws(()=>checkedOutput('generate',requestData,{response:text,finish_reason:'length'}),/ограничения длины/);
  }
