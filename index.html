@@ -1527,7 +1527,23 @@ const workspace=document.querySelector('.workspace'),focus=E('button','','Фок
  const mobileNav=E('nav','mobile-editor-nav');mobileNav.setAttribute('aria-label','Разделы редактора');
  const canvas=workspace.querySelector('main'),slides=workspace.querySelector('.left'),tools=workspace.querySelector('.toolpanel'),props=workspace.querySelector('.right');
  canvas.id='editorCanvas';canvas.setAttribute('aria-label','Редактор слайда');slides.id='editorSlides';slides.setAttribute('aria-label','Слайды презентации');
- function jump(panel,focusPanel=false){if(!narrow())return;if(focusPanel){panel.tabIndex=-1;panel.focus({preventScroll:true})}panel.scrollIntoView({block:'start',behavior:'auto'})}
+ const mobileAreas=new Map([[canvas,'canvas'],[slides,'slides'],[props,'properties'],[tools,'tools']]);
+ function mobileArea(panel){
+  if(!document.body.classList.contains('public-studio'))return;
+  const area=mobileAreas.get(panel);if(!area)return;
+  workspace.dataset.mobileArea=area;
+  for(const [id,p] of [['mobileCanvas',canvas],['mobileSlides',slides],['mobileProps',props],['mobileDesign',tools]]){
+   const button=$(id);if(button)button.setAttribute('aria-pressed',String(p===panel));
+  }
+ }
+ function jump(panel,focusPanel=false){
+  if(!narrow())return;
+  mobileArea(panel);
+  if(focusPanel){panel.tabIndex=-1;panel.focus({preventScroll:true})}
+  panel.scrollIntoView({block:'start',behavior:'auto'});
+ }
+ window.mobileEditorJump=jump;
+ window.initializeMobileEditor=()=>mobileArea(canvas);
  function navButton(label,id,action){const b=E('button','',label);b.type='button';b.id=id;b.onclick=action;return b}
  mobileNav.append(navButton('Холст','mobileCanvas',()=>jump(canvas,true)),navButton('Слайды','mobileSlides',()=>jump(slides,true)),navButton('Свойства','mobileProps',()=>{
   workspace.classList.remove('props-closed','studio-mode','layers-only');jump(props,true);
@@ -1535,7 +1551,7 @@ const workspace=document.querySelector('.workspace'),focus=E('button','','Фок
   workspace.classList.remove('studio-mode');document.querySelector('[data-tool="design"]').click();jump(tools,true);
  }));
  for(const [id,panel] of [['mobileCanvas',canvas],['mobileSlides',slides],['mobileProps',props],['mobileDesign',tools]])mobileNav.querySelector('#'+id).setAttribute('aria-controls',panel.id);
- canvas.prepend(mobileNav);
+ workspace.insertBefore(mobileNav,canvas);
  for(const [panel,id] of [[slides,'mobileBackSlides'],[tools,'mobileBackTools'],[props,'mobileBackProps']]){
   const back=navButton('← К холсту',id,()=>jump(canvas,true));back.className='mobile-editor-back';panel.prepend(back);
  }
@@ -1545,6 +1561,19 @@ const workspace=document.querySelector('.workspace'),focus=E('button','','Фок
  for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>{if(['design','elements','text','upload'].includes(b.dataset.tool))jump(tools)});
  $('toggleProps').addEventListener('click',()=>{if(!workspace.classList.contains('props-closed'))jump(props)});
  for(const id of ['closeTools','closeProps'])$(id).addEventListener('click',()=>jump(canvas));
+ // Opening a thumbnail returns to the canvas, while checkbox/batch
+ // selection remains in the slide browser.
+ slides.addEventListener('click',e=>{
+  if(e.target.closest('.thumb')&&!e.target.closest('input,label'))jump(canvas,true);
+ });
+ for(const b of document.querySelectorAll('[data-add],[data-text-preset]'))b.addEventListener('click',()=>jump(canvas));
+ const narrowScreen=matchMedia('(max-width:850px)');
+ narrowScreen.addEventListener('change',e=>{if(e.matches)mobileArea(canvas)});
+ new MutationObserver(()=>{
+  if(!narrow()||!document.body.classList.contains('public-studio'))return;
+  const area=workspace.dataset.mobileArea;
+  if(area==='properties'&&workspace.classList.contains('props-closed')||area==='tools'&&workspace.classList.contains('tools-closed')||workspace.classList.contains('studio-mode'))mobileArea(canvas);
+ }).observe(workspace,{attributes:true,attributeFilter:['class']});
 const note=document.querySelector('.note'),head=E('div','studio-note-head'),noteLabel=note.querySelector('label'),noteBtn=E('button','','Свернуть');noteBtn.type='button';noteBtn.id='notesToggle';noteBtn.setAttribute('aria-expanded','true');noteBtn.setAttribute('aria-controls','notes');head.append(noteLabel,noteBtn);note.prepend(head);noteBtn.onclick=()=>{const closed=note.classList.toggle('studio-notes-closed');noteBtn.setAttribute('aria-expanded',String(!closed));noteBtn.textContent=closed?'Развернуть':'Свернуть'};
 })();
 </script>
@@ -1555,6 +1584,16 @@ const note=document.querySelector('.note'),head=E('div','studio-note-head'),note
  .mobile-editor-nav button,.mobile-editor-back{font-size:12px;min-height:38px;min-width:0;padding:5px;overflow-wrap:anywhere}
  .mobile-editor-back{display:block;width:100%;margin-bottom:8px}
  .workspace main,.workspace .left,.workspace .toolpanel,.workspace .right{scroll-margin-top:12px;min-width:0}
+ .workspace > .mobile-editor-nav{order:1;padding:6px 9px;position:sticky;top:0;background:var(--base);z-index:8;margin:0}
+ .mobile-editor-nav button[aria-pressed=true]{background:#eeeaff;color:#5540bd;border-color:#bbaaf0;font-weight:700}
+ .public-studio .workspace[data-mobile-area]:not([data-mobile-area=canvas]) main,
+ .public-studio .workspace[data-mobile-area]:not([data-mobile-area=slides]) .left,
+ .public-studio .workspace[data-mobile-area]:not([data-mobile-area=tools]) .toolpanel,
+ .public-studio .workspace[data-mobile-area]:not([data-mobile-area=properties]) .right{display:none!important}
+ .public-studio .workspace[data-mobile-area=canvas] main{order:2}
+ .public-studio .workspace[data-mobile-area=slides] .left{order:2}
+ .public-studio .workspace[data-mobile-area=tools] .toolpanel{order:2}
+ .public-studio .workspace[data-mobile-area=properties] .right{order:2}
 }
 @media print{.mobile-editor-nav,.mobile-editor-back{display:none!important}}
 </style>
@@ -1580,7 +1619,7 @@ quick.onclick=()=>{
  if(slide().layout!=='free')return;
  if(quick.getAttribute('aria-expanded')==='true'){workspace.classList.add('props-closed');workspace.classList.remove('layers-only');return}
  workspace.classList.remove('props-closed','studio-mode');workspace.classList.add('layers-only');panel.open=true;
- if(innerWidth<=850)right.scrollIntoView({block:'start'});
+ if(innerWidth<=850)window.mobileEditorJump?.(right,true);
 };
 back.onclick=()=>{workspace.classList.remove('layers-only');right.scrollTop=0};
 new MutationObserver(syncLayerMode).observe(workspace,{attributes:true,attributeFilter:['class']});
@@ -1797,7 +1836,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
  for(const [control,key] of [[font,'fontFace'],[size,'font'],[align,'align']])control.onchange=()=>edit(key,control.value,true);
  for(const [control,key] of [[bold,'bold'],[italic,'italic'],[underline,'underline']])control.onclick=()=>edit(key,!shown?.item?.[key],true);
  color.onchange=()=>edit('color',color.value);opacity.onchange=()=>edit('opacity',opacity.value);
- more.onclick=()=>{if(selectedItems())document.querySelector('.workspace').classList.remove('props-closed','studio-mode','layers-only')};
+ more.onclick=()=>{if(selectedItems()){document.querySelector('.workspace').classList.remove('props-closed','studio-mode','layers-only');window.mobileEditorJump?.(document.querySelector('.right'),true)}};
  // Synchronize after all existing selection, lock and layer logic.
  const original=syncFree;syncFree=function(){original();syncContext()};
  window.refreshContextTools=syncContext;
@@ -2142,7 +2181,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   by('generate').addEventListener('click',refreshLivePreview);
   dialog.querySelector(':scope > p').textContent='Введите название или исходный текст. Остальное подберёт ИИ. Дополнительные параметры — по желанию.';
   by('runtimeOpen').textContent='Статус ИИ';
-  compactEditor();organizeWorkspace();window.refreshContextTools?.();window.refreshStudioLayers?.();window.refreshGroupResizeFrame?.();
+  compactEditor();organizeWorkspace();window.initializeMobileEditor?.();window.refreshContextTools?.();window.refreshStudioLayers?.();window.refreshGroupResizeFrame?.();
   if(innerWidth>=851){document.querySelector('.workspace').classList.add('props-closed');const notes=by('notesToggle');if(notes?.getAttribute('aria-expanded')==='true')notes.click()}
  }
  window.simplifyPublicStudio=simplifyPublicStudio;

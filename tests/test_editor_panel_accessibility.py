@@ -34,13 +34,28 @@ with sync_playwright() as pw:
     p.click('#closeProps')
     assert p.locator('#toggleProps').evaluate('(el)=>document.activeElement===el')
     p.set_viewport_size({'width':390,'height':850})
+    assert p.locator('#mobileCanvas').get_attribute('aria-pressed')=='true'
+    assert p.locator('#editorSlides').is_hidden()
     p.click('#mobileSlides')
+    assert p.locator('#editorCanvas').is_hidden()
+    assert p.locator('#mobileSlides').get_attribute('aria-pressed')=='true'
     assert p.locator('#editorSlides').evaluate('(el)=>document.activeElement===el')
     p.click('#mobileBackSlides')
     assert p.locator('#editorCanvas').evaluate('(el)=>document.activeElement===el')
     p.click('#mobileProps')
     assert p.locator('#editorProperties').evaluate('(el)=>document.activeElement===el')
+    assert p.locator('#editorCanvas').is_hidden()
+    assert p.locator('#mobileProps').get_attribute('aria-pressed')=='true'
+    p.click('#mobileDesign')
+    assert p.locator('#toolpanel').is_visible()
+    assert p.locator('#editorProperties').is_hidden()
+    p.click('#mobileBackTools')
+    assert p.locator('#editorCanvas').is_visible()
+    assert p.locator('#toolpanel').is_hidden()
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+    p.set_viewport_size({'width':1440,'height':900})
+    assert p.locator('#editorSlides').is_visible()
+    assert p.locator('#editorCanvas').is_visible()
     assert not errors,errors
     browser.close()
     print('PASS: keyboard navigation, panel state, focus restoration and mobile transitions')
