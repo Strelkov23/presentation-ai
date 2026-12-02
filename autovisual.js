@@ -46,6 +46,20 @@ function comparableMetrics(heading,items){
  if(bars.some(b=>b.width>0&&b.width*40<.2))return null;
  return {zero,bars};
 }
+// An explicit composition of percentages must be complete before a
+// 100%-scale chart is offered. Never normalize incomplete or rounded totals.
+function completeShares(heading,items){
+ if(!/^(?:\d+(?:\.\d+)*\.?\s+)?(?:структура|доли|распределение|composition|shares|distribution)(?:\s|[:.—–-]|$)/iu.test(heading.trim())||
+    !Array.isArray(items)||items.length<2||items.length>6)return null;
+ const values=items.map(({value})=>{
+  const m=value.match(/^(\d+(?:[.,]\d+)?)\s*%$/u);
+  return m?chartNumber(m[1]):null;
+ });
+ if(values.some(v=>v===null||!Number.isFinite(v)||v<0||v>100)||
+    Math.abs(values.reduce((sum,v)=>sum+v,0)-100)>1e-8||
+    values.some(v=>v>0&&v/100*40<.2))return null;
+ return {zero:0,bars:values.map(v=>({start:0,width:v/100})),shares:true};
+}
 // Strict rectangular comparison matrix. No inferred headings, scores or weights.
 function comparisonMatrix(s){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim()||s.heading.length>85)return null;
@@ -84,6 +98,15 @@ function classify(s){
   if(comparison)return {type:'metrics',name:'Динамика по годам',rows,items:annual,comparison,annual:true};
  }
  const items=labelledRows(rows);
+ if(items&&items.every(v=>v.label.length<=26&&v.value.length<=34&&metricValue(v.value))){
+  const shares=completeShares(s.heading,items);
+  if(shares)return {type:'metrics',name:'Структура в процентах',rows,items,comparison:shares,shares:true};
+  // Five or six categories use the same common baseline as annual data.
+  if(rows.length>4){
+   const comparison=comparableMetrics(s.heading,items);
+   if(comparison)return {type:'metrics',name:'Сравнение показателей',rows,items,comparison,dense:true};
+  }
+ }
  // A membership diagram requires an explicit composition heading. No arrows,
  // implied reporting lines, ranking or causal links between components.
  const membership=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:структура|состав|компоненты|элементы|structure|composition|components)(?:\s|[:.—–-]|$)/iu.test(heading.trim());
@@ -144,6 +167,12 @@ function build(s,info,t,style='adaptive'){
    if(b.width>0)put('rect',trackX+b.start*trackW,y+h*.32,b.width*trackW,h*.36,accent,'',24,false,g);
    txt(v.value,77,y,17,h,21,true,g,titleColor,17);
   });
+  // For a complete percentage composition show the actual full scale;
+  // axis labels describe the chart, not additional observations.
+  if(info.shares){
+   txt('0%',trackX,27.8,12,4,12,false,'',titleColor,10);
+   txt('100%',trackX+trackW-9,27.8,12,4,12,false,'',titleColor,10);
+  }
   // An editable reference line at zero, including signed data.
   put('rect',Math.max(trackX,Math.min(trackX+trackW-.2,zero-.1)),32,.2,53,titleColor);
  }else if(info.type==='structure'&&!classic){
@@ -283,6 +312,8 @@ function fits(s){const host=E('div','designMeasure');host.setAttribute('aria-hid
 function visualStyleChoices(info){
  // Dense annual series need a common zero axis and enough room for every
  // value. Keep a plain text fallback, not a crowded decorative card grid.
+ if(info.shares)return [['bars','Структура · шкала 0–100%'],['classic','Список исходных долей']];
+ if(info.dense)return [['bars','Сравнение · полосы от нуля'],['columns','Сравнение · столбцы от нуля'],['classic','Список исходных значений']];
  if(info.annual&&info.rows.length>4)return [['bars','Динамика · полосы от нуля'],['columns','Динамика · столбцы от нуля'],['classic','Список исходных значений']];
  const extra={structure:[['rows','Вертикальная схема состава']],metrics:[['rows','Показатели по строкам']],labelled:[['rows','Горизонтальные смысловые блоки']],cards:[['rows',info.rows.length>4?'Две колонки':'Широкие строки']],timeline:[['horizontal','Горизонтальная хронология']],process:[['vertical','Вертикальная последовательность']]};
  return [...(info.comparison?[['bars','Сравнение · полосы от нуля'],['columns','Сравнение · столбцы от нуля']]:[]),['adaptive','Адаптивная композиция'],...(extra[info.type]||[]),['classic','Классическая композиция']];

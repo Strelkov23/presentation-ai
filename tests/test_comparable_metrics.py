@@ -61,6 +61,38 @@ for(const [heading,body] of [
  ['Динамика','9999: 100 кг\n10000: 120 кг']
 ])assert(!infoOf(heading,body)?.comparison);
 assert.equal(infoOf('Динамика','2020: 12,5 %\n2022: 25 %').comparison.bars[0].width,.5);
-console.log('PASS: exact proportional bars, zero baseline, literal labels, safe fallback');
+const sharesSource={...source,heading:'Структура выпуска',body:'Промышленность: 50 %\nСельское хозяйство: 25 %\nУслуги: 25 %'};
+const shares=api.classify(sharesSource);
+assert(shares.shares&&shares.comparison.shares);
+assert.deepEqual(shares.comparison.bars.map(b=>b.width),[.5,.25,.25]);
+const shareDeck=api.build(sharesSource,shares,theme,'bars');
+assert(shareDeck);
+assert.deepEqual(shareDeck.elements.filter(e=>e.kind==='rect'&&e.color===theme.ac&&e.group).map(e=>e.w),[20,10,10]);
+assert(shareDeck.elements.some(e=>e.kind==='text'&&e.text==='100%'));
+assert(shareDeck.elements.some(e=>e.kind==='text'&&e.text==='0%'));
+assert(['heading','body','notes','source','kicker'].every(k=>shareDeck[k]===sharesSource[k]));
+assert(shares.items.every(item=>shareDeck.elements.some(e=>e.text===item.label)&&shareDeck.elements.some(e=>e.text===item.value)));
+assert(infoOf('Доли','А: 33,3 %\nБ: 33,3 %\nВ: 33,4 %').shares);
+assert(infoOf('Распределение','А: 0 %\nБ: 100 %').shares);
+for(const [heading,body] of [
+ ['Структура','А: 33,3 %\nБ: 33,3 %\nВ: 33,3 %'],
+ ['Структура','А: 40 %\nБ: 50 %'],
+ ['Доли','А: 110 %\nБ: −10 %'],
+ ['Доли','А: 50 %\nБ: 50 кг'],
+ ['Структура','А: 0,1 %\nБ: 99,9 %'],
+ ['Показатели','А: 50 %\nБ: 50 %'],
+ ['Доли','А: около 50 %\nБ: 50 %']
+])assert(!infoOf(heading,body)?.shares);
+const sixSource={...source,heading:'Сравнение регионов',body:'А: 12 кг\nБ: 24 кг\nВ: 36 кг\nГ: 48 кг\nД: 60 кг\nЕ: 72 кг'};
+const six=api.classify(sixSource);
+assert(six.dense&&six.comparison&&six.items.length===6);
+assert.equal(six.comparison.bars.at(-1).width,1);
+for(const style of ['bars','columns','classic']){
+ const out=api.build(sixSource,six,theme,style);
+ assert(out&&out.body===sixSource.body);
+ assert(six.items.every(item=>out.elements.some(e=>e.text===item.label+' '+item.value)||out.elements.some(e=>e.text===item.label)&&out.elements.some(e=>e.text===item.value)));
+}
+assert(!infoOf('Сравнение регионов',sixSource.body.replace('72 кг','72 т'))?.comparison);
+console.log('PASS: exact proportional bars, full-scale shares, dense comparisons and safe fallback');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)
