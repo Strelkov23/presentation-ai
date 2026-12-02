@@ -386,7 +386,16 @@
  // A factual answer to a short question needs no fragile output schema.
  // Headings come from the question; they do not assert facts that the model
  // did not produce. Accept only complete prose and retain the original answer.
- function compactQuestion(topic,index,count,genre='auto'){
+// Narrow, explicit title cues only. A subject name alone is not a genre.
+function titleIntent(topic){
+ const v=String(topic||'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
+ if(/^(?:сравнени[ея]|сопоставлени[ея]|сравнительный анализ|comparison|compare)(?:\s|[:.—–-]|$)/u.test(v))return 'comparison';
+ if(/^(?:как (?:работает|устроен[аоы]?|действует)|механизм|принцип работы|how (?:does|do)|how it works)(?:\s|[:.—–-]|$)/u.test(v))return 'mechanism';
+ if(/^(?:как (?:создать|настроить|использовать|составить|построить|подготовить)|пошаговое руководство|инструкция по|how to)(?:\s|[:.—–-]|$)/u.test(v))return 'tutorial';
+ if(/^(?:история|хронология|эволюция|history of|chronology of)(?:\s|[:.—–-]|$)/u.test(v))return 'history';
+ return '';
+}
+ function compactQuestion(topic,index,count,genre='auto',titleOnly=false){
   const banks={
    learning:['Что означает','Как это работает','Почему это важно','Как применить на практике','Какие ошибки встречаются'],
    story:['С чего началось','Что происходило','Почему это важно','Каковы последствия'],
@@ -396,7 +405,14 @@
    report:['Что рассматривается','Как устроен процесс','Какие факторы влияют','Какие ограничения важны']
   };
   if(index===count-1)return {heading:'Выводы: '+topic.slice(0,85),question:'Какие главные выводы можно сделать по теме «'+topic+'»?'};
-  const roles=banks[genre]||['Что это такое','Как это работает','Почему это важно','Какие есть ограничения','Как применяется на практике','Как развивалась тема','Какие факторы влияют','Чем отличается от других подходов'];
+  const intent=titleOnly&&genre==='auto'?titleIntent(topic):'';
+  const focused={
+   comparison:['Что сравнивается','По каким критериям сравнивать','В чём сходства и различия','Когда уместен каждый подход','Какие есть ограничения','Как проверить сопоставимость','Какие предпосылки влияют','Что нельзя заключить без данных'],
+   mechanism:['Из каких частей состоит','Как действует механизм','Какие связи существенны','Какие условия необходимы','Какие есть ограничения','Как проверяется результат','Что меняет работу механизма','Где применяется механизм'],
+   tutorial:banks.tutorial,
+   history:['С чего началось','Какие этапы выделяются','Какие изменения произошли','Какие условия влияли','Каковы последствия','Какие источники нужны для проверки']
+  };
+  const roles=focused[intent]||banks[genre]||['Что это такое','Как это работает','Почему это важно','Какие есть ограничения','Как применяется на практике','Как развивалась тема','Какие факторы влияют','Чем отличается от других подходов'];
   const role=roles[(index-1)%roles.length],cycle=Math.floor((index-1)/roles.length);
   const title=cycle?role+' · аспект '+(cycle+1):role;
   const direct={
@@ -455,7 +471,7 @@
    const previous=slides.slice(1).map(s=>s.heading.slice(0,80));
    const stage=i===1?'Определение и значение темы':i===count-1?'Содержательный вывод':'Новый аспект темы, конкретный механизм или пример';
    const data={topic,stage,audience:request.audience||'',task:request.task||'',genre:request.genre||'auto',remaining_terms:remaining,previous,material:parts[i-1]};
-   const question=compactQuestion(topic,i,count,data.genre);
+   const question=compactQuestion(topic,i,count,data.genre,!String(request.material||'').trim()&&!String(request.task||'').trim());
    for(let retry=0;retry<2;retry++){
     if(!active())throw Error('Создание отменено.');
     progress('Создание слайда '+(i+1)+' из '+count+(retry?' · уточнение':'')+'…');

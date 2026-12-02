@@ -11,6 +11,18 @@ const ai=PresentationBrowserAI;
  const q=ai.compactQuestion('Госплан',1,5);
  const prose='Госплан занимался согласованием хозяйственных задач. Он сопоставлял потребности с доступными ресурсами.';
  assert.equal(q.question,'Что такое Госплан?');
+ for(const [topic,expected] of [
+  ['Сравнение моделей','Что сравнивается'],
+  ['Как работает Госплан','Из каких частей состоит'],
+  ['Как составить баланс','Что нужно знать'],
+  ['История Госплана','С чего началось']
+ ]){
+  assert(ai.compactQuestion(topic,1,5,'auto',true).heading.startsWith(expected));
+  assert(ai.compactQuestion(topic,1,5,'auto',false).heading.startsWith('Что это такое'));
+ }
+ assert(ai.compactQuestion('Сравнение моделей',1,5,'learning',true).heading.startsWith('Что означает'));
+ assert(ai.compactQuestion('Сравнение моделей',4,5,'auto',true).heading.startsWith('Выводы'));
+ assert.equal(new Set(Array.from({length:19},(_,i)=>ai.compactQuestion('Сравнение моделей',i+1,20,'auto',true).heading)).size,19);
  const s=ai.parseCompactProse(prose,q,'Госплан');
  assert.equal(ai.parseCompactProse('Конечно! '+prose,q,'Госплан').body,prose);
  assert.equal(s.body,prose);assert.equal(s.heading,q.heading);assert.equal(s.source,'');

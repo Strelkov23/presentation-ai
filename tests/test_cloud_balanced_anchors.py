@@ -4,7 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 test=r"""
 import assert from 'node:assert/strict';
-import {materialAnchors,modelRequest} from './deployment/cloudflare/worker.mjs';
+import {materialAnchors,modelRequest,titleOnlyGuidance} from './deployment/cloudflare/worker.mjs';
 const base={topic:'Производственный процесс',count:5,task:'',required_terms:'',genre:'research'};
 const short='Заключительный раздел фиксирует ограничения метода и перспективы его применения.';
 const mid='Отдельный источник описывает условия сопоставления результатов исследования.';
@@ -47,6 +47,23 @@ assert.deepEqual(materialAnchors({...base,count:3,material:bounded}),[result,int
 const study=modelRequest('generate',{...base,material:sections}).messages[0].content;
 for(const phrase of ['наблюдаемые результаты','целевые показатели','базу сравнения','Не превращай корреляцию в причинную связь'])assert(study.includes(phrase));
 assert(!modelRequest('generate',{...base,genre:'story',material:sections}).messages[0].content.includes('Не превращай корреляцию в причинную связь'));
-console.log('PASS: balanced source coverage, section-aware research anchors and literal preservation');
+const only={...base,genre:'auto',topic:'Сравнение моделей планирования',material:'',task:''};
+assert(titleOnlyGuidance(only).includes('общим критериям'));
+assert(titleOnlyGuidance({...only,topic:'Как работает межотраслевой баланс'}).includes('состав, принцип действия'));
+assert(titleOnlyGuidance({...only,topic:'Как составить баланс'}).includes('последовательность действий'));
+assert(titleOnlyGuidance({...only,topic:'История Госплана'}).includes('ключевые этапы'));
+assert(titleOnlyGuidance({...only,topic:'Госплан'}).includes('предметно уместную'));
+assert(!titleOnlyGuidance({...only,genre:'creative'}).includes('общим критериям'));
+assert.equal(titleOnlyGuidance({...only,material:'Отчёт'}),'');
+assert.equal(titleOnlyGuidance({...only,task:'Подробный план'}),'');
+for(const count of [5,10,15,20]){
+ const req=modelRequest('generate',{...only,count});
+ assert(req.messages[0].content.includes(titleOnlyGuidance({...only,count})));
+ assert(req.messages[0].content.includes('вместо вымышленных значений'));
+ assert.equal(req.response_format.json_schema.properties.slides.minItems,count);
+ assert.equal(JSON.parse(req.messages[1].content).topic,only.topic);
+ assert.equal(JSON.parse(req.messages[1].content).genre,'auto');
+}
+console.log('PASS: balanced source coverage, section-aware research anchors and title-only guidance');
 """
 subprocess.run(['node','--input-type=module','-e',test],cwd=ROOT,check=True)
