@@ -25,6 +25,9 @@ const ai=PresentationBrowserAI;
  assert.equal(new Set(Array.from({length:19},(_,i)=>ai.compactQuestion('Сравнение моделей',i+1,20,'auto',true).heading)).size,19);
  const s=ai.parseCompactProse(prose,q,'Госплан');
  assert.equal(ai.parseCompactProse('Конечно! '+prose,q,'Госплан').body,prose);
+ assert.equal(ai.parseCompactProse(prose+' Г',q,'Госплан').body,prose);
+ assert.throws(()=>ai.parseCompactProse('Госплан занимался согласованием хозяйственных задач. Г',q,'Госплан'));
+ assert.throws(()=>ai.parseCompactProse(prose+' Но вывод зависит',q,'Госплан'));
  assert.equal(s.body,prose);assert.equal(s.heading,q.heading);assert.equal(s.source,'');
  for(const bad of ['Конечно! Вот ответ на ваш вопрос с использованием формата, который вы описали. **Слайд 1: Назначение.**','Вот два примерных предложения для слайда по теме Госплан.','В соответствии с форматом ответа приведём общие рекомендации по подготовке материала.','Госплан','Заполните текст слайда и раскройте тему.', '{"body":"тезисы"}','Вопрос: как это работает? Напишите ответ.','Планирование связывает потребности с ресурсами и помогает определить']){
   assert.throws(()=>ai.parseCompactProse(bad,q,'Госплан'));

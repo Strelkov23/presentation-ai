@@ -101,8 +101,13 @@ def check_editor(page):
     page.click('#chartInsert')
     geometry = page.locator('#stage .track div').evaluate_all(
         "bars=>bars.map(b=>[parseFloat(b.style.left),parseFloat(b.style.width)])")
-    assert geometry[0][0] == 0 and abs(geometry[0][1]+geometry[2][1]-100) < .01
-    assert geometry[1][1] == 0 and geometry[2][0] > 0
+    # The nice zero-inclusive axis rounds [-2.5, 5] outward to [-4, 6].
+    # The negative bar ends at the same zero where the positive bar starts.
+    expected_geometry = [(15, 25), (40, 0), (40, 50)]
+    assert len(geometry) == len(expected_geometry), geometry
+    for actual, expected in zip(geometry, expected_geometry):
+        assert all(abs(a - e) < .01 for a, e in zip(actual, expected)), geometry
+    assert abs(geometry[0][0] + geometry[0][1] - geometry[2][0]) < .01
     page.click('#audit')
     page.locator('#numberCheck summary').click()
     page.fill('#numberPassage', '[Страница 5]\nСевер: −2,5\nЦентр: 0\nЮг: −5')
@@ -120,6 +125,9 @@ def check_editor(page):
     assert any(getattr(shape,'text','')=='Ресурсы' for shape in slides[2].shapes)
     chart = next(shape.chart for shape in slides[3].shapes if shape.has_chart)
     assert list(chart.series[0].values) == [-2.5, 0, 5]
+    assert chart.value_axis.minimum_scale == -4
+    assert chart.value_axis.maximum_scale == 6
+    assert chart.value_axis.major_unit == 2
     with ZipFile(io.BytesIO(raw)) as archive:
         workbooks = [p for p in archive.namelist() if p.startswith('ppt/embeddings/') and p.endswith('.xlsx')]
         assert any([r[1] for r in list(load_workbook(io.BytesIO(archive.read(p))).active.values)[1:]] == [-2.5,0,5] for p in workbooks)

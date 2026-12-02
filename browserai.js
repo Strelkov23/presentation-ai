@@ -437,7 +437,13 @@ function titleIntent(topic){
   const rows=value.split(/\r?\n/u).map(s=>s.trim().replace(/^[-•]\s+/u,'')).filter(Boolean);
   if(!rows.length||rows.length>6||rows.some(s=>/^(?:вопрос|формат|задание|инструкция|пример ответа|план презентации)\s*:/iu.test(s)))throw Error('Модель повторила задание вместо ответа.');
   if(rows[0]===question.question||normalizeText(rows[0])===normalizeText(question.heading))rows.shift();
-  const body=rows.join('\n').trim();
+  let body=rows.join('\n').trim();
+  // Some tiny models stop just after starting the next sentence. Recover
+  // only a tiny trailing word fragment after two complete prose sentences.
+  // Never synthesize punctuation or recover a whole unfinished assertion.
+  const tail=body.match(/^([\s\S]*[.!?…])\s+[а-яё]{1,3}$/iu);
+  if(tail && (tail[1].match(/[.!?…](?=\s|$)/gu)||[]).length>=2 &&
+     tail[1].length>=45 && !/[\d:]\s*$/u.test(tail[1].slice(0,-1)))body=tail[1];
   if(body.length<45||body.length>350||!/[.!?…]["»”)]?$/u.test(body)||body.split(/\s+/u).length<7||!/[а-яё]/iu.test(body)||normalizeText(body)===normalizeText(topic))throw Error('Нужны законченные содержательные тезисы.');
   if(/^(?:напиши|опиши|ответь|вставьте|заполните|раскройте|текст слайда|содержимое|описание темы)(?:[.! :]|$)/iu.test(body))throw Error('Ответ содержит заготовку вместо объяснения.');
   return {layout:'body',heading:question.heading,body,notes:'',source:'',kicker:''};
