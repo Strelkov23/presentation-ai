@@ -40,6 +40,21 @@ with sync_playwright() as pw:
     }""")
     assert result['bank']==2 and result['count']==2 and result['normal']==0,result
     assert all(result[k] for k in ('disabled','intact','protected','distinct','unchanged','isolated','optOut','clean')),result
+    fit=page.evaluate(r"""()=>{
+      const api=PresentationTemplateGeometry,t=themes[0],source={...blank(),heading:'Сравнение моделей',
+        body:'Первый подход\nВторой подход предполагает согласование ресурсов и задач.',notes:'Доклад',source:'Учебный материал'};
+      const box=(x,y,w,h,font,bold=false)=>({x,y,w,h,font,bold,limit:500});
+      const heading=box(6,12,88,17,36,true);
+      const short={label:'tiny',heading,body:[box(6,35,3,3,22),box(50,35,3,3,22)]};
+      const good={label:'wide',heading,body:[box(6,35,42,45,24,true),box(52,35,42,45,28)]};
+      const before=JSON.stringify(source),rank=api.rankImportedLayouts(source,t,[short,good]);
+      const next=api.candidates(source,t,[short,good])[0]?.next;
+      const peers=next?.elements.filter(e=>e.kind==='text'&&lines(source.body).includes(e.text))||[];
+      return {rank:rank.map(v=>v.label),equal:peers.length===2&&peers[0].font===peers[1].font&&peers.every(e=>!e.bold),
+        intact:!!next&&isSafeVisualTransformation(source,next)&&next.body===source.body&&next.notes===source.notes,
+        unchanged:JSON.stringify(source)===before};
+    }""")
+    assert fit=={'rank':['wide'],'equal':True,'intact':True,'unchanged':True},fit
     page.evaluate("document.getElementById('genTemplateClear').click()")
     assert page.evaluate('PresentationTemplateGeometry.generationLayouts().length===0')
     browser.close()

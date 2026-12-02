@@ -283,23 +283,35 @@
   if(!values||values.some((v,i)=>v.length>slots[i].limit||v.length>500||v.length<(slots[i].minimum||0)))return null;
   return {slots,values};
  }
+ // Template V2 separates certified content limits from slide geometry.
+ // Follow that contract: estimate fit with the same renderer's typography,
+ // plus a modest reserve, rather than judging by example/demo text.
+ function measuredSlot(value,box,preferred,bold,theme,minimum){
+  const w=box.w*13.333333/100,h=box.h*7.5/100;
+  const exact=exportTextFit(value,w,h,preferred,theme.font,bold);
+  if(!exact.fits||!Number.isFinite(exact.size)||exact.size<minimum)return null;
+  const reserve=exportTextFit(value,w*.93,h*.93,preferred,theme.font,bold);
+  return {size:exact.size,reserve:reserve.fits?reserve.size:0};
+ }
  function rankImportedLayouts(source,theme,layouts){
   const out=[];
   for(const [index,template] of layouts.slice(0,80).entries()){
    const assigned=assignment(source,template);if(!assigned)continue;
    const {slots,values}=assigned,heading=template.heading;
-   const fits=(v,box,preferred,bold)=>exportTextSize(v,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
-   const titleSize=fits(source.heading,heading,Math.max(22,heading.font),true);
-   if(!Number.isFinite(titleSize)||titleSize<22)continue;
-   const sizes=slots.map((box,i)=>fits(values[i],box,Math.max(17,box.font),box.bold));
-   if(sizes.some(n=>!Number.isFinite(n)||n<16))continue;
+   const titleFit=measuredSlot(source.heading,heading,Math.max(22,heading.font),true,theme,22);
+   if(!titleFit)continue;
+   const bodyFits=slots.map((box,i)=>measuredSlot(values[i],box,Math.max(17,box.font),box.bold,theme,16));
+   if(bodyFits.some(v=>!v))continue;
+   const titleSize=titleFit.size,sizes=bodyFits.map(v=>v.size);
    const min=Math.min(...sizes),max=Math.max(...sizes),mean=sizes.reduce((a,b)=>a+b,0)/sizes.length;
+   const reservePenalty=bodyFits.reduce((n,v)=>n+Math.min(8,Math.max(0,v.size-v.reserve)),0)/bodyFits.length+
+    Math.min(8,Math.max(0,titleFit.size-titleFit.reserve))*.5;
    // Prefer readable body type and heading hierarchy to gratuitous size.
    // Avoid treating a long multiline body as one field when separate
    // certified fields can retain all rows at a similarly readable size.
    const combined=slots.length===1&&values[0].includes('\n');
    const cost=3*Math.max(0,22-min)+.35*Math.max(0,24-mean)+Math.max(0,max-min-5)+
-     2*Math.max(0,max+2-titleSize)+(combined?2:0)+Math.min(3,(template.ignored||0)*.15);
+     2*Math.max(0,max+2-titleSize)+(combined?2:0)+Math.min(3,(template.ignored||0)*.15)+reservePenalty;
    out.push({template,cost,index});
   }
   return out.sort((a,b)=>a.cost-b.cost||a.index-b.index).map(v=>v.template);
@@ -317,8 +329,8 @@
    let failed=false;
    function text(value,box,preferred,minimum,bold=false,align='left'){
     if(!value)return null;
-    const font=exportTextSize(value,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold);
-    if(font<minimum||value.length>500){failed=true;return null}
+    const fit=exportTextFit(value,box.w*13.333333/100,box.h*7.5/100,preferred,theme.font,bold),font=fit.size;
+    if(!fit.fits||!Number.isFinite(font)||font<minimum||value.length>500){failed=true;return null}
     const element={kind:'text',x:box.x,y:box.y,w:box.w,h:box.h,color:fg,text:value,font,bold,align,verticalAlign:box.verticalAlign||'mid'};
     elements.push(element);return element;
    }
@@ -326,8 +338,9 @@
    if(source.kicker)text(source.kicker,{x:6,y:2,w:88,h:5},14,10);
    const heading=text(source.heading,template.heading,Math.max(22,template.heading.font),22,true,template.heading.align);
    const bodyText=[],featured=template.builtin&&template.label.startsWith('Главный тезис и детали · ');
+   const comparison=/^(?:\d+(?:\.\d+)*\.?\s+)?(?:сравнени[ея]|сопоставлени[ея]|сравнительный анализ|comparison|compare)(?:\s|[:.—–-]|$)/iu.test(source.heading.trim());
    selected.forEach((v,i)=>{
-    if(!template.builtin){text(values[i],v,Math.max(17,v.font),16,v.bold,v.align);return}
+    if(!template.builtin){const element=text(values[i],v,Math.max(17,v.font),16,comparison?false:v.bold,v.align);if(element)bodyText.push(element);return}
     const accent=theme.ac,mode=template.decoration;
     const lead=featured&&i===0,bold=lead||v.bold;
     // Maintain hierarchy without shrinking any text below the readable floor.
@@ -350,7 +363,7 @@
    // Peer statements must have the same type scale, especially comparisons:
    // a shorter sentence must not look more important just because it fits.
    // Featured compositions intentionally keep the first statement distinct.
-   if(template.builtin&&bodyText.length>1){
+   if((template.builtin||comparison)&&bodyText.length>1){
     const peers=featured?bodyText.slice(1):bodyText;
     const peerSize=Math.min(...peers.map(v=>v.font),featured?Math.max(16,bodyText[0].font-2):Infinity);
     for(const element of peers)element.font=peerSize;
