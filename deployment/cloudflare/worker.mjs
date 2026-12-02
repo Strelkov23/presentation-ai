@@ -327,19 +327,22 @@ class OutputFailure extends Error{}
 const outputFailure=message=>{throw new OutputFailure(message)};
 const genericHeading=v=>/^(?:введение|основные тезисы|информация|слайд|часть)(?:\s*\d+)?$/u.test(norm(v));
 export function checkedOutput(route,data,raw){
- if(!isObject(raw)&&typeof raw!=='string')outputFailure('ИИ не вернул ответ. Повторите создание.');
+ if(!isObject(raw)&&typeof raw!=='string'&&!(route==='generate'&&Array.isArray(raw)))outputFailure('ИИ не вернул ответ. Повторите создание.');
  const lengthLimited=raw.finish_reason==='length'||raw.choices?.[0]?.finish_reason==='length';
  const lengthFailure=()=>outputFailure('Ответ ИИ достиг ограничения длины. Попробуйте создать меньше слайдов.');
  // Some inference adapters return JSON text directly rather than an envelope.
  const root=route==='generate'?'slides':route==='chat'?'answer':route==='revise-text'?'text':'revisions';
- let out=typeof raw==='string'?raw:raw.response??raw.choices?.[0]?.message?.content??(Object.hasOwn(raw,root)?raw:undefined);
+ let out=typeof raw==='string'||Array.isArray(raw)?raw:raw.response??raw.choices?.[0]?.message?.content??(Object.hasOwn(raw,root)?raw:undefined);
+ // Accept only an explicitly typed text content block from an adapter.
+ // Do not join fragments, tool calls or reasoning into model output.
+ if(route==='generate'&&Array.isArray(out)&&out.length===1&&isObject(out[0])&&out[0].type==='text'&&typeof out[0].text==='string'&&Object.keys(out[0]).every(k=>['type','text'].includes(k)))out=out[0].text;
  if(lengthLimited&&(route!=='generate'||typeof out!=='string'))lengthFailure();
  if(typeof out==='string'){
   if(out.length>100000)outputFailure('Ответ ИИ слишком велик. Попробуйте меньше слайдов.');
   // A single enclosing Markdown fence is formatting, not content.
   const fenced=out.trim().match(/^\x60{3}(?:json)?\s*\n?([\s\S]*?)\n?\s*\x60{3}$/iu);
   if(fenced)out=fenced[1];
-  const completeDeck=v=>isObject(v)&&Object.keys(v).length===1&&Array.isArray(v.slides)&&v.slides.length===data.count;
+  const completeDeck=v=>route==='generate'&&(Array.isArray(v)?v.length===data.count:isObject(v)&&Object.keys(v).length===1&&Array.isArray(v.slides)&&v.slides.length===data.count);
   try{out=JSON.parse(out)}catch{
    // Recover only final array/root delimiters, never truncated slide content.
    const prefix=out.trimEnd();let recovered=null;
@@ -353,6 +356,9 @@ export function checkedOutput(route,data,raw){
   if(lengthLimited&&!completeDeck(out))lengthFailure();
  }
  if(route==='generate'){
+  // A bare list is an unambiguous deck; all rows still pass the exact
+  // count, text, duplicate and literal-source checks below.
+  if(Array.isArray(out))out={slides:out};
   if(!isObject(out)||!Array.isArray(out.slides))outputFailure('ИИ не вернул список слайдов. Повторите создание.');
   if(out.slides.length!==data.count)outputFailure('ИИ вернул '+out.slides.length+' из '+data.count+' слайдов. Попробуйте меньше слайдов или повторите создание.');
   const headings=new Set(),bodies=new Set();

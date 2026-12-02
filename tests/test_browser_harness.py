@@ -19,6 +19,14 @@ class BrowserHarnessTest(unittest.TestCase):
                 self.assertNotIn('src=', result)
                 with self.assertRaises(ValueError):
                     h.editor_html({'missing.js':lambda s:s})
+    def test_hosted_default_and_explicit_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'index.html').write_text('<script src="hosted-config.js"></script>',encoding='utf-8')
+            (root/'hosted-config.js').write_text('enabled:true',encoding='utf-8')
+            with patch.object(h,'ROOT',root):
+                self.assertIn('enabled:false',h.editor_html())
+                self.assertIn('enabled:true',h.editor_html({'hosted-config.js':lambda s:s}))
     def test_invalid_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

@@ -196,6 +196,12 @@ assert.throws(()=>checkedOutput('generate',recoveryData,JSON.stringify({slides:f
 assert.throws(()=>checkedOutput('generate',recoveryData,{...ordinary,finish_reason:'length'}),/ограничения длины/);
 assert.throws(()=>checkedOutput('generate',recoveryData,{response:'{broken',slides:freshRows()}),/формат/);
 assert.equal(checkedOutput('chat',{},'{"answer":"Ответ"}').answer,'Ответ');
+const adapterRows=freshRows(),adapterJson=JSON.stringify({slides:adapterRows});
+for(const raw of [adapterRows,{response:adapterRows},JSON.stringify(adapterRows),{choices:[{message:{content:[{type:'text',text:adapterJson}]}}]},{response:[{type:'text',text:adapterJson}]},{response:JSON.stringify(adapterRows),finish_reason:'length'}]){
+ const deck=checkedOutput('generate',recoveryData,raw);assert.equal(deck.slides.length,5);assert.equal(deck.slides[1].body,adapterRows[1].body);
+}
+for(const raw of [adapterRows.slice(0,4),{response:[{type:'text',text:adapterJson},{type:'text',text:adapterJson}]},{response:[{type:'reasoning',text:adapterJson}]},{response:[{type:'text',text:adapterJson,extra:true}]},{response:[{type:'text',text:'{"slides":['}]}])assert.throws(()=>checkedOutput('generate',recoveryData,raw));
+assert.throws(()=>checkedOutput('chat',{},[{answer:'Ответ'}]));
 
 // Recover only complete slide objects, never unfinished text.
 for(const count of [5,10,15,20]){

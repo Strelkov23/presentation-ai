@@ -9,13 +9,15 @@ def editor_html(overrides=None):
     """Inline every declared local asset in document order; optional test-only transforms."""
     # Tests default to an offline, disabled hosted configuration even after a
     # public deployment. Cloud tests opt in explicitly via overrides.
-    overrides = {'hosted-config.js': lambda _: 'window.PRESENTATION_HOSTED_CONFIG=Object.freeze({enabled:false});', **(overrides or {})}
+    overrides = dict(overrides or {})
     html = (ROOT / 'index.html').read_text(encoding='utf-8')
     paths = SCRIPT.findall(html)
     if not paths or len(paths) != len(set(paths)):
         raise ValueError('Missing or repeated local scripts')
     if set(overrides) - set(paths):
         raise ValueError('Unknown script override')
+    if 'hosted-config.js' in paths:
+        overrides.setdefault('hosted-config.js', lambda _: 'window.PRESENTATION_HOSTED_CONFIG=Object.freeze({enabled:false});')
     def inline(match):
         name = match[1]
         path = (ROOT / name).resolve()
