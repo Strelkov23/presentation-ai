@@ -71,6 +71,9 @@ with sync_playwright() as pw:
     }""")
     p.click('#undo')
     assert p.evaluate('JSON.stringify(project)===originalDeck')
+    # Undo restores the deck, not transient multi-selection.
+    p.evaluate("document.getElementById('selectAllObjects').click()")
+    assert p.locator('#stage .groupSideResizeGrip').count()==4
     side=p.locator('#stage .groupSideResizeGrip[data-side=e]').bounding_box()
     art=p.locator('#stage .slide').bounding_box()
     assert side and art

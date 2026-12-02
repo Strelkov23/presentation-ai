@@ -19,6 +19,22 @@ class Response:
     def __exit__(self,*args):pass
     def read(self,n):return self.data[:n]
 
+class PublicResponse(Response):
+    headers={'Access-Control-Allow-Origin':m.EDITOR}
+
+class PublicFixture:
+    def __init__(self,data):
+        self.data=data
+        self.calls=[]
+    def open(self,request,timeout):
+        self.calls.append(request)
+        assert request.get_method()=='POST'
+        assert request.get_header('Origin')==m.EDITOR
+        assert request.get_header('Authorization') is None
+        assert request.full_url==ORIGIN+'/api/public/generate'
+        assert timeout==240
+        return PublicResponse(self.data)
+
 class Fixture:
     def __init__(self,responses):
         self.responses=list(responses)
@@ -56,6 +72,27 @@ class SmokeTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'revise-text: invalid result'):
                 m.smoke(ORIGIN,PASSWORD,fixture)
         self.assertEqual(fixture.calls,['generate','chat','revise-text'])
+    def test_public_title_only(self):
+        fixture=PublicFixture(self.responses()[0])
+        with patch.object(m,'verify_external',return_value=True) as verify:
+            result=m.smoke_public(ORIGIN,5,fixture)
+        verify.assert_called_once_with(ORIGIN,public_daily_calls=5,opener=fixture)
+        self.assertEqual(len(fixture.calls),1)
+        self.assertEqual(set(json.loads(fixture.calls[0].data)),{'topic','count','genre'})
+        self.assertEqual(result[0]['route'],'public-generate')
+    def test_public_disabled_or_unreachable_never_calls_model(self):
+        fixture=PublicFixture({})
+        for limit in (0,-1,21,True):
+            with self.assertRaises(ValueError):m.smoke_public(ORIGIN,limit,fixture)
+        with patch.object(m,'verify_external',side_effect=RuntimeError('Unavailable')):
+            with self.assertRaises(RuntimeError):m.smoke_public(ORIGIN,5,fixture)
+        self.assertEqual(fixture.calls,[])
+    def test_public_invalid_deck_no_retry(self):
+        fixture=PublicFixture({'slides':[]})
+        with patch.object(m,'verify_external',return_value=True):
+            with self.assertRaisesRegex(RuntimeError,'invalid deck'):
+                m.smoke_public(ORIGIN,5,fixture)
+        self.assertEqual(len(fixture.calls),1)
     def test_unprotected_site_never_calls_model(self):
         fixture=Fixture([])
         with patch.object(m,'verify',side_effect=RuntimeError('Pilot access is not protected')):

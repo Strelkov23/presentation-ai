@@ -25,6 +25,10 @@ on:
         description: 'Run real AI smoke test on configured private pilot (up to 5 model calls; may incur charges)'
         type: boolean
         default: false
+      public_smoke:
+        description: 'One real anonymous five-slide generation (uses public quota; may incur charges)'
+        type: boolean
+        default: false
       editor_pilot:
         description: 'Enable protected external GitHub Pages API (requires separate EDITOR_API_TOKEN secret)'
         type: boolean
@@ -166,7 +170,7 @@ jobs:
           path: public-config/
           if-no-files-found: error
   verify-existing:
-    if: github.event_name == 'workflow_dispatch' && inputs.verify_only && !inputs.deploy && !inputs.smoke && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only && !inputs.deploy && !inputs.smoke && !inputs.public_smoke && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     environment: cloud-pilot
@@ -204,4 +208,24 @@ jobs:
         env:
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           PILOT_PASSWORD: ${{ secrets.PILOT_PASSWORD }}
+        run: python deployment/cloudflare/smoke_pilot.py
+
+  public-smoke:
+    needs: [validate, deploy, smoke]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.public_smoke && inputs.public_daily_calls > 0 && !inputs.verify_only && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (needs.smoke.result == 'success' || needs.smoke.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: cloud-pilot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test real anonymous generation using title only
+        env:
+          PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
+          PUBLIC_SMOKE: 'true'
+          PUBLIC_DAILY_CALLS: ${{ inputs.public_daily_calls }}
         run: python deployment/cloudflare/smoke_pilot.py
