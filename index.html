@@ -732,28 +732,64 @@ for(const b of document.querySelectorAll('[data-align]'))b.onclick=()=>align(b.d
   slide().elements=next.elements;changed();notice('Размеры выровнены. Отмена — одним действием.');
  };
 
-function nearest(anchors,targets,tolerance,minDelta=-Infinity,maxDelta=Infinity){
+// Adapted from Presenton alignmentGuides.ts, Copyright 2025 presenton,
+// Apache-2.0; source commit 3794a5c7467a285d5f497849c7391bec663fc869.
+// https://github.com/presenton/presenton/blob/3794a5c7467a285d5f497849c7391bec663fc869/servers/nextjs/components/slide-editor/surface/alignmentGuides.ts
+// Full upstream license in autovisual.js. Adaptation: percentage coordinates,
+// bounded translations, screen-pixel thresholds and native group movement.
+function alignmentAnchors(b,axis){
+ const start=axis==='x'?b.l:b.t,end=axis==='x'?b.r:b.b;
+ return [{kind:'start',value:start},{kind:'center',value:(start+end)/2},{kind:'end',value:end}];
+}
+function alignmentTargets(boxes,axis){
+ return [...alignmentAnchors({l:0,t:0,r:100,b:100},axis).map(a=>({...a,stage:true})),
+  ...boxes.flatMap(box=>alignmentAnchors(box,axis).map(a=>({...a,box})))];
+}
+function nearestAlignment(box,axis,targets,tolerance,minDelta,maxDelta){
  let best=null;
- for(const a of anchors)for(const t of targets){
-  const d=t-a;if(d<minDelta-1e-8||d>maxDelta+1e-8)continue;
-  if(Math.abs(d)<=tolerance&&(!best||Math.abs(d)<Math.abs(best.d)))best={d,t};
+ const epsilon=.001;
+ for(const a of alignmentAnchors(box,axis))for(const t of targets){
+  if(t.stage?a.kind!==t.kind:(a.kind==='center'||t.kind==='center')&&a.kind!==t.kind)continue;
+  const d=t.value-a.value,dist=Math.abs(d);
+  if(d<minDelta-1e-8||d>maxDelta+1e-8||dist>tolerance)continue;
+  const priority=a.kind==='center'?(t.stage?0:1):a.kind===t.kind?2:3;
+  if(!best||dist<best.dist-epsilon||Math.abs(dist-best.dist)<=epsilon&&priority<best.priority)
+   best={d,dist,priority,t:t.value,stage:t.stage};
  }
  return best;
 }
-function guide(parent,axis,t){const g=E('div','guide-line '+(axis==='x'?'vertical':'horizontal'));g.style[axis==='x'?'left':'top']=t+'%';parent.append(g)}
+function alignmentExtent(candidate,box,targets,axis,pixels){
+ if(candidate.stage)return [0,100];
+ const peers=targets.filter(t=>t.box&&Math.abs(t.value-candidate.t)<=.001).map(t=>t.box);
+ const all=[box,...peers],pad=24/pixels*100;
+ return [Math.max(0,Math.min(...all.map(b=>axis==='x'?b.t:b.l))-pad),
+  Math.min(100,Math.max(...all.map(b=>axis==='x'?b.b:b.r))+pad)];
+}
+function guide(parent,axis,t,start=0,end=100){
+ const g=E('div','guide-line '+(axis==='x'?'vertical':'horizontal'));
+ g.style[axis==='x'?'left':'top']=t+'%';
+ g.style[axis==='x'?'top':'left']=start+'%';
+ g.style[axis==='x'?'bottom':'right']=(100-end)+'%';
+ g.setAttribute('aria-hidden','true');parent.append(g);
+}
 // Solve in slide coordinates, but use screen pixels to choose the dominant axis
 // and to keep the snapping threshold consistent at every zoom level.
 function dragGeometry(objects,others,px,py,width,height,{snap=true,axis=null}={}){
  if(!objects.length||objects.some(o=>o.locked||o.hidden)||![px,py,width,height].every(Number.isFinite)||width<=0||height<=0)return null;
- const b=bounds(objects),xs=[0,50,100],ys=[0,50,100];
- for(const o of others)if(!o.hidden&&(o.opacity??100)>0){xs.push(o.x,o.x+o.w/2,o.x+o.w);ys.push(o.y,o.y+o.h/2,o.y+o.h)}
+ const b=bounds(objects);
+ const boxes=others.filter(o=>!o.hidden&&(o.opacity??100)>0&&[o.x,o.y,o.w,o.h].every(Number.isFinite)&&o.w>0&&o.h>0).map(o=>bounds([o]));
+ const xs=alignmentTargets(boxes,'x'),ys=alignmentTargets(boxes,'y');
  let dx=axis==='y'?0:clamp(px/width*100,-b.l,100-b.r,0),dy=axis==='x'?0:clamp(py/height*100,-b.t,100-b.b,0);
  const guides=[];
  if(snap){
-  const sx=axis==='y'?null:nearest([b.l+dx,(b.l+b.r)/2+dx,b.r+dx],xs,6/width*100,-b.l-dx,100-b.r-dx);
-  const sy=axis==='x'?null:nearest([b.t+dy,(b.t+b.b)/2+dy,b.b+dy],ys,6/height*100,-b.t-dy,100-b.b-dy);
-  if(sx){dx=clamp(dx+sx.d,-b.l,100-b.r,0);guides.push(['x',sx.t])}
-  if(sy){dy=clamp(dy+sy.d,-b.t,100-b.b,0);guides.push(['y',sy.t])}
+  const moving={l:b.l+dx,r:b.r+dx,t:b.t+dy,b:b.b+dy};
+  const sx=axis==='y'?null:nearestAlignment(moving,'x',xs,6/width*100,-b.l-dx,100-b.r-dx);
+  const sy=axis==='x'?null:nearestAlignment(moving,'y',ys,6/height*100,-b.t-dy,100-b.b-dy);
+  if(sx)dx=clamp(dx+sx.d,-b.l,100-b.r,0);
+  if(sy)dy=clamp(dy+sy.d,-b.t,100-b.b,0);
+  const snapped={l:b.l+dx,r:b.r+dx,t:b.t+dy,b:b.b+dy};
+  if(sx)guides.push(['x',sx.t,...alignmentExtent(sx,snapped,xs,'x',height)]);
+  if(sy)guides.push(['y',sy.t,...alignmentExtent(sy,snapped,ys,'y',width)]);
  }
  // One common translation preserves fractional spacing within the selection.
  return {dx,dy,guides,positions:objects.map(o=>({x:o.x+dx,y:o.y+dy}))};
@@ -786,7 +822,7 @@ stage.addEventListener('pointerdown',e=>{
   if(ev.shiftKey){if(!axis)axis=Math.abs(px)>=Math.abs(py)?'x':'y'}else axis=null;
   const next=dragGeometry(start,others,px,py,r.width,r.height,{snap:$('snapObjects').checked&&!ev.altKey,axis});
   if(!next)return;candidate=next;clear();
-  for(const [dir,t] of next.guides)guide(parent,dir,t);
+  for(const [dir,t,start,end] of next.guides)guide(parent,dir,t,start,end);
   next.positions.forEach((v,j)=>Object.assign(nodes[j].style,{left:v.x+'%',top:v.y+'%'}));
   if(frame?.isConnected)Object.assign(frame.style,{left:(b.l+next.dx)+'%',top:(b.t+next.dy)+'%'});
  }

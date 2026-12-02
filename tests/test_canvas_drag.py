@@ -36,6 +36,19 @@ with sync_playwright() as pw:
         dragGeometry([{...one[0],locked:true}],[],20,20,1000,500)===null&&JSON.stringify(a)===b;
     }""")
     assert checks
+    guides=p.evaluate("""()=>{
+      const one=[{x:10,y:15,w:20,h:10}],eq=(x,y)=>Math.abs(x-y)<1e-8;
+      const center=dragGeometry(one,[{x:35,y:40,w:10,h:10}],196,0,1000,500,{axis:'x'});
+      const edge=dragGeometry(one,[{x:40,y:40,w:10,h:10}],96,0,1000,500,{axis:'x'});
+      const stage=dragGeometry(one,[],296,0,1000,500,{axis:'x'});
+      const invalid=dragGeometry(one,[{x:40,y:40,w:0,h:10}],96,0,1000,500,{axis:'x'});
+      return {center:eq(center.dx,20)&&center.guides[0][1]===40,
+        local:eq(edge.dx,10)&&edge.guides[0][2]>0&&edge.guides[0][3]<100,
+        stage:eq(stage.dx,30)&&stage.guides[0][2]===0&&stage.guides[0][3]===100,
+        invalid:eq(invalid.dx,9.6),axis:edge.guides.every(g=>g[0]==='x'),
+        unsnapped:dragGeometry(one,[],296,0,1000,500,{snap:false}).guides.length===0};
+    }""")
+    assert all(guides.values()),guides
     assert p.locator('#stage .groupResizeFrame').count()==1
     def begin_drag():
         obj=p.locator('#stage [data-element="0"]').bounding_box()
