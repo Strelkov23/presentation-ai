@@ -106,5 +106,5 @@ function render(){
  if(!matches.length)panel.append(E('p','muted','Ничего не найдено'));
 }
 $('visualCategory').onchange=render;$('visualSearch').oninput=render;
-const prior=refresh;refresh=function(){prior();render()};render();
+const prior=refresh;refresh=function(...args){prior(...args);render()};render();
 })();

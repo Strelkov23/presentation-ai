@@ -11,8 +11,8 @@ with sync_playwright() as pw:
       project=validate({theme:themes[0],slides:Array.from({length:100},(_,i)=>({...blank(),heading:'Слайд '+(i+1)}))});
       selected=0;changed();selected=20;refresh();
       const original=JSON.stringify,previous=JSON.stringify(project);
-      let scans=0;
-      JSON.stringify=function(v,...args){if(v===project)scans++;return original(v,...args)};
+      let scans=0;const stacks=[];
+      JSON.stringify=function(v,...args){if(v===project){scans++;stacks.push(new Error().stack)}return original(v,...args)};
       try{
         move(1);
         const mutationScans=scans;
@@ -27,7 +27,7 @@ with sync_playwright() as pw:
         const pending=typingSaves.pending;
         $('imageAlt').dispatchEvent(new Event('blur'));
         const flushed=!typingSaves.pending;
-        return {mutationScans,undoScans,redoScans,moved,undone,redone,untouched,pending,flushed};
+        return {mutationScans,undoScans,redoScans,moved,undone,redone,untouched,pending,flushed,stacks};
       }finally{JSON.stringify=original}
     }""")
     # Other UI modules can inspect the whole project; the core path itself

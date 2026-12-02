@@ -322,7 +322,9 @@ stage.addEventListener('pointerdown',e=>{
  for(const [type,fn] of [['pointermove',preview],['pointerup',done],['pointercancel',done],['lostpointercapture',done]])grip.addEventListener(type,fn);
  document.addEventListener('keydown',escape,true);
 },true);
-stage.addEventListener('dblclick',e=>{const n=e.target.closest('.freeobj.text,h1');if(!n||n.isContentEditable)return;const target=slide(),idx=n.dataset.element===undefined?null:Number(n.dataset.element),item=idx===null?null:target.elements[idx];if(idx!==null&&(!item||item.locked||item.hidden||item.group&&target.elements.some(o=>o.group===item.group&&(o.locked||o.hidden))))return;const old=item?item.text:target.heading;let cancelled=false;n.querySelector('.resizeGrip')?.remove();n.contentEditable='plaintext-only';n.focus();const range=document.createRange();range.selectNodeContents(n);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);const finish=()=>{if(!n.isContentEditable)return;const val=n.innerText.slice(0,item?500:180);n.contentEditable='false';if(!cancelled&&slide()===target){if(item){const revision=window.revisionTarget?.(target,null,idx),next=revision&&window.revisedSlide?.(target,revision,val);if(!next){refresh();notice('Текст не изменён: поле защищено, неоднозначно или превышает ограничение. Используйте свойства объекта для независимого текста.');return}Object.assign(target,next)}else target.heading=val;}if(slide()===target)changed()};n.addEventListener('blur',finish,{once:true});n.addEventListener('keydown',ev=>{if(ev.key==='Escape'){cancelled=true;n.textContent=old;n.blur()}else if(ev.key==='Enter'&&(ev.ctrlKey||!item)){ev.preventDefault();n.blur()}})});
+function startCanvasTextEdit(n){if(!n||!stage.contains(n)||!n.matches('.freeobj.text,h1')||n.isContentEditable)return false;const target=slide(),idx=n.dataset.element===undefined?null:Number(n.dataset.element),item=idx===null?null:target.elements[idx];if(idx!==null&&(!item||item.locked||item.hidden||item.group&&target.elements.some(o=>o.group===item.group&&(o.locked||o.hidden))))return;const old=item?item.text:target.heading;let cancelled=false;n.querySelector('.resizeGrip')?.remove();n.contentEditable='plaintext-only';n.focus();const range=document.createRange();range.selectNodeContents(n);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);const finish=()=>{if(!n.isContentEditable)return;const val=n.innerText.slice(0,item?500:180);n.contentEditable='false';if(!cancelled&&slide()===target){if(item){const revision=window.revisionTarget?.(target,null,idx),next=revision&&window.revisedSlide?.(target,revision,val);if(!next){refresh();notice('Текст не изменён: поле защищено, неоднозначно или превышает ограничение. Используйте свойства объекта для независимого текста.');return}Object.assign(target,next)}else target.heading=val;}if(slide()===target)changed()};n.addEventListener('blur',finish,{once:true});n.addEventListener('keydown',ev=>{if(ev.key==='Escape'){cancelled=true;n.textContent=old;n.blur()}else if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey||!item)){ev.preventDefault();n.blur()}});return true}
+ window.startCanvasTextEdit=startCanvasTextEdit;
+ stage.addEventListener('dblclick',e=>startCanvasTextEdit(e.target.closest('.freeobj.text,h1')));
 document.addEventListener('keydown',e=>{if(e.defaultPrevented||e.target.isContentEditable||e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog')||document.querySelector('dialog[open]')||[...document.querySelectorAll('.overlay')].some(n=>!n.hidden)||!$('show').hidden)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('redo').click()}});
 refresh();
 })();
@@ -1708,7 +1710,8 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
  const bold=makeButton('contextBold','Ж','Полужирный'),italic=makeButton('contextItalic','К','Курсив'),underline=makeButton('contextUnderline','Ч','Подчёркнутый');
  bold.style.fontWeight='700';italic.style.fontStyle='italic';underline.style.textDecoration='underline';
  const align=E('select');align.id='contextAlign';align.setAttribute('aria-label','Выравнивание текста');for(const [v,t] of [['left','По левому краю'],['center','По центру'],['right','По правому краю']])align.add(new Option(t,v));
- textTools.append(font,size,bold,italic,underline,align);
+ const editText=makeButton('contextEditText','Текст','Редактировать текст на слайде');
+ textTools.append(editText,font,size,bold,italic,underline,align);
  const color=E('input');color.type='color';color.id='contextColor';color.title='Цвет';color.setAttribute('aria-label','Цвет объекта');
  const opacity=E('input');opacity.type='number';opacity.id='contextOpacity';opacity.min=0;opacity.max=100;opacity.step=5;opacity.style.width='65px';opacity.setAttribute('aria-label','Непрозрачность, проценты');
  const opacityLabel=E('label','','Прозрачность');opacityLabel.textContent='Непрозрачность';opacityLabel.append(opacity);
@@ -1776,6 +1779,12 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   }
   color.value=o.color;opacity.value=String(o.opacity??100);
  }
+ editText.onclick=()=>{
+  const current=selection();
+  if(!current||!shown||current.s!==shown.s||current.item!==shown.item||current.i!==shown.i||current.item.kind!=='text'){syncContext();return}
+  const node=stage.querySelector('.freeobj.text[data-element="'+current.i+'"]');
+  if(!window.startCanvasTextEdit?.(node))syncContext();
+ };
  function edit(key,value,textOnly=false){
   const current=selection();
   if(!current||!shown||current.s!==shown.s||current.i!==shown.i||current.item!==shown.item||textOnly&&current.item.kind!=='text'){syncContext();return}

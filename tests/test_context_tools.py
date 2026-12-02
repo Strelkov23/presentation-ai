@@ -14,6 +14,11 @@ with sync_playwright() as pw:
     }""")
     p.select_option('#elementSelect','0')
     assert p.locator('#contextTextTools').is_visible()
+    assert p.locator('#contextEditText').is_visible()
+    p.click('#contextEditText')
+    assert p.evaluate("document.activeElement.isContentEditable")
+    p.keyboard.press('Escape')
+    assert p.evaluate("slide().elements[0].text==='Исходный текст'")
     p.click('#contextBold')
     assert p.evaluate('slide().elements[0].bold') is True
     assert p.locator('#contextBold').get_attribute('aria-pressed')=='true'
@@ -28,6 +33,7 @@ with sync_playwright() as pw:
     p.select_option('#elementSelect','1')
     assert p.locator('#contextTools').is_visible()
     assert p.locator('#contextTextTools').is_hidden()
+    assert p.locator('#contextEditText').is_hidden()
     p.fill('#contextOpacity','75')
     p.locator('#contextOpacity').press('Tab')
     assert p.evaluate('slide().elements[1].opacity')==75
