@@ -17,6 +17,7 @@ with sync_playwright() as pw:
       const conclusion={...source,heading:'Ключевой вывод',
         body:'Вывод: результаты различаются.\nУчитывайте исходные условия.'};
       const featured=window.rhetoricalComposition(conclusion,theme,2,0);
+      const side=window.rhetoricalComposition(conclusion,theme,2,1);
       const preserved=next=>!!next&&['body','heading','notes','source','kicker'].every(k=>next[k]===source[k]);
       const auto=finishNewDeck(validate({theme,slides:[{...blank(),layout:'title',heading:'Исследование',body:'',theme},source]}),2,true);
       return {
@@ -26,6 +27,12 @@ with sync_playwright() as pw:
         rows:preserved(rows)&&window.isSafeVisualTransformation(source,rows,1),
         distinct:!!columns&&!!rows&&JSON.stringify(columns.elements)!==JSON.stringify(rows.elements),
         takeaway:!!featured&&featured.elements.some(o=>o.text==='Вывод: результаты различаются.'&&o.bold),
+        alternate:!!featured&&!!side&&['heading','body','notes','source','kicker'].every(k=>side[k]===conclusion[k])&&
+          window.isSafeVisualTransformation(conclusion,side,2)&&
+          side.elements.some(o=>o.text==='Вывод: результаты различаются.'&&o.bold&&o.w<50)&&
+          side.elements.some(o=>o.text==='Учитывайте исходные условия.'&&o.x>50)&&
+          JSON.stringify(featured.elements)!==JSON.stringify(side.elements),
+        alternateCatalog:window.slideCompositionOptions(conclusion,2,theme,{catalog:true}).some(v=>v.label==='Главный вывод · боковой акцент'),
         notInferred:window.rhetoricalRole({...conclusion,body:'Первый факт\nВторой факт'})==='',
         table:window.rhetoricalRole({...source,body:'А | 120\nБ | 150'})==='',
         sequence:window.rhetoricalRole({...source,body:'1. Первый этап\n2. Второй этап'})==='',

@@ -422,6 +422,12 @@ function rhetoricalComposition(s,t,i,variant=0){
   }else{
    const h=(51-(rows.length-1)*2)/rows.length;rows.forEach((v,j)=>panel(v,6,33+j*(h+2),88,h));
   }
+ }else if(variant===1){
+  // Feature the explicitly labelled takeaway on the left. Supporting
+  // statements occupy a separate right column in their original order.
+  const n=rows.length-1,h=(51-(n-1)*3)/n;
+  panel(rows[0],6,33,43,51,true);
+  rows.slice(1).forEach((v,j)=>panel(v,52,33+j*(h+3),42,h));
  }else{
   panel(rows[0],6,33,88,23,true);
   const n=rows.length-1,w=(88-(n-1)*3)/n;
@@ -860,7 +866,7 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
   }
   if(rhetoricalRole(base)){
    add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · карточки':'Главный вывод · пояснения',rhetoricalComposition(base,baseTheme,i,0),'geometry');
-   if(rhetoricalRole(base)==='comparison')add('Равноправное сравнение · строки',rhetoricalComposition(base,baseTheme,i,1),'geometry');
+   add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · строки':'Главный вывод · боковой акцент',rhetoricalComposition(base,baseTheme,i,1),'geometry');
   }
   if(base.layout==='body'&&['system-journal','system-studio','system-academic','system-brief','system-atlas'].includes(baseTheme.family||baseTheme.id)){
    const n=lines(base.body).length;
