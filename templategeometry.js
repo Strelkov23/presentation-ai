@@ -1,6 +1,8 @@
 'use strict';
 // A narrow data-format adapter for Presenton Template V2 fixed text regions.
-// No upstream executable code, images, demo text, external fonts or URLs.
+// No upstream images, demo text, external fonts or URLs. The fixed-size
+// wrapping adapter is inspired by Presenton's wrappedFlexLayout.ts (Apache-2.0);
+// upstream source and full attribution are retained in autovisual.js.
 (()=>{
  const W=1280,H=720,MAX_LAYOUTS=80,MAX_VISITED=2000;
  const finite=(...v)=>v.every(Number.isFinite);
@@ -37,6 +39,44 @@
    const gx=gap(e.column_gap??e.gap),gy=gap(e.row_gap??e.gap),cw=(w-(cols-1)*gx)/cols,ch=(h-(rows-1)*gy)/rows;
    if(!finite(cw,ch)||cw<=0||ch<=0)return null;
    out=children.map((c,i)=>({x:i%cols*(cw+gx)+offset(cw-c.size.width,e.justify_items),y:Math.floor(i/cols)*(ch+gy)+offset(ch-c.size.height,e.align_items)}));
+  }else if(e.type==='flex'&&e.wrap===true&&['row','column'].includes(e.direction)){
+   // Port only the fixed-size packing subset. Do not silently interpret
+   // dynamic size constraints, per-child alignment, or nonzero padding.
+   if(e.padding!=null&&(typeof e.padding!=='object'||Array.isArray(e.padding)||
+       Object.entries(e.padding).some(([k,v])=>!['top','right','bottom','left'].includes(k)||v!==0)))return null;
+   if(children.some(c=>c.layout!=null&&
+       (typeof c.layout!=='object'||Array.isArray(c.layout)||Object.keys(c.layout).length)))return null;
+   const vertical=e.direction==='column',main=vertical?'height':'width',cross=vertical?'width':'height';
+   const span=vertical?h:w,across=vertical?w:h;
+   const mainGap=gap((vertical?e.row_gap??e.rowGap:e.column_gap??e.columnGap)??e.gap);
+   const crossGap=gap((vertical?e.column_gap??e.columnGap:e.row_gap??e.rowGap)??e.gap);
+   if(!finite(mainGap,crossGap))return null;
+   // Presenton uses greedy line packing. Retain the supplied child sizes
+   // exactly rather than stretch or shrink text slots during import.
+   const rows=[];
+   for(const c of children){
+    const basis=c.size[main];
+    if(basis>span+.001)return null;
+    let line=rows.at(-1);
+    if(!line){line=[];rows.push(line)}
+    const used=line.reduce((sum,entry)=>sum+entry.size[main],0)+mainGap*line.length;
+    if(line.length&&used+basis>span+.001){line=[];rows.push(line)}
+    line.push(c);
+   }
+   const lineCrosses=rows.map(line=>Math.max(...line.map(c=>c.size[cross])));
+   const usedCross=lineCrosses.reduce((sum,v)=>sum+v,0)+crossGap*(rows.length-1);
+   if(usedCross>across+.001)return null;
+   let crossCursor=0;
+   for(const [i,line] of rows.entries()){
+    const used=line.reduce((sum,c)=>sum+c.size[main],0)+mainGap*(line.length-1);
+    let at=offset(span-used,e.justify_content);
+    for(const c of line){
+     const side=crossCursor+offset(lineCrosses[i]-c.size[cross],e.align_items);
+     out.push(vertical?{x:side,y:at}:{x:at,y:side});
+     at+=c.size[main]+mainGap;
+    }
+    crossCursor+=lineCrosses[i]+crossGap;
+   }
   }else if(e.type==='flex'&&e.wrap!==true&&['row','column'].includes(e.direction)){
    const vertical=e.direction==='column',main=vertical?'height':'width',cross=vertical?'width':'height';
    const span=vertical?h:w,across=vertical?w:h,g=gap(e.gap);
