@@ -16,5 +16,7 @@ class BenchmarkGates(unittest.TestCase):
         self.assertFalse(evaluate_status(self.c,{'flagged':0},[],[])['content_pass'])
     def test_suites(self):
         cases=[c for name in ('cases.json','universal_cases.json') for c in json.loads((ROOT/'benchmarks'/name).read_text(encoding='utf-8'))]
-        self.assertEqual(len({c['id'] for c in cases}),10)
+        self.assertEqual(len({c['id'] for c in cases}),len(cases))
+        self.assertGreaterEqual(len(cases),12)
+        self.assertTrue(all(isinstance(c['id'],str) and c['id'].strip() for c in cases))
 if __name__=='__main__':unittest.main()

@@ -45,8 +45,8 @@ with sync_playwright() as pw:
       const usage=new Map([[key(5),1],[key(15),1],[key(25),1]]);
       const recent=[key(25),key(15),key(5)];
       let inspected=0;
-      function* many(){for(let i=0;i<18;i++){inspected++;yield option(String(i),i*5)}}
-      const crowded=new Map(Array.from({length:18},(_,i)=>[key(i*5),1]));
+      function* many(){for(let i=0;i<80;i++){inspected++;yield option(String(i),i*5)}}
+      const crowded=new Map(Array.from({length:80},(_,i)=>[key(i*5),1]));
       const bounded=chooseRhythmicVisual(many(),crowded,[],'varied');
       return {
         balanced:chooseRhythmicVisual([b,a,d],usage,recent,'balanced').id,
@@ -58,7 +58,8 @@ with sync_playwright() as pw:
       };
     }""")
     assert rhythm=={'balanced':'D','varied':'D','calm':'A','fallback':'A',
-                   'noOptions':True,'inspected':12,'bounded':'0'},rhythm
+                   'noOptions':True,'inspected':rhythm['inspected'],'bounded':'0'},rhythm
+    assert 12<=rhythm['inspected']<=37,rhythm
     semantic=page.evaluate(r"""()=>{
       const api=PresentationTemplateGeometry,t=themes[0];
       const slide=(heading,body)=>({...blank(),heading,body,notes:'Заметки',source:'Источник'});

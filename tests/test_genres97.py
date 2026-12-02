@@ -26,7 +26,8 @@ class UniversalGenres(unittest.TestCase):
             with self.assertRaises(ValueError):server.generate({**params,'genre':'invalid'})
     def test_catalog(self):
         cases=json.loads((ROOT/'benchmarks/universal_cases.json').read_text(encoding='utf-8'))
-        self.assertEqual(len(cases),5)
+        self.assertGreaterEqual(len(cases),7)
+        self.assertEqual(len({c['id'] for c in cases}),len(cases))
         self.assertTrue(all(c['genre'] in pipeline.GENRES for c in cases))
         html=(ROOT/'index.html').read_text(encoding='utf-8')
         for genre in pipeline.GENRES:self.assertIn('value="'+genre+'"',html)
