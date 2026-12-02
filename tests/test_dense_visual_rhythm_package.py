@@ -40,5 +40,17 @@ with sync_playwright() as pw:
     }""")
     assert metrics['type']=='metrics' and metrics['explicit']>=1 and metrics['valid'] and metrics['automatic'],metrics
     assert metrics['range']=='labelled' and metrics['prose']=='labelled' and metrics['table'] is None,metrics
+    flow=page.evaluate(r"""()=>{
+      const s={...blank(),heading:'Факторы производства',
+        body:'Сырьё и материалы\nДлинное объяснение роли ресурсов в хозяйственном процессе\nТехнологии\nУсловия применения производственных методов и ограничения\nОрганизация труда',
+        notes:'Доклад',source:'Учебный материал'};
+      const options=autoVisualOptions(s,themes[0]),flow=options.find(o=>o.styleKey==='cards:flow');
+      const cards=flow?.slide.elements.filter(e=>e.kind==='roundRect')||[];
+      return {present:!!flow,valid:!!flow&&isSafeVisualTransformation(s,flow.slide),
+        preserved:!!flow&&['heading','body','notes','source'].every(k=>s[k]===flow.slide[k]),
+        unequalWidths:cards.length===5&&cards[1].w>cards[0].w,
+        visible:!!flow&&lines(s.body).every(v=>flow.slide.elements.some(e=>e.kind==='text'&&e.text===v))};
+    }""")
+    assert all(flow.values()),flow
     browser.close()
-    print('PASS: dense card layouts, content preservation, and infographic rhythm')
+    print('PASS: dense card layouts, content preservation, wrapping and infographic rhythm')

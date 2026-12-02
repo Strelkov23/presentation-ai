@@ -9,7 +9,7 @@ const app=fs.readFileSync('app.js','utf8');
 const auto=fs.readFileSync('autovisual.js','utf8');
 const num=app.slice(app.indexOf('function chartNumber('),app.indexOf('const chartData'));
 const pure=auto.slice(auto.indexOf('function labelledRows('),auto.indexOf('window.classifyAutoVisual='));
-const build=auto.slice(auto.indexOf('function build('),auto.indexOf('function fits('));
+const build=auto.slice(auto.indexOf('function wrappedCardBoxes('),auto.indexOf('function fits('));
 const api=new Function('lines','themeContrast','contrast','mix','exportTextSize','validElements',
  num+pure+build+';return {classify,build};')(
  v=>v.split('\n').map(v=>v.trim()).filter(Boolean),()=>8,()=>8,()=> '#dddddd',
@@ -93,6 +93,23 @@ for(const style of ['bars','columns','classic']){
  assert(six.items.every(item=>out.elements.some(e=>e.text===item.label+' '+item.value)||out.elements.some(e=>e.text===item.label)&&out.elements.some(e=>e.text===item.value)));
 }
 assert(!infoOf('Сравнение регионов',sixSource.body.replace('72 кг','72 т'))?.comparison);
-console.log('PASS: exact proportional bars, full-scale shares, dense comparisons and safe fallback');
+const mixedSource={...source,heading:'Факторы производства',body:'Короткий тезис\nДлинное объяснение роли ресурсов в хозяйственном процессе\nДругой краткий тезис\nУсловия применения производственных методов и ограничения\nЕщё один тезис'};
+const mixed=api.classify(mixedSource);
+assert.equal(mixed.type,'cards');
+const flowed=api.build(mixedSource,mixed,theme,'flow');
+assert(flowed&&flowed.body===mixedSource.body);
+const cards=flowed.elements.filter(e=>e.kind==='roundRect');
+assert.equal(cards.length,5);
+assert(cards[1].w>cards[0].w);
+assert(cards.every(e=>e.x>=6&&e.y>=32&&e.x+e.w<=94.000001&&e.y+e.h<=84.000001));
+for(let i=0;i<cards.length;i++)for(let j=i+1;j<cards.length;j++){
+ const a=cards[i],b=cards[j];
+ assert(Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)<1e-8||Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)<1e-8);
+}
+const text=flowed.elements.filter(e=>e.kind==='text'&&mixed.rows.includes(e.text));
+assert.deepEqual(text.map(e=>e.text),mixed.rows);
+assert.equal(new Set(text.map(e=>e.font)).size,1);
+assert(['heading','body','notes','source','kicker'].every(k=>flowed[k]===mixedSource[k]));
+console.log('PASS: exact metrics, percentage scale, and content-aware wrapping');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)
