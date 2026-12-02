@@ -4,7 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 test=r"""
 import assert from 'node:assert/strict';
-import {materialAnchors,modelRequest,titleOnlyGuidance} from './deployment/cloudflare/worker.mjs';
+import {materialAnchors,modelRequest,titleOnlyGuidance,checkedOutput,payload,providerFormatFailure} from './deployment/cloudflare/worker.mjs';
 const base={topic:'Производственный процесс',count:5,task:'',required_terms:'',genre:'research'};
 const short='Заключительный раздел фиксирует ограничения метода и перспективы его применения.';
 const mid='Отдельный источник описывает условия сопоставления результатов исследования.';
@@ -63,7 +63,20 @@ for(const count of [5,10,15,20]){
  assert.equal(req.response_format.json_schema.properties.slides.minItems,count);
  assert.equal(JSON.parse(req.messages[1].content).topic,only.topic);
  assert.equal(JSON.parse(req.messages[1].content).genre,'auto');
+ const fields=req.response_format.json_schema.properties.slides.items;
+ assert.deepEqual(fields.required,['heading','body','notes']);
+ assert(!Object.hasOwn(fields.properties,'quote'));
+ assert(req.messages[0].content.includes('Не добавляй поле quote'));
+ const grounded=modelRequest('generate',{...only,count,material:'Исходный материал.'});
+ assert(grounded.response_format.json_schema.properties.slides.items.required.includes('quote'));
+ assert(grounded.messages[0].content.includes('точная буквальная цитата'));
+ const deck=checkedOutput('generate',payload('generate',{topic:only.topic,count}),{response:{slides:Array.from({length:count},(_,i)=>({heading:'Тема '+i,body:i?'Самостоятельный тезис '+i:'',notes:''}))}});
+ assert.equal(deck.slides.length,count);assert(deck.slides.every(s=>s.source===''));
 }
+assert(providerFormatFailure(Error("JSON Mode couldn't be met")));
+assert(providerFormatFailure(Error("400: JSON Mode couldn’t be met")));
+assert(!providerFormatFailure(Error('Upstream timeout')));
+assert(!providerFormatFailure(null));
 console.log('PASS: balanced source coverage, section-aware research anchors and title-only guidance');
 """
 subprocess.run(['node','--input-type=module','-e',test],cwd=ROOT,check=True)

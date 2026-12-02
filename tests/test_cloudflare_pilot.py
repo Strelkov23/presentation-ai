@@ -221,6 +221,16 @@ for(const count of [5,10,15,20]){
 assert.throws(()=>checkedOutput('generate',recoveryData,{response:'{"slides":[{"heading":"Тема","body":"незаконченный'}),/формат/);
 
 assert.throws(()=>payload('chat',{question:'Вопрос',context:'',history:[{role:'system',content:'x'}]}));
+// Documented provider schema failure is a single charged attempt, never a retry.
+memory.clear();
+let formatCalls=0;
+const formatEnv={...env,AI:{run:async()=>{formatCalls++;throw Error("JSON Mode couldn't be met");}}};
+const formatRequest=new Request(origin+'/api/public/generate',{method:'POST',headers,body:JSON.stringify({topic:'Тест формата',count:5})});
+const formatResponse=await worker.fetch(formatRequest,formatEnv);
+assert.equal(formatResponse.status,422);
+assert((await formatResponse.json()).error.includes('структуру презентации'));
+assert.equal(formatCalls,1);
+assert.equal(memory.get('daily').used,1);
 console.log('PASS: closed pilot, fixed model, bounded routes, literal citation, numeric guard and durable quota');
 """
 subprocess.run(['node','--input-type=module','-e',script],cwd=ROOT,check=True)
