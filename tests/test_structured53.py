@@ -15,6 +15,26 @@ with sync_playwright() as pw:
         texts=[o['text'] for o in s['elements'] if o['kind']=='text'];assert all(row.split(': ',1)[0]+':' in texts and row.split(': ',1)[1] in texts for row in body.splitlines()),texts
     for heading,body in [('Баланс ресурсов','Ресурсы: 120'),('Баланс ресурсов','Ресурсы: 120\nРесурсы: 100'),('Баланс ресурсов','Ресурсы: 120\nИспользование: 100\nПримечание: текст'),('Произвольный заголовок','Ресурсы: 120\nИспользование: 100')]:
         assert page.evaluate('''([heading,body])=>{const r=finishNewDeck({theme:project.theme,slides:[{...blank(),heading,body}]},1,true);return r.report.includes('научных и экономических макетов 0,')}''',[heading,body]),(heading,body)
+    variants=page.evaluate(r"""cases=>{
+      const theme=project.theme;
+      return cases.map(([heading,body])=>{
+        const src={...blank(),heading,body,notes:'Проверка',source:'Условный пример'};
+        const variants=[0,1].map(v=>window.structuredEditorialComposition(src,theme,0,v));
+        const safe=variants.every(v=>v&&isSafeVisualTransformation(src,v,0)&&
+          ['heading','body','notes','source','kicker'].every(k=>v[k]===src[k]));
+        return {heading,safe,distinct:variants.every(Boolean)&&JSON.stringify(variants[0].elements)!==JSON.stringify(variants[1].elements),
+          manual:slideCompositionOptions(src,0,theme,{catalog:true}).some(v=>v.label==='Научная композиция · широкие строки')};
+      });
+    }""",cases)
+    assert all(v['safe'] and v['distinct'] and v['manual'] for v in variants),variants
+    # Repeated role, varied geometry; neither slide is manually protected.
+    rhythm=page.evaluate(r"""([heading,body])=>{
+      const theme=project.theme,slides=[{...blank(),heading,body},{...blank(),heading:heading+' предприятия',body}];
+      const out=finishNewDeck({theme,slides},2,true,{rhythm:'varied'});
+      const geometry=s=>JSON.stringify(s.elements.filter(e=>e.kind==='text').map(e=>[e.x,e.y,e.w,e.h]));
+      return {distinct:geometry(out.deck.slides[0])!==geometry(out.deck.slides[1]),preserved:out.deck.slides.every((s,i)=>s.body===slides[i].body),count:out.report.includes('научных и экономических макетов 2,')};
+    }""",cases[0])
+    assert all(rhythm.values()),rhythm
     # Real offline material extraction followed by the automatic design pipeline.
     extracted=page.evaluate('''cases=>{const material=cases.map(([heading,body])=>'## '+heading+'\\n'+body).join('\\n');const r=extractiveDeck('Доклад',material,7);return finishNewDeck({theme:project.theme,slides:r.deck},7,true)}''',cases)
     assert 'научных и экономических макетов 6,' in extracted['report'],extracted['report']

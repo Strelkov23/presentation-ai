@@ -501,7 +501,7 @@ function explanationComposition(s,t,i,variant=0){
 window.explanationPattern=explanationPattern;
 window.explanationComposition=explanationComposition;
 // Use specialized compositions only when all required labels are explicitly present.
-function structuredEditorial(s,t,i){
+function structuredEditorial(s,t,i,variant=0){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
  const rows=lines(s.body);if(rows.length<2||rows.length>4||s.body.length>460)return null;
  const labels=rows.map(v=>v.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u));if(labels.some(x=>!x))return null;
@@ -537,7 +537,19 @@ function structuredEditorial(s,t,i){
  const tx=(v,x,y,w,h,pref,bold,color,min=16)=>{if(!v)return;const font=exportTextSize(v,w*13.333333/100,h*7.5/100,pref,t.font,bold);if(font<min)ok=false;a.push({kind:'text',text:v,x,y,w,h,font,bold,color})};
  tx(s.kicker,6,3,88,7,13,false,fg,10);tx(s.heading,6,11,88,17,36,true,fg,22);
  const block=(n,x,y,w,h,fill,ink)=>{rect(x,y,w,h,fill);tx(items[n][1]+':',x+2,y+2,w-4,9,18,true,ink,14);tx(items[n][2],x+2,y+13,w-4,h-15,26,false,ink,18)};
- if(role==='hypothesis'){block(0,6,31,88,25,ac,on);block(1,6,59,43,28,tint,soft);block(2,51,59,43,28,tint,soft)}
+ if(variant===1){
+  // Wide equal-weight rows accommodate longer scientific labels and values.
+  // Keep the canonical field order and the original literal text. Do not
+  // create a causal arrow or turn a scenario into the preferred outcome.
+  const h=(56-(items.length-1)*2)/items.length;
+  for(let n=0;n<items.length;n++){
+   const y=31+n*(h+2);
+   rect(6,y,88,h,tint);rect(6,y,1,h,ac);
+   tx(items[n][1]+':',9,y+1,29,h-2,20,true,soft,14);
+   tx(items[n][2],41,y+1,50,h-2,24,false,soft,18);
+  }
+ }
+ else if(role==='hypothesis'){block(0,6,31,88,25,ac,on);block(1,6,59,43,28,tint,soft);block(2,51,59,43,28,tint,soft)}
  else if(role==='indicator'){block(0,6,31,44,56,ac,on);block(1,53,31,41,27,tint,soft);block(2,53,60,41,27,tint,soft)}
  else if(role==='planfact'){for(let n=0;n<3;n++)block(n,6+30*n,31,28,56,n===2?ac:tint,n===2?on:soft)}
  else if(role==='comparability'){block(0,6,31,43,28,tint,soft);block(1,51,31,43,28,tint,soft);block(2,6,62,88,25,ac,on)}
@@ -557,8 +569,9 @@ function structuredEditorial(s,t,i){
  else {for(let n=0;n<3;n++){const y=31+n*19;rect(6,y,5,17,ac);tx(items[n][1]+':',14,y,29,17,21,true,fg,16);tx(items[n][2],46,y,48,17,23,false,fg,18)}}
  tx(s.source,6,91,88,6,11,false,fg,9);
  if(!ok)return null;const next={...s,layout:'free',elements:validElements(a)};
- return repairIssues(next,i).length?null:next;
+ return repairIssues(next,i).length?null:safeVisual(s,next,i);
 }
+window.structuredEditorialComposition=structuredEditorial;
 // New-deck finishing pipeline. Never temporarily overwrite the active project.
 // Prefer visual hierarchy that agrees with the actual text structure.
 function editorialFamily(n,variant,art='editorial'){
@@ -676,7 +689,16 @@ function finishNewDeck(original,max,enabled,{rhythm='balanced',templateLayouts=[
     // Quantitative and tabular content takes precedence over rhetorical styling.
     let visual=null;
     if(window.hasComparableMetrics?.(part)||window.presentationComparisonMatrix?.(part))visual=auto(true);
-    if(!visual){visual=safeVisual(part,structuredEditorial(part,part.theme,i),i);if(visual)structuredCount++;}
+    if(!visual){
+     function* scientificOptions(){
+      for(const variant of [0,1]){
+       const next=safeVisual(part,structuredEditorial(part,part.theme,i,variant),i);
+       if(next)yield {slide:next};
+      }
+     }
+     visual=chooseRhythmicVisual(scientificOptions(),silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
+     if(visual)structuredCount++;
+    }
     if(!visual&&explanationPattern(part)){
      const options=[0,1].map(v=>explanationComposition(part,part.theme,i,v)).filter(v=>v&&!repairIssues(v,i).length).map(slide=>({slide}));
      visual=chooseRhythmicVisual(options,silhouetteUsage,recentSilhouettes,rhythm)?.slide||null;
@@ -826,6 +848,10 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
   if(matrix||window.hasComparableMetrics?.(base)){
    for(const v of window.autoVisualOptions?.({...base,theme:baseTheme},baseTheme)||[])
     if(matrix||['metrics:bars','metrics:columns'].includes(v.styleKey))add('Инфографика · '+v.label,v.slide,'infographic');
+  }
+  if(base.layout==='body'){
+   add('Научная композиция · смысловые блоки',structuredEditorial(base,baseTheme,i,0),'geometry');
+   add('Научная композиция · широкие строки',structuredEditorial(base,baseTheme,i,1),'geometry');
   }
   const explanation=explanationPattern(base);
   if(explanation){
