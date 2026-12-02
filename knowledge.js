@@ -21,6 +21,7 @@ function createBrowserKnowledge(storage=null){
   const flush=()=>{if(rows.length){out.push({position:out.length+1,location,body:rows.join('\n')});rows=[];length=0}};
   for(const raw of value.split(/\r?\n/u)){
    const row=raw.trim();if(!row){flush();continue}
+   if(/^\[Пропуск:\s+[^\]\r\n]+\]$/u.test(row)){flush();continue}
    if(/^\[(?:Источник|Страница|Лист)\s*:?\s+[^\]\r\n]+\]$/u.test(row)){flush();location=row.slice(0,120);continue}
    // Keep complete table rows and sentences whenever possible. A long
    // unbroken line is cut at a whitespace boundary, without inventing text.

@@ -4,6 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 src=(ROOT/'assistantchat.js').read_text(encoding='utf-8')
 code=src[src.index(' const visibleObjects='):src.index(' window.assistantChatPresentationContext=')].replace(' window.assistantChatVisibleContext=context;','')
+code+=src[src.index(' function safeSources('):src.index(' window.assistantDocumentAnswerPayload=')]
 code+=src[src.index(' function revisionHandoff('):src.index(' window.assistantChatRevisionHandoff=')]
 code+=src[src.index(' function conversationHistory('):src.index(' window.assistantChatHistoryProjection=')]
 tests=r"""
@@ -33,6 +34,18 @@ for(const ids of [[],[0,4],[1],[2],[3],[99]])assert.equal(revisionHandoff(deck.s
 assert.equal(revisionHandoff(deck.slides[1],[],'x'.repeat(1001),targetFor),null);
 assert.equal(revisionHandoff(deck.slides[1],[],' ',targetFor),null);
 assert.equal(revisionHandoff(deck.slides[1],[],'Правка',null),null);
-console.log('PASS: selected visible context, cloud history and explicit revision handoff');
+const sources=[{id:'K1',name:'Отчёт.txt',location:'[Страница 2]',position:1,quote:'Выпуск составил 120 тонн.'}];
+const payload=documentAnswerPayload('Каков выпуск?',sources);
+assert(payload.question.endsWith('Каков выпуск?'));assert(payload.context.includes(sources[0].quote));assert.deepEqual(payload.history,[]);
+assert.equal(documentAnswerPayload('x'.repeat(1200),sources),null);
+assert.equal(documentAnswerPayload('Вопрос',[]),null);
+assert.equal(documentAnswerPayload('Вопрос',[{...sources[0],id:'K9'}]),null);
+assert(hasKnownDocumentReferences('Выпуск 120 тонн [K1].',sources));
+assert(!hasKnownDocumentReferences('Выпуск 120 тонн [K2].',sources));
+assert(!hasKnownDocumentReferences('Выпуск 120 тонн [K1] [K9].',sources));
+assert(!hasKnownDocumentReferences('Выпуск 120 тонн.',sources));
+assert(!hasKnownDocumentReferences('',sources));
+assert.equal(conversationHistory([{question:'Документы',answer:'Ответ [K1]',kind:'documents',sources}],true).length,0);
+console.log('PASS: selected visible context, filtered history, guarded revision and document payload');
 """
 subprocess.run(['node','-e',code+tests],cwd=ROOT,check=True)

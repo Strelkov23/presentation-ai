@@ -32,6 +32,11 @@ assert.throws(()=>db.excerpts({query:'выпуск',doc_ids:[]}));
 assert.throws(()=>db.excerpts({query:'выпуск',doc_ids:['missing']}));
 assert(db.remove(a.id));
 assert.throws(()=>db.excerpts({query:'выпуск',doc_ids:[a.id]}));
-console.log('PASS: bounded context, literal scoped excerpts, preserved original material');
+const gap=db.add('Длинная статья.txt','Начало исследования описывает выпуск. \n[Пропуск: часть документа]\nЗаключение исследования требует проверки.');
+const hits=db.search({query:'исследования',doc_ids:[gap.id]});
+assert.equal(hits.length,2);assert(hits.every(h=>!h.body.includes('Пропуск')));
+assert(hits.every(h=>!(h.body.includes('Начало')&&h.body.includes('Заключение'))));
+assert.equal(db.search({query:'Пропуск',doc_ids:[gap.id]}).length,0);
+console.log('PASS: bounded context, literal scoped excerpts, preserved original material and omitted passage boundaries');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)
