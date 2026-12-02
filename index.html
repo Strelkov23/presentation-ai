@@ -119,7 +119,12 @@
 #stage .groupResizeGrip[data-corner=ne]{right:0;top:0;transform:translate(50%,-50%);cursor:nesw-resize}
 #stage .groupResizeGrip[data-corner=sw]{left:0;bottom:0;transform:translate(-50%,50%);cursor:nesw-resize}
 #stage .groupResizeGrip[data-corner=se]{right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize}
-@media(pointer:coarse){#stage .groupResizeGrip{width:20px;height:20px}}
+#stage .groupSideResizeGrip{position:absolute;background:#fff;border:2px solid #7651cf;border-radius:4px;pointer-events:auto;touch-action:none;box-sizing:border-box}
+#stage .groupSideResizeGrip[data-side=w]{left:0;top:50%;width:9px;height:20px;transform:translate(-50%,-50%);cursor:ew-resize}
+#stage .groupSideResizeGrip[data-side=e]{right:0;top:50%;width:9px;height:20px;transform:translate(50%,-50%);cursor:ew-resize}
+#stage .groupSideResizeGrip[data-side=n]{top:0;left:50%;height:9px;width:20px;transform:translate(-50%,-50%);cursor:ns-resize}
+#stage .groupSideResizeGrip[data-side=s]{bottom:0;left:50%;height:9px;width:20px;transform:translate(-50%,50%);cursor:ns-resize}
+@media(pointer:coarse){#stage .groupResizeGrip{width:20px;height:20px}#stage .groupSideResizeGrip{min-width:16px;min-height:16px}}
 @media print{.groupResizeFrame{display:none!important}}
 </style>
 <style id="create-route-style">
@@ -408,6 +413,29 @@ function resizeCornerGeometry(objects,corner,dx,dy){
  return transformSelectionGeometry(objects,{x:east?ax:ax-nw,y:south?ay:ay-nh,w:nw,h:nh},false);
 }
 window.resizeCornerGeometry=resizeCornerGeometry;
+// Side-anchor geometry adapted from Presenton's componentSideResizeBox.
+// Copyright 2025 presenton, Apache-2.0, source commit
+// 3794a5c7467a285d5f497849c7391bec663fc869:
+// https://github.com/presenton/presenton/blob/3794a5c7467a285d5f497849c7391bec663fc869/servers/nextjs/components/slide-editor/model/component-resize.ts
+// Full license in autovisual.js. Adapted for flat native selections,
+// per-object minimum size, percent coordinates and immutable gesture starts.
+function resizeSideGeometry(objects,side,dx,dy){
+ if(!objects.length||!['n','s','e','w'].includes(side)||![dx,dy].every(Number.isFinite)||
+ objects.some(o=>o.locked||o.hidden||(o.opacity??100)<=0||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<=0||o.h<=0))return null;
+ const b=bounds(objects),w=b.r-b.l,h=b.b-b.t;
+ if(w<=0||h<=0||b.l<0||b.t<0||b.r>100+1e-8||b.b>100+1e-8)return null;
+ const horizontal=side==='e'||side==='w',negative=side==='w'||side==='n';
+ const span=horizontal?w:h,anchor=horizontal?(negative?b.r:b.l):(negative?b.b:b.t);
+ const delta=horizontal?dx:dy;
+ const minimum=span*Math.max(...objects.map(o=>elementMinSize(o.kind)/(horizontal?o.w:o.h)));
+ const maximum=negative?anchor:100-anchor;
+ if(!Number.isFinite(minimum)||minimum>maximum+1e-8)return null;
+ const size=clamp(span+(negative?-delta:delta),minimum,Math.max(minimum,maximum),span);
+ const start=negative?anchor-size:anchor;
+ const target=horizontal?{x:start,y:b.t,w:size,h}:{x:b.l,y:start,w,h:size};
+ return transformSelectionGeometry(objects,target,false);
+}
+window.resizeSideGeometry=resizeSideGeometry;
 let groupResize=null;
 function drawGroupFrame(){
  const art=stage.querySelector('.slide.free');
@@ -417,19 +445,20 @@ function drawGroupFrame(){
  if(!document.body.classList.contains('public-studio')||!art||sel.length<2||blocked()||a.some(o=>(o.opacity??100)<=0)||art.querySelector('[contenteditable=true],[contenteditable="plaintext-only"]'))return;
  const frame=E('div','groupResizeFrame');frame.setAttribute('aria-hidden','true');
  const b=bounds(a);Object.assign(frame.style,{left:b.l+'%',top:b.t+'%',width:(b.r-b.l)+'%',height:(b.b-b.t)+'%'});
- for(const c of ['nw','ne','sw','se']){const grip=E('span','groupResizeGrip');grip.dataset.corner=c;grip.title='Изменить размер выделения';frame.append(grip)}
+ for(const c of ['nw','ne','sw','se']){const grip=E('span','groupResizeGrip');grip.dataset.corner=c;grip.title='Изменить размер выделения пропорционально';frame.append(grip)}
+ for(const side of ['n','s','e','w']){const grip=E('span','groupSideResizeGrip');grip.dataset.side=side;grip.title=side==='e'||side==='w'?'Изменить ширину выделения':'Изменить высоту выделения';frame.append(grip)}
  art.append(frame);
 }
 window.refreshGroupResizeFrame=drawGroupFrame;
 stage.addEventListener('pointerdown',e=>{
- const grip=e.target.closest('.groupResizeGrip');if(!grip||e.button!==0||groupResize)return;
+ const grip=e.target.closest('.groupResizeGrip,.groupSideResizeGrip');if(!grip||e.button!==0||groupResize)return;
  const target=slide(),sel=ids(),a=sel.map(i=>items()[i]),frame=grip.parentElement,art=frame.parentElement;
  if(sel.length<2||blocked()||a.some(o=>(o.opacity??100)<=0))return;
  const r=art.getBoundingClientRect();if(!r.width||!r.height)return;
  e.preventDefault();e.stopImmediatePropagation();
  const start=a.map(o=>({...o})),nodes=sel.map(i=>art.querySelector('[data-element="'+i+'"]'));
  if(nodes.some(n=>!n))return;
- const pointer=e.pointerId,x=e.clientX,y=e.clientY,corner=grip.dataset.corner;
+ const pointer=e.pointerId,x=e.clientX,y=e.clientY,corner=grip.dataset.corner,side=grip.dataset.side;
  const valid=()=>target===slide()&&art.isConnected&&sel.every((i,j)=>items()[i]===a[j]&&window.sameCanvasObject(a[j],start[j]))&&sameSelection(ids(),sel);
  const paint=next=>{
   const b=bounds(next);Object.assign(frame.style,{left:b.l+'%',top:b.t+'%',width:(b.r-b.l)+'%',height:(b.b-b.t)+'%'});
@@ -439,7 +468,7 @@ stage.addEventListener('pointerdown',e=>{
  function move(ev){
   if(finished||ev.pointerId!==pointer||!valid())return;
   const dx=(ev.clientX-x)/r.width*100,dy=(ev.clientY-y)/r.height*100;
-  const next=resizeCornerGeometry(start,corner,dx,dy);
+  const next=side?resizeSideGeometry(start,side,dx,dy):resizeCornerGeometry(start,corner,dx,dy);
   if(next){candidate=next;paint(next)}
  }
  function finish(ev){
@@ -798,7 +827,7 @@ window.dragGeometry=dragGeometry;
 let activeDrag=false;
 stage.addEventListener('pointerdown',e=>{
  let node=e.target.closest('[data-element]');
- if(!node||e.target.closest('.resizeGrip,.groupResizeGrip')||e.target.isContentEditable||slide().layout!=='free'||e.button!==0||activeDrag)return;
+ if(!node||e.target.closest('.resizeGrip,.groupResizeGrip,.groupSideResizeGrip')||e.target.isContentEditable||slide().layout!=='free'||e.button!==0||activeDrag)return;
  e.preventDefault();e.stopImmediatePropagation();
  const i=+node.dataset.element,beforeFocus=slide();stage.focus({preventScroll:true});if(slide()!==beforeFocus)return;
  node=stage.querySelector('[data-element="'+i+'"]');if(!node)return;

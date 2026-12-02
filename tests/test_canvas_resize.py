@@ -33,6 +33,23 @@ with sync_playwright() as pw:
     }""")
     assert checks
     assert p.locator('#stage .groupResizeGrip').count()==4
+    assert p.locator('#stage .groupSideResizeGrip').count()==4
+    sides=p.evaluate("""()=>{
+      const a=slide().elements,before=JSON.stringify(a),close=(x,y)=>Math.abs(x-y)<1e-7;
+      const east=resizeSideGeometry(a,'e',10,99),west=resizeSideGeometry(a,'w',-10,99),
+        south=resizeSideGeometry(a,'s',99,10),north=resizeSideGeometry(a,'n',99,-10);
+      return {
+        east:close(east[0].x,10)&&close(east[0].w,25)&&close(east[1].x,47.5)&&east[0].h===10,
+        west:close(west[0].x,0)&&close(west[1].x+west[1].w,50)&&west[0].y===15,
+        south:close(south[0].y,15)&&close(south[0].h,15)&&south[0].w===20,
+        north:close(north[0].y,5)&&close(north[1].y+north[1].h,35),
+        floor:resizeSideGeometry(a,'e',-1000,0)[0].w>=5-1e-8,
+        bounds:close(resizeSideGeometry(a,'w',-1000,0)[0].x,0),
+        locked:resizeSideGeometry([{...a[0],locked:true},a[1]],'e',10,0)===null,
+        unchanged:JSON.stringify(a)===before
+      };
+    }""")
+    assert all(sides.values()),sides
     def begin_drag():
         grip=p.locator('#stage .groupResizeGrip[data-corner=se]').bounding_box()
         art=p.locator('#stage .slide').bounding_box()
@@ -52,6 +69,17 @@ with sync_playwright() as pw:
       const [a,b]=slide().elements;
       return Math.abs(a.w-24)<.1&&Math.abs(a.h-12)<.1&&Math.abs(b.x-46)<.1&&a.font===24&&a.text==='Исходный текст';
     }""")
+    p.click('#undo')
+    assert p.evaluate('JSON.stringify(project)===originalDeck')
+    side=p.locator('#stage .groupSideResizeGrip[data-side=e]').bounding_box()
+    art=p.locator('#stage .slide').bounding_box()
+    assert side and art
+    x,y=side['x']+side['width']/2,side['y']+side['height']/2
+    p.mouse.move(x,y);p.mouse.down()
+    p.mouse.move(x+art['width']*.1,y+art['height']*.03,steps=6)
+    assert p.evaluate('JSON.stringify(project)===originalDeck')
+    p.mouse.up()
+    assert p.evaluate("""()=>{const [a,b]=slide().elements;return Math.abs(a.w-25)<.2&&a.h===10&&a.x===10&&b.y===25&&a.font===24}""")
     p.click('#undo')
     assert p.evaluate('JSON.stringify(project)===originalDeck')
     p.evaluate("window.studioLayerPick(0)")
