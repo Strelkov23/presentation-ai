@@ -9,7 +9,8 @@ const s=fs.readFileSync('creationimages.js','utf8');
 const planning=s.slice(s.indexOf('function eligible(s)'),s.indexOf('// Reserve a shared asset'));
 const layout=s.slice(s.indexOf('function recommendImageLayout('),s.indexOf('window.recommendCreationImageLayout='));
 const window={rhetoricalRole:s=>s.heading==='Сравнение моделей'?'comparison':'',
- explanationPattern:s=>s.heading==='Механизм работы'?{role:'mechanism'}:null};
+ explanationPattern:s=>s.heading==='Механизм работы'?{role:'mechanism'}:null,
+ classifyAutoVisual:s=>({'Хронология':'timeline','Структура отрасли':'structure','Динамика выпуска':'metrics','Обычные тезисы':'cards'})[s.heading]};
 const imageFit=(data,x,y,w,h)=>{const ratio=data==='wide'?2:.5;const W=Math.min(w,h*ratio);return {w:W,h:W/ratio}};
 const api=new Function('window','lines','imageFit',planning+layout+
  ';return {illustrationEligible,planIllustrationOrder,recommendImageLayout};')(
@@ -30,8 +31,13 @@ for(const [heading,body] of [
  ['Процесс','1. Первый этап\n2. Второй этап'],
  ['Схема','А → Б'],['Таблица','А | 120\nБ | 150'],
  ['Сравнение моделей','Модель А\nМодель Б'],
- ['Механизм работы','Вход: сырьё\nПроцесс: обработка\nВыход: товар']
+ ['Механизм работы','Вход: сырьё\nПроцесс: обработка\nВыход: товар'],
+ ['Хронология','2020 — начало\n2022 — завершение'],
+ ['Структура отрасли','Поставщики\nПроизводители'],
+ ['Динамика выпуска','2020: 100 тонн\n2021: 200 тонн']
 ])assert(!api.illustrationEligible(slide(heading,body)),heading);
+assert(api.illustrationEligible(slide('Обычные тезисы','Первый тезис\nВторой тезис')));
+assert(window.creationIllustrationProtected(slide('Хронология','2020 — начало\n2022 — завершение')));
 const src={heading:'Тема',body:'Описание',image:'wide'};
 const opt=(label,font,w,h)=>({label,slide:{layout:'free',elements:[
  {kind:'text',text:src.heading,font:32},{kind:'text',text:src.body,font},{kind:'photo',w,h}]}});

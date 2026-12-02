@@ -30,6 +30,14 @@ const building={title:'Building.jpg',description:'Монтаж металлич�
 assert.equal(api.imageRelevance(building,slides[1],article,sections).kind,'section');
 assert.equal(api.imageRelevance(building,slides[3],article,sections).kind,'general');
 assert.equal(api.imageRelevance(building,slides[1],article,new Map()).kind,'metadata');
+const fakeForms={title:'Башня.jpg',description:'Башня башням башнях башнями'};
+assert.equal(api.imageRelevance(fakeForms,{s:{heading:'Башня',body:'Башнями башням башнях'}},{title:''},new Map()).score,0);
+const generic={title:'Результаты исследования.jpg',description:'Анализ данных и информация'};
+assert.equal(api.imageRelevance(generic,{s:{heading:'Результаты исследования',body:'Анализ данных и информация'}},{title:''},new Map()).score,0);
+assert.equal(api.imageRelevance({title:'Металлические конструкции.jpg',description:'Монтаж конструкций'},slides[1],article,new Map()).kind,'general');
+assert.equal(api.imageRelevance({title:'Промышленное оборудование.jpg',description:'Завод'},{s:{heading:'Промышленное оборудование',body:'Завод производит продукцию'}},{title:''},new Map()).kind,'metadata');
+assert(!api.commonsSearchTerms('Результаты исследования и анализ данных'));
+assert.equal(api.commonsSearchTerms('Анализ промышленного оборудования'),'промышленного оборудования');
 const order=api.orderIllustrationSlots(slides,5,new Set(),0,1,s=>api.imageRelevance(building,s,article,sections));
 assert.equal(order[0].i,2);
 assert.equal(api.imageRelevance({title:'Tower.jpg'},slides[0],article,sections).kind,'section');

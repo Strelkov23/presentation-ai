@@ -51,15 +51,17 @@ window.creationImageOrder=spacedOrder;
 // Avoid replacing a diagram, a data table or an explicitly labelled
 // comparison with an unrelated photograph, even when automatic design
 // could not produce a suitable structured layout.
-function illustrationEligible(s){
- if(!eligible(s))return false;
+function illustrationProtected(s){
  const rows=lines(s.body);
- if(rows.some(r=>/[|→]/u.test(r)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(r)))return false;
- if(window.rhetoricalRole?.(s)||window.explanationPattern?.(s))return false;
- if(/^(?:\d+(?:\.\d+)*\.?\s+)?(?:выводы|заключение|итоги|резюме|источники|список литературы|библиография|references|bibliography|conclusions?|summary)(?:\s*[:.—–-].*)?$/iu.test(s.heading.trim()))return false;
+ if(rows.some(r=>/[|→]/u.test(r)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(r)))return true;
+ if(window.rhetoricalRole?.(s)||window.explanationPattern?.(s))return true;
+ if(['metrics','matrix','timeline','process','structure'].includes(window.classifyAutoVisual?.(s)))return true;
+ if(/^(?:\d+(?:\.\d+)*\.?\s+)?(?:выводы|заключение|итоги|резюме|источники|список литературы|библиография|references|bibliography|conclusions?|summary)(?:\s*[:.—–-].*)?$/iu.test(s.heading.trim()))return true;
  const numeric=rows.filter(v=>/^[^:：]{1,45}[:：]\s*[+\-−]?\d[\d\s.,]*(?:%|‰|₽|руб\.?|млн|млрд|тонн[а-я]*|кг|шт\.?|чел\.?)?\s*$/iu.test(v));
- return numeric.length<2;
+ return numeric.length>=2;
 }
+window.creationIllustrationProtected=illustrationProtected;
+function illustrationEligible(s){return eligible(s)&&!illustrationProtected(s)}
 // Distribute preferred slots around the interior of the deck. Unlike
 // farthest-first placement, this does not favor the first and last pages.
 // A confident library match can beat a nearby weaker slot within each band.

@@ -241,14 +241,14 @@
    return articleImageSections(raw,candidates.map(c=>c.title));
   }catch(e){imageDiagnostic('image-section-context-unavailable',{message:String(e.message||e)});return new Map()}
  }
- const COMMON_IMAGE_WORDS=new Set(['image','photo','picture','photograph','file','commons','wikimedia','cropped','view','jpg','jpeg','png','webp','фото','изображение','фотография','вид','файл','слайд','тема','раздел','часть','история','описание','общий','основной','краткий','введение','выводы','это','который']);
+ const COMMON_IMAGE_WORDS=new Set(['image','photo','picture','photograph','file','commons','wikimedia','cropped','view','jpg','jpeg','png','webp','фото','изображение','фотография','вид','файл','слайд','тема','раздел','часть','история','описание','общий','основной','краткий','введение','выводы','это','который','исследование','исследования','результаты','анализ','данные','данных','доклад','заключение','презентация','research','analysis','results','report','data','методика','сведения','информация','information','overview']);
  function imageWords(value){
   return new Set(key(value).split(' ').filter(w=>w.length>=4&&!COMMON_IMAGE_WORDS.has(w)&&!/^\d+$/u.test(w)));
  }
  function matchesImageWord(word,set){
   if(set.has(word))return true;
   if(!/^[а-яё]{5,}$/iu.test(word))return false;
-  for(const candidate of set){if(!/^[а-яё]{5,}$/iu.test(candidate))continue;const shorter=word.length<candidate.length?word:candidate,longer=word.length<candidate.length?candidate:word;if(longer.length-shorter.length<=2&&longer.startsWith(shorter))return true}
+  for(const candidate of set){if(!/^[а-яё]{5,}$/iu.test(candidate))continue;const shorter=word.length<candidate.length?word:candidate,longer=word.length<candidate.length?candidate:word;if(longer.length-shorter.length<=3&&longer.startsWith(shorter))return true}
   return false;
  }
  function imageRelevance(info,slot,article,sections){
@@ -258,10 +258,21 @@
   if(explicit)return {score:120,kind:'section',words:[]};
   const base=imageWords(article.title),img=imageWords(info.title+' '+(info.description||''));
   const head=imageWords(slot.s.heading),body=imageWords(slot.s.body);
-  const hits=[...img].filter(w=>!matchesImageWord(w,base)&&(matchesImageWord(w,head)||matchesImageWord(w,body)));
-  const headingHits=hits.filter(w=>matchesImageWord(w,head));
-  const strong=headingHits.length>=1&&hits.length>=2||hits.length>=3;
-  return {score:strong?Math.min(90,35+headingHits.length*15+hits.length*5):0,kind:strong?'metadata':'general',words:strong?hits:[]};
+  // Count distinct concepts, not repeated grammatical forms.
+  const pairs=[];
+  for(const [words,isHead] of [[head,true],[body,false]])for(const q of words)for(const v of img){
+   if(matchesImageWord(v,base)||matchesImageWord(q,base)||!matchesImageWord(q,new Set([v])))continue;
+   pairs.push({q,v,isHead,exact:q===v});
+  }
+  pairs.sort((a,b)=>Number(b.isHead)-Number(a.isHead)||Number(b.exact)-Number(a.exact)||a.q.localeCompare(b.q,'ru')||a.v.localeCompare(b.v,'ru'));
+  const usedQ=new Set(),usedV=new Set(),hits=[];
+  for(const pair of pairs){
+   if(matchesImageWord(pair.q,usedQ)||matchesImageWord(pair.v,usedV))continue;
+   usedQ.add(pair.q);usedV.add(pair.v);hits.push(pair);
+  }
+  const headingHits=hits.filter(v=>v.isHead).length;
+  const strong=hits.some(v=>v.exact)&&(headingHits>=1&&hits.length>=2||hits.length>=3);
+  return {score:strong?Math.min(90,35+headingHits*15+hits.length*5):0,kind:strong?'metadata':'general',words:strong?hits.map(v=>v.q):[]};
  }
  // Independent image search, explicitly enabled by the visitor. The search
  // request contains only bounded words from the slide heading, not its body.
@@ -315,7 +326,7 @@
  async function illustrateDeck(deck,article,theme,active=()=>true){
   const candidates=await findIllustrations(article);
   if(!candidates.length||!active())return {deck,added:false};
-  const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length);
+  const slots=deck.slides.map((s,i)=>({s,i})).filter(({s,i})=>i>0&&s.layout==='body'&&s.body.length<=320&&!s.image&&!s.elements?.length&&!window.creationIllustrationProtected?.(s));
   const limit=illustrationLimit(deck.slides.length),usedSlots=new Set(),usedImages=new Set(),slides=deck.slides.slice();
   // Include pre-existing image objects as well as ordinary image slides.
   const usedBitmaps=new Set(deck.slides.flatMap(s=>[s.image,...(s.elements||[]).filter(o=>o.kind==='photo').map(o=>o.image)]).filter(v=>v&&validImage(v)));
