@@ -5,6 +5,7 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'deployment'))
 import build_public as b
+original_config=(ROOT/'hosted-config.js').read_bytes()
 with tempfile.TemporaryDirectory() as tmp:
     path=Path(tmp)/'public'
     b.build(path,'https://slides.example.org')
@@ -19,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'Disallow: /api/' in (path/'robots.txt').read_text()
     b.build(Path(tmp)/'enabled','https://slides.example.org',True)
     assert 'enabled:true' in (Path(tmp)/'enabled'/'hosted-config.js').read_text()
-    assert 'enabled:false' in (ROOT/'hosted-config.js').read_text()
+    assert (ROOT/'hosted-config.js').read_bytes()==original_config
     try: b.build(path,'https://slides.example.org')
     except ValueError: pass
     else: raise AssertionError('overwrote existing build')

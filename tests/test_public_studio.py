@@ -15,17 +15,19 @@ with sync_playwright() as pw:
     assert p.input_value('#genTheme')=='auto-topic'
     assert p.locator('#makeai').is_visible() and not p.locator('#make').is_visible()
     assert p.locator('#topic').is_visible() and p.locator('#count').is_visible()
-    for control in ['#material','#genTask','#genTheme','#genmode','#browserModel','#loadmodels','#autoFinish','#genProof','#genIcons']:
+    assert p.locator('#material').is_visible() and p.locator('#docfiles').is_visible()
+    for control in ['#genTask','#genTheme','#genmode','#browserModel','#loadmodels','#autoFinish','#genProof','#genIcons']:
         assert not p.locator(control).is_visible(), (control,p.locator(control).evaluate('(el)=>({html:el.outerHTML,parents:[el.closest("details")?.outerHTML.slice(0,250),el.closest("#createAdvanced")?.open],style:getComputedStyle(el).visibility})'))
     assert p.is_checked('#autoFinish') and p.is_checked('#genIcons')
     assert not p.is_checked('#genProof')
     for control in ['#autoFinish','#genProof','#genIcons','#creationImages','#genArt','#genRhythm']:
         assert p.locator(control).evaluate('(el)=>!!el.closest("#createAdvanced")'),control
     assert p.locator('#creationImageReview').evaluate('(el)=>!el.closest("#createAdvanced")')
+    p.click('#createStyleDetails > summary')
     p.select_option('#quickStyle','science')
     assert p.input_value('#genTheme')=='science'
     p.select_option('#count','5')
-    p.locator('#createSources > summary').click()
+    assert p.locator('#createSources').get_attribute('open') is not None
     p.locator('#docfiles').set_input_files({'name':'test.txt','mimeType':'text/plain','buffer':'Материал для презентации.'.encode()})
     p.wait_for_function("document.getElementById('material').value.includes('Материал для презентации.')")
     assert 'test.txt' in p.input_value('#material')

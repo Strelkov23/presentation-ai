@@ -8,6 +8,7 @@ with sync_playwright() as pw:
     p.evaluate('simplifyPublicStudio()')
     p.click('#generate')
     before=p.evaluate('JSON.stringify(project)')
+    p.click('#createStyleDetails > summary')
     p.locator('#createStyleGallery > summary').click()
     p.wait_for_function("document.querySelectorAll('#systemGallery .system-choice').length===5")
     assert p.locator('#systemGallery .slide').count()==10
@@ -31,7 +32,7 @@ with sync_playwright() as pw:
           native:!!cover&&!!content&&isSafeVisualTransformation(source,cover)&&isSafeVisualTransformation(body,content)};
       });
     }""")
-    assert len(palettes)==10 and len({t['id'] for t in palettes})==10
+    assert len(palettes)>=10 and len({t['id'] for t in palettes})==len(palettes)
     assert len({t['family'] for t in palettes})==5
     assert all(t['text']>=4.5 and t['accent']>=4.5 and t['native'] for t in palettes),palettes
     for t in palettes:

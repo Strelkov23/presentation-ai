@@ -10,7 +10,8 @@ with sync_playwright() as pw:
     p.click('#generate')
     p.fill('#topic','Госплан')
     p.select_option('#count','5')
-    p.locator('#createSources > summary').click()
+    if p.locator('#createSources').get_attribute('open') is None:
+        p.locator('#createSources > summary').click()
     p.fill('#material','Личный текст, который нельзя отправлять в сеть')
     p.uncheck('#sourceArticleImage')
     p.evaluate("""()=>{

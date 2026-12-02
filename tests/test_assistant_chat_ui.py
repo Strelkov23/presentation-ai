@@ -22,6 +22,7 @@ with sync_playwright() as pw:
     page.wait_for_function("document.getElementById('assistantChatLog').textContent.includes('<b>Ответ</b>')")
     assert requests[0]['context']=='' and requests[0]['history']==[]
     assert page.locator('#assistantChatLog b').count()==0
+    assert page.input_value('#assistantChatContextScope')=='slide'
     page.check('#assistantChatContext')
     page.fill('#assistantChatQuestion','Уточни')
     page.click('#assistantChatSend')

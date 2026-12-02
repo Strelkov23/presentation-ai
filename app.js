@@ -347,7 +347,7 @@ function filterSlideList(){
  let empty=$('slideSearchEmpty');if(!count){if(!empty){empty=E('p','muted','Нет совпадений');empty.id='slideSearchEmpty';th.append(empty)}}else empty?.remove();
  $('batchSelectVisible').disabled=!count;batchStatus();
 }
-$('slideSearch').oninput=filterSlideList;
+$('slideSearch').oninput=()=>{endTyping();filterSlideList()};
 $('clearSlideSearch').onclick=()=>{$('slideSearch').value='';filterSlideList();$('slideSearch').focus()};
 // Preserve actual preview nodes across navigation and edits to unrelated slides.
 const thumbnailNodes=new Map();
