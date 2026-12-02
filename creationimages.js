@@ -138,8 +138,9 @@ function editorialImage(s,t,style){
   tx(s.body,tx0,49,40,36,26,false);
  }else if(style==='adaptive-wide'){
   tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
-  fittedPhoto(8,30,84,38);
-  tx(s.body,6,72,88,15,24,false);
+  const short=s.body.trim().length<=100;
+  fittedPhoto(8,28,84,short?44:38);
+  tx(s.body,6,short?75:70,88,short?13:18,24,false);
  }else if(style==='framed-side'){
   tx(s.kicker,6,3,88,7,14,false,10);tx(s.heading,6,11,88,15,34,true,22);
   rect(6,31,42,55,tint);fittedPhoto(9,34,36,49);rect(53,31,13,1,ac);
@@ -203,16 +204,19 @@ function recommendImageLayout(s,options,i){
   const elements=slide.elements||[],photo=elements.find(e=>e.kind==='photo'&&!e.hidden);
   const title=elements.find(e=>e.kind==='text'&&e.text===s.heading&&!e.hidden);
   const body=elements.find(e=>e.kind==='text'&&e.text===s.body&&!e.hidden);
-  if(!photo||!title||!body||![photo.w,photo.h,title.font,body.font].every(Number.isFinite))continue;
+  // Caption-free image slides are valid too; do not make a nonexistent
+  // body text box a prerequisite for native layout selection.
+  const bodyFont=body?.font??(s.body.trim()?NaN:24);
+  if(!photo||!title||![photo.w,photo.h,title.font,bodyFont].every(Number.isFinite)||photo.w<=0||photo.h<=0)continue;
   const fitted=imageFit(s.image,0,0,photo.w*13.333333/100,photo.h*7.5/100);
   const area=fitted.w*fitted.h,frame=photo.w*photo.h/100;
   const coverage=frame>0?Math.min(1,area/frame):0;
   if(!Number.isFinite(area)||area<=0)continue;
   const preference=labels.indexOf(o.label);
-  const score=Math.min(32,body.font)*2+Math.min(42,title.font)*.8+Math.min(45,area)*.65+coverage*3+(preference===0?2:preference===1?1:0);
+  const score=Math.min(32,bodyFont)*2+Math.min(42,title.font)*.8+Math.min(45,area)*.65+coverage*3+(preference===0?4:preference===1?1:0);
   candidates.push({index,score});
  }
- if(!candidates.length)return fallback;
+ if(!candidates.length){const original=options.findIndex(o=>o.slide?.layout==='image');return original>=0?original:fallback;}
  return candidates.sort((a,b)=>b.score-a.score||Number(b.index===fallback)-Number(a.index===fallback)||a.index-b.index)[0].index;
 }
 window.recommendCreationImageLayout=recommendImageLayout;

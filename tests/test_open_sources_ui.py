@@ -13,6 +13,7 @@ with sync_playwright() as pw:
     if p.locator('#createSources').get_attribute('open') is None:
         p.locator('#createSources > summary').click()
     p.fill('#material','Личный текст, который нельзя отправлять в сеть')
+    p.click('#createPublicSources > summary')
     p.uncheck('#sourceArticleImage')
     p.evaluate("""()=>{
       window.searchQueries=[];

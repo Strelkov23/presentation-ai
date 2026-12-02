@@ -360,7 +360,10 @@ function preferredCover(s,t,i){
  if(s.heading.length>85||s.body.length>130){
   return options.slice().sort((a,b)=>titleFont(b)-titleFont(a)||a.index-b.index)[0].slide;
  }
- return options[0].slide;
+ // Keep the user's artistic direction on ordinary palettes; named design
+ // systems retain their own cover. Long titles still prioritize legibility.
+ const preferred=options.find(o=>o.label==='Авторская обложка')||options.find(o=>o.label==='Редакционная обложка'&&['minimal','bold','editorial'].includes(t.art));
+ return (preferred||options[0]).slide;
 }
 window.coverOptions=coverOptions;
 window.coverComposition=coverComposition;

@@ -48,6 +48,12 @@ assert.equal(api.recommendImageLayout(src,opts,0),1);
 assert.equal(api.recommendImageLayout(src,[],0),-1);
 assert.equal(api.recommendImageLayout(src,[opts[2]],0),0);
 assert.equal(opts[0].slide.elements[1].font,18);
+const noCaption={...src,body:''};
+const native={label:'По пропорциям · фото над текстом',slide:{layout:'free',elements:[{kind:'text',text:src.heading,font:32},{kind:'photo',w:84,h:44}]}};
+assert.equal(api.recommendImageLayout(noCaption,[opts[2],native],0),1);
+assert.equal(api.recommendImageLayout(src,[opts[2],native],0),0);
+const tiny={...native,slide:{...native.slide,elements:[native.slide.elements[0],{kind:'photo',w:0,h:44}]}};
+assert.equal(api.recommendImageLayout(noCaption,[opts[2],tiny],0),0);
 console.log('PASS: protected slide roles, interior distribution, confidence and readability ranking');
 """
 subprocess.run(['node','-e',script],cwd=ROOT,check=True)

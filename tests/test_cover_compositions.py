@@ -17,7 +17,10 @@ with sync_playwright() as pw:
         ['heading','body','source','kicker'].every(k=>o.elements.some(e=>e.kind==='text'&&e.text===source[k]));
       const long={...source,heading:'Институциональные особенности экономического развития и сравнительный анализ методов оценки производственных результатов'};
       const candidates=window.coverOptions(long,theme,0);
-      const automatic=finishNewDeck(validate({theme,slides:[long]}),1,true).deck.slides[0];
+      // An explicit per-slide theme is deliberately protected. Test auto
+      // design using an inherited theme, and verify protection separately.
+      const automatic=finishNewDeck(validate({theme,slides:[{...long,theme:null}]}),1,true).deck.slides[0];
+      const protectedSlide=finishNewDeck(validate({theme,slides:[long]}),1,true).deck.slides[0];
       const size=o=>o.elements.find(e=>e.kind==='text'&&e.text===long.heading)?.font||0;
       return {
         all:options.every(preserve),
@@ -26,7 +29,7 @@ with sync_playwright() as pw:
         longTitle:candidates.length>0&&automatic.heading===long.heading&&automatic.notes===long.notes,
         size:size(automatic)>=Math.max(...candidates.map(o=>size(o.slide))),
         noSubtitle:!!window.coverComposition({...source,body:''},theme,0,0),
-        protected:window.coverComposition({...source,image:'photo'},theme,0,0)===null,
+        protected:window.coverComposition({...source,image:'photo'},theme,0,0)===null&&protectedSlide.layout==='title'&&protectedSlide.theme.id===theme.id,
         catalog:window.slideCompositionOptions(source,0,theme,{catalog:true}).some(v=>v.label==='Широкая типографика')
       };
     }""")

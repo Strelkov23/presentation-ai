@@ -2079,7 +2079,9 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   const pictureLabel=E('label','');pictureLabel.style.cssText='display:flex;align-items:center;gap:7px';
   const picture=E('input');picture.type='checkbox';picture.id='sourceArticleImage';picture.checked=true;picture.style.width='auto';
   pictureLabel.append(picture,document.createTextNode('Добавить свободную иллюстрацию из статьи, если доступна'));
-  const sourceBox=sourceAdvanced.firstElementChild.nextElementSibling;sourceBox.append(pictureLabel,publicSearch);
+  // Searching public sources is separate from managing uploaded files.
+  // Keep the optional action discoverable without expanding every setting.
+  material.append(details('Поиск открытой статьи',[pictureLabel,publicSearch],'createPublicSources'));
   const sourceTitle=sourceDetails.querySelector('summary');
   const sourceSummary=()=>{const length=by('material').value.trim().length;sourceTitle.textContent=length?'Исходный материал · '+length.toLocaleString('ru-RU')+' символов':'Материал (необязательно)'};
   materialInput.addEventListener('input',sourceSummary);
