@@ -9,7 +9,7 @@
  const dialog=document.createElement('dialog');dialog.id='assistantChatDialog';
  dialog.setAttribute('aria-labelledby','assistantChatTitle');
  dialog.style.cssText='width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px';
- dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Чат не изменяет презентацию. Ответы требуют проверки.</p><div style="display:grid;gap:6px;margin:12px 0"><label for="assistantChatThreads">Диалоги</label><select id="assistantChatThreads"></select><div class="actions"><button id="assistantChatDelete" type="button">Удалить диалог</button><button id="assistantChatErase" type="button">Очистить все диалоги</button></div><label><input id="assistantChatRemember" type="checkbox" style="width:auto"> Сохранять диалоги на этом устройстве</label><p class="muted" id="assistantChatStorageStatus" role="status"></p></div><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить контекст презентации</label><div id="assistantChatContextOptions" hidden><label for="assistantChatContextScope">Объём контекста</label><select id="assistantChatContextScope"><option value="selection">Выбранные текстовые объекты</option><option value="slide">Текущий слайд</option><option value="outline">Заголовки всей презентации</option><option value="deck">Весь видимый текст презентации</option></select><details style="margin:6px 0"><summary id="assistantChatContextCount">Предпросмотр контекста</summary><pre id="assistantChatContextPreview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto"></pre></details><p class="muted" id="assistantChatContextStatus" role="status"></p></div><details id="assistantChatWebPanel" style="margin:10px 0"><summary>Поиск в интернете</summary><label><input id="assistantChatWeb" type="checkbox" style="width:auto"> Найти материалы в русской Википедии</label><label for="assistantChatWebQuery">Поисковые слова</label><input id="assistantChatWebQuery" maxlength="180" placeholder="Например: межотраслевой баланс"><p class="muted">Передаются только введённые поисковые слова. Режим возвращает выдержки со ссылками без обращения к модели. Это энциклопедический поиск, не поиск по всему интернету.</p></details><details id="assistantChatKnowledgePanel" style="margin:10px 0"><summary>Ответ по моим документам</summary><label><input id="assistantChatKnowledge" type="checkbox" style="width:auto"> Искать в локальной базе знаний</label><p class="muted" id="assistantChatKnowledgeStatus" role="status">Выберите документы из локальной базы.</p><button id="assistantChatKnowledgeRefresh" type="button">Обновить список документов</button><label for="assistantChatDocuments">Документы для поиска</label><select id="assistantChatDocuments" multiple size="4"></select><label for="assistantChatSearch">Поисковые слова (необязательно)</label><input id="assistantChatSearch" maxlength="500" placeholder="Например: выпуск продукции"><p class="muted">Если не указаны, используются слова вопроса. В режиме документов показываются только ответы с проверенными выдержками.</p></details><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatStop" type="button" hidden>Остановить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">В каждом диалоге доступны последние 16 пар сообщений. В запрос включаются последние четыре пары выбранного диалога.</p>';
+ dialog.innerHTML='<h2 id="assistantChatTitle">Помощник по презентациям</h2><p class="muted">Обсуждайте тему, структуру и тезисы. Для изменения текста используйте кнопку «Правка слайда» и проверьте предложенный вариант.</p><div style="display:grid;gap:6px;margin:12px 0"><label for="assistantChatThreads">Диалоги</label><select id="assistantChatThreads"></select><div class="actions"><button id="assistantChatDelete" type="button">Удалить диалог</button><button id="assistantChatErase" type="button">Очистить все диалоги</button></div><label><input id="assistantChatRemember" type="checkbox" style="width:auto"> Сохранять диалоги на этом устройстве</label><p class="muted" id="assistantChatStorageStatus" role="status"></p></div><div id="assistantChatLog" role="log" aria-live="polite" style="max-height:40vh;overflow:auto;display:grid;gap:8px"></div><label for="assistantChatQuestion">Ваш вопрос</label><textarea id="assistantChatQuestion" maxlength="1200" rows="3" placeholder="Например: как объяснить эту тему аудитории?"></textarea><label><input id="assistantChatContext" type="checkbox" style="width:auto"> Добавить контекст презентации</label><div id="assistantChatContextOptions" hidden><label for="assistantChatContextScope">Объём контекста</label><select id="assistantChatContextScope"><option value="selection">Выбранные текстовые объекты</option><option value="slide">Текущий слайд</option><option value="outline">Заголовки всей презентации</option><option value="deck">Весь видимый текст презентации</option></select><details style="margin:6px 0"><summary id="assistantChatContextCount">Предпросмотр контекста</summary><pre id="assistantChatContextPreview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto"></pre></details><p class="muted" id="assistantChatContextStatus" role="status"></p></div><details id="assistantChatWebPanel" style="margin:10px 0"><summary>Поиск в интернете</summary><label><input id="assistantChatWeb" type="checkbox" style="width:auto"> Найти материалы в русской Википедии</label><label for="assistantChatWebQuery">Поисковые слова</label><input id="assistantChatWebQuery" maxlength="180" placeholder="Например: межотраслевой баланс"><p class="muted">Передаются только введённые поисковые слова. Режим возвращает выдержки со ссылками без обращения к модели. Это энциклопедический поиск, не поиск по всему интернету.</p></details><details id="assistantChatKnowledgePanel" style="margin:10px 0"><summary>Ответ по моим документам</summary><label><input id="assistantChatKnowledge" type="checkbox" style="width:auto"> Искать в локальной базе знаний</label><p class="muted" id="assistantChatKnowledgeStatus" role="status">Выберите документы из локальной базы.</p><button id="assistantChatKnowledgeRefresh" type="button">Обновить список документов</button><label for="assistantChatDocuments">Документы для поиска</label><select id="assistantChatDocuments" multiple size="4"></select><label for="assistantChatSearch">Поисковые слова (необязательно)</label><input id="assistantChatSearch" maxlength="500" placeholder="Например: выпуск продукции"><p class="muted">Если не указаны, используются слова вопроса. В режиме документов показываются только ответы с проверенными выдержками.</p></details><div class="actions"><button id="assistantChatModels" type="button">Найти модели</button><select id="assistantChatModel" aria-label="Локальная модель"></select><button id="assistantChatSend" type="button" class="primary">Отправить</button><button id="assistantChatRevise" type="button" title="Передать введённое задание в редактор выбранного текста">Правка слайда</button><button id="assistantChatStop" type="button" hidden>Остановить</button><button id="assistantChatClear" type="button">Новый диалог</button><button id="assistantChatClose" type="button">Закрыть</button></div><p id="assistantChatStatus" role="status"></p><p class="muted">В каждом диалоге доступны последние 16 пар сообщений. В запрос включаются последние четыре пары выбранного диалога.</p>';
  document.body.append(dialog);
  const STORAGE='presentation-ai-assistant-dialogs-v1',MAX_THREADS=10,MAX_ROWS=16,MAX_STORAGE=1200000;
  let busy=false,loading=false,knowledgeLoading=false,controller=null,serial=0;
@@ -177,6 +177,20 @@
   return combined.length<=4000?combined:null;
  }
  window.assistantChatPresentationContext=presentationContext;
+ // Only an explicit user command may open the editor. Never execute a
+ // generated chat answer as an instruction; do not submit a network request.
+ function revisionHandoff(s,selection,instruction,targetFor){
+  if(!s||typeof instruction!=='string'||!instruction.trim()||instruction.trim().length>1000||typeof targetFor!=='function')return null;
+  let field='body';
+  if(s.layout==='free'){
+   const ids=[...new Set(Array.isArray(selection)?selection.filter(Number.isInteger):[])];
+   if(ids.length!==1)return null;
+   const target=targetFor(s,null,ids[0]);if(!target)return null;
+   field='object:'+ids[0];
+  }else if(!targetFor(s,'body'))return null;
+  return {field,instruction:instruction.trim()};
+ }
+ window.assistantChatRevisionHandoff=revisionHandoff;
  function selectedContextValue(){
   return by('assistantChatContext').checked&&!by('assistantChatWeb').checked?presentationContext(project,selected,by('assistantChatContextScope').value,window.studioLayerSelection?.()||[]):'';
  }
@@ -222,6 +236,10 @@
  }
  function controls(){
   const web=by('assistantChatWeb').checked,docs=documentSearch();
+  const handoff=revisionHandoff(slide(),window.studioLayerSelection?.()||[],by('assistantChatQuestion').value,window.revisionTarget);
+  const revise=by('assistantChatRevise');
+  revise.disabled=busy||loading||knowledgeLoading||web||by('assistantChatKnowledge').checked||!handoff||!by('reviseTextOpen');
+  revise.title=handoff?'Открыть предпросмотр правки; без автоматической отправки или изменения':'Введите команду до 1000 символов; на свободном слайде выберите один доступный текстовый объект.';
   refreshContextPreview();
   by('assistantChatContextScope').disabled=busy||web||docs;
   by('assistantChatSend').disabled=busy||loading||knowledgeLoading||(!docs&&selectedContextValue()===null)||(!web&&((by('assistantChatKnowledge').checked&&!selectedDocuments().length)||(!docs&&(!available()||(local&&!by('assistantChatModel').value)))));
@@ -357,6 +375,20 @@
    thread.rows.push({question,answer:result.answer,...(sources.length?{sources}:{})});thread.rows=thread.rows.slice(-MAX_ROWS);by('assistantChatQuestion').value='';render();persist();status('Ответ получен. Проверьте факты.');
   }catch(e){if(ticket===serial&&dialog.open)status(c.signal.aborted?'Запрос отменён или превышено время ожидания.':e.message||'Не удалось получить ответ.')}
   finally{clearTimeout(timer);if(controller===c){controller=null;busy=false;controls()}}
+ };
+ by('assistantChatQuestion').addEventListener('input',controls);
+ by('assistantChatRevise').onclick=()=>{
+  if(busy||loading||knowledgeLoading||!dialog.open||by('assistantChatWeb').checked||by('assistantChatKnowledge').checked)return;
+  const handoff=revisionHandoff(slide(),window.studioLayerSelection?.()||[],by('assistantChatQuestion').value,window.revisionTarget);
+  const button=by('reviseTextOpen');
+  if(!handoff||!button||button.disabled){status('Выберите один доступный текстовый объект и введите задание.');controls();return}
+  // Both dialogs share the same live project. Open the existing guarded
+  // revision workflow, select the exact field, then prefill the command.
+  dialog.close();button.click();
+  const field=by('reviseField'),instruction=by('reviseInstruction');
+  if(!field||!instruction||!Array.from(field.options).some(o=>o.value===handoff.field))return;
+  if(field.value!==handoff.field){field.value=handoff.field;field.dispatchEvent(new Event('change',{bubbles:true}))}
+  instruction.value=handoff.instruction;instruction.focus();
  };
  by('assistantChatClear').onclick=()=>{
   if(busy||loading)return;

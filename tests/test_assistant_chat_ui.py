@@ -65,5 +65,26 @@ with sync_playwright() as pw:
     page.evaluate("document.getElementById('assistantChatOpen').click()")
     assert not page.locator('#assistantChatContext').is_checked()
     assert page.locator('#assistantChatContextScope').input_value()=='slide'
+    page.fill('#assistantChatQuestion','Сократи текст')
+    assert page.locator('#assistantChatRevise').is_enabled()
+    page.click('#assistantChatRevise')
+    assert page.locator('#assistantChatDialog').is_hidden()
+    assert page.locator('#reviseInstruction').input_value()=='Сократи текст'
+    assert page.locator('#reviseField').input_value()=='body'
+    assert page.evaluate('JSON.stringify(project)===before')
+    assert len(requests)==4
+    page.click('#reviseClose')
+    page.evaluate("""()=>{
+      selected=1;refresh();
+      window.studioLayerSelection=()=>[0];
+      document.getElementById('assistantChatOpen').click();
+    }""")
+    page.fill('#assistantChatQuestion','Уточни тезис')
+    page.click('#assistantChatRevise')
+    assert page.locator('#reviseField').input_value()=='object:0'
+    assert page.locator('#reviseInstruction').input_value()=='Уточни тезис'
+    assert page.evaluate('JSON.stringify(project)===before')
+    assert len(requests)==4
+    page.click('#reviseClose')
     browser.close()
     print('PASS: assistant dialogue, follow-up, explicit slide context, no project mutation')

@@ -4,6 +4,7 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 src=(ROOT/'assistantchat.js').read_text(encoding='utf-8')
 code=src[src.index(' const visibleObjects='):src.index(' window.assistantChatPresentationContext=')].replace(' window.assistantChatVisibleContext=context;','')
+code+=src[src.index(' function revisionHandoff('):src.index(' window.assistantChatRevisionHandoff=')]
 code+=src[src.index(' function conversationHistory('):src.index(' window.assistantChatHistoryProjection=')]
 tests=r"""
 const assert=require('node:assert/strict');
@@ -25,6 +26,13 @@ assert(remote.every(r=>Object.keys(r).length===2));
 assert.equal(conversationHistory(rows,false).length,4);
 assert.equal(conversationHistory(rows,false)[0].question,'Поиск: тест');
 assert.equal(conversationHistory([],true).length,0);
-console.log('PASS: selected visible context and filtered cloud history');
+const targetFor=(s,key,index)=>s.layout==='free'?(s.elements[index]?.kind==='text'&&!s.elements[index]?.hidden&&s.elements[index]?.opacity!==0?{}:null):key==='body'?{}:null;
+assert.deepEqual(revisionHandoff(deck.slides[1],[],'  Сократи текст  ',targetFor),{field:'body',instruction:'Сократи текст'});
+assert.deepEqual(revisionHandoff(deck.slides[0],[4],'Уточни',targetFor),{field:'object:4',instruction:'Уточни'});
+for(const ids of [[],[0,4],[1],[2],[3],[99]])assert.equal(revisionHandoff(deck.slides[0],ids,'Уточни',targetFor),null);
+assert.equal(revisionHandoff(deck.slides[1],[],'x'.repeat(1001),targetFor),null);
+assert.equal(revisionHandoff(deck.slides[1],[],' ',targetFor),null);
+assert.equal(revisionHandoff(deck.slides[1],[],'Правка',null),null);
+console.log('PASS: selected visible context, cloud history and explicit revision handoff');
 """
 subprocess.run(['node','-e',code+tests],cwd=ROOT,check=True)
