@@ -399,7 +399,11 @@ export function checkedOutput(route,data,raw){
    // Recover only final array/root delimiters, never truncated slide content.
    const prefix=out.trimEnd();let recovered=null;
    if(route==='generate'){
-    const suffix=prefix.endsWith(']')?'}':prefix.endsWith('}')?']}':'';
+    // A provider can also return a bare JSON slide array. In that case
+    // only its own final bracket may be missing, not a root object brace.
+    const bare=prefix.trimStart().startsWith('[');
+    const suffix=bare?(prefix.endsWith('}')?']':''):
+     prefix.endsWith(']')?'}':prefix.endsWith('}')?']}':'';
     if(suffix)try{const candidate=JSON.parse(prefix+suffix);if(completeDeck(candidate))recovered=candidate}catch{}
    }
    if(!recovered){if(lengthLimited)lengthFailure();outputFailure('ИИ вернул незавершённый или некорректный формат ответа. Повторите создание.')}
