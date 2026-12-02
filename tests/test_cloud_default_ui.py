@@ -20,8 +20,7 @@ with sync_playwright() as pw:
             data=r.request.post_data_json
             assert data['topic']=='Экономика'
             assert 'model' not in data
-            assert 'Самостоятельно выбери' in data['task']
-            assert 'не выдумывай статистику' in data['task']
+            assert data['task']==''  # server detects title-only mode
             slides=[{'layout':'title' if i==0 else 'body','heading':'Экономика' if i==0 else 'Тема '+str(i),'body':'' if i==0 else ('Межотраслевой баланс согласует ресурсы.' if i==1 else 'Самостоятельный тезис '+str(i)), 'notes':'','source':'','kicker':''} for i in range(5)]
             r.fulfill(json={'slides':slides,'report':{'term_coverage':{'visible':['межотраслевой баланс'],'notes_only':[],'absent':[]},'review_status':'improved'}})
         else:r.abort()
@@ -51,6 +50,33 @@ with sync_playwright() as pw:
     assert 'Содержание уточнено' in page.locator('#lastAiReportBody').inner_text()
     assert 'межотраслевой баланс' in page.locator('#lastAiCurrentTerms').inner_text()
     page.click('#lastAiReportClose')
+    # A model format error must offer a short retry without silently making
+    # a second paid request or changing the active project.
+    page.evaluate("document.getElementById('generate').click()")
+    page.evaluate("""()=>{
+      document.getElementById('count').value='15';
+      document.getElementById('topic').value='Сравнение моделей';
+      document.getElementById('genTask').value='';
+      document.getElementById('material').value='';
+      window.beforeCloudFailure=JSON.stringify(project);
+      window.failedGenerationCalls=[];
+      window.originalHostedGenerate=PresentationHostedAI.generate;
+      PresentationHostedAI.generate=async(r)=>{
+        failedGenerationCalls.push(r);
+        const e=Error('Модель не завершила ответ.');e.code='output';throw e;
+      };
+    }""")
+    page.click('#makeai')
+    page.wait_for_function("document.getElementById('cloudFallback').hidden===false")
+    assert page.locator('#cloudShortDeck').is_visible()
+    assert page.evaluate('failedGenerationCalls.length===1 && failedGenerationCalls[0].task===""')
+    page.click('#cloudShortDeck')
+    assert page.input_value('#count')=='5'
+    assert page.input_value('#topic')=='Сравнение моделей'
+    assert page.evaluate('failedGenerationCalls.length===1&&JSON.stringify(project)===beforeCloudFailure')
+    assert page.locator('#cloudShortDeck').is_hidden()
+    page.evaluate('PresentationHostedAI.generate=originalHostedGenerate')
+    page.click('#cancelgen')
     page.evaluate("document.getElementById('generate').click()")
     page.click('#createAdvanced > summary')
     page.select_option('#genmode','browser')

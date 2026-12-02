@@ -267,14 +267,22 @@ const partialButton=ui('openPartialDeck'),sourceFallback=ui('openSourceDeck');
 const cloudFallback=document.createElement('div');cloudFallback.id='cloudFallback';cloudFallback.className='actions';cloudFallback.hidden=true;
 const fallbackBrowser=document.createElement('button'),fallbackText=document.createElement('button');
 fallbackBrowser.type=fallbackText.type='button';fallbackBrowser.textContent='ИИ на устройстве';fallbackText.textContent='Создать без ИИ';
-cloudFallback.append(fallbackBrowser,fallbackText);sourceFallback?.after(cloudFallback);
+const fallbackShort=document.createElement('button');fallbackShort.type='button';fallbackShort.id='cloudShortDeck';fallbackShort.textContent='Повторить на 5 слайдах';fallbackShort.hidden=true;
+cloudFallback.append(fallbackShort,fallbackText,fallbackBrowser);sourceFallback?.after(cloudFallback);
+fallbackShort.onclick=()=>{
+ if(busy||window.creationImagesBusy||ui('gen').hidden||cloudFallback.hidden||fallbackShort.hidden||ui('genmode').value!=='hosted')return;
+ if(Number(ui('count').value)<=5)return;
+ ui('count').value='5';ui('count').dispatchEvent(new Event('change',{bubbles:true}));
+ clearPartialBrowserDeck();
+ message('Выбрано 5 слайдов. Тема, материал и стиль сохранены. Нажмите «Создать с ИИ» для нового запроса.');
+};
 function chooseFallback(value){
  if(busy||window.creationImagesBusy||ui('gen').hidden||cloudFallback.hidden||ui('genmode').value!=='hosted')return;
  ui('genmode').value=value;ui('genmode').dispatchEvent(new Event('change',{bubbles:true}));
  message(value==='browser'?'Выбран ИИ на устройстве. Для первого запуска может понадобиться загрузка модели. Нажмите «Создать с ИИ», чтобы продолжить.':'Выбрана сборка без ИИ. Тема, материал и стиль сохранены. Проверьте настройки и нажмите кнопку создания.');
 }
 fallbackBrowser.onclick=()=>chooseFallback('browser');fallbackText.onclick=()=>chooseFallback('summary');
-function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true;if(sourceFallback)sourceFallback.hidden=true;cloudFallback.hidden=true}
+function clearPartialBrowserDeck(){partialBrowserDeck=null;if(partialButton)partialButton.hidden=true;if(sourceFallback)sourceFallback.hidden=true;cloudFallback.hidden=true;fallbackShort.hidden=true}
 for(const id of ['generate','cancelgen','genmode'])ui(id).addEventListener(id==='genmode'?'change':'click',clearPartialBrowserDeck);
 if(partialButton)partialButton.onclick=async()=>{
  const saved=partialBrowserDeck;
@@ -318,12 +326,7 @@ if(sourceFallback)sourceFallback.onclick=async()=>{
  }catch(e){if(active())message('Не удалось собрать конспект: '+e.message)}
  finally{busy=false;sourceFallback.disabled=ui('makeai').disabled=ui('loadmodels').disabled=false}
 };
-// A blank brief is a valid request; infer the presentation's purpose and
-// structure without making the visitor configure audience or genre.
-function defaultCloudTask(task,material){
- if(task.trim())return task;
- return 'Самостоятельно выбери уместную для темы структуру и понятный уровень объяснения. На каждом содержательном слайде раскрой отдельную мысль: конкретный тезис, пояснение или пример. Не повторяй вводные фразы; заверши выводом по теме. '+(material.trim()?'Сохраняй смысл и существенные сведения исходного текста. Не приписывай материалу отсутствующие в нём факты; отмечай дополнительные пояснения отдельно.':'Без исходного материала объясняй общие понятия; не выдумывай статистику, цитаты или источники. Примеры явно обозначай как условные.');
-}
+// Leave an empty brief empty: the server owns default generation guidance.
 async function makeBrowserDeck(){
  clearPartialBrowserDeck();
  const topic=resolveTopic(),count=Number(ui('count').value);if(!topic){message('Введите тему или вставьте материал.');return}
@@ -337,7 +340,7 @@ async function makeBrowserDeck(){
   const engine=hosted?window.PresentationHostedAI:window.PresentationBrowserAI;
   const material=ui('material').value;
   const task=ui('genTask').value;
-  const d=await engine.generate({topic,count,material,audience:ui('audience').value,task:hosted?defaultCloudTask(task,material):task,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
+  const d=await engine.generate({topic,count,material,audience:ui('audience').value,task,required_terms:ui('genTerms').value,genre:ui('genGenre').value,model:ui('browserModel').value},progress,active);
   if(!active()){if(dialogRun===runId&&!ui('gen').hidden)message('Настройки изменились. Черновик не применён.');return}
   let summary='';
   if(d.report){
@@ -365,7 +368,10 @@ async function makeBrowserDeck(){
  }catch(e){if(dialogRun===runId&&!ui('gen').hidden){
   message('Не удалось создать презентацию: '+e.message);
   if(active()&&sourceFallback)sourceFallback.hidden=false;
-  if(active()&&hosted&&['access','network','quota','unavailable'].includes(e.code))cloudFallback.hidden=false;
+  if(active()&&hosted&&['access','network','quota','unavailable','output'].includes(e.code)){
+   cloudFallback.hidden=false;
+   fallbackShort.hidden=e.code!=='output'||count<=5;
+  }
   if(active()&&partialButton&&Array.isArray(e.partialDeck?.slides)&&e.partialDeck.slides.length>1&&e.partialDeck.slides.length<count){
    partialBrowserDeck={snapshot:original,theme,autoFinish,deck:e.partialDeck};
    partialButton.textContent='Открыть черновик ('+e.partialDeck.slides.length+' из '+count+' слайдов)';partialButton.hidden=false;
