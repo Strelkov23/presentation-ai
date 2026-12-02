@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     assert page.input_value('#topic')=='Сравнение моделей'
     assert page.evaluate('failedGenerationCalls.length===1&&JSON.stringify(project)===beforeCloudFailure')
     assert page.locator('#cloudShortDeck').is_hidden()
-    page.evaluate('PresentationHostedAI.generate=originalHostedGenerate')
+    page.evaluate('()=>{PresentationHostedAI.generate=originalHostedGenerate;delete window.originalHostedGenerate;}')
     page.click('#cancelgen')
     page.evaluate("document.getElementById('generate').click()")
     page.click('#createAdvanced > summary')

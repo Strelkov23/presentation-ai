@@ -19,7 +19,9 @@ with sync_playwright() as pw:
         p.click('#generate')
         p.fill('#topic','Эйфелева башня')
         p.select_option('#count','5')
-        p.locator('#createSources > summary').click()
+        for panel in ('#createSources','#createPublicSources'):
+            if not p.locator(panel).evaluate('(el)=>el.open'):
+                p.locator(panel+' > summary').click()
         p.check('#sourceArticleImage')
         p.click('#sourceDeckNow')
         p.wait_for_function("""()=>document.getElementById('gen').hidden||document.getElementById('aimsg').textContent.startsWith('Не удалось собрать конспект:')""",timeout=180000)
