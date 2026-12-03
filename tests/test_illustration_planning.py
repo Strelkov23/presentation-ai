@@ -11,6 +11,9 @@ const layout=s.slice(s.indexOf('function recommendImageLayout('),s.indexOf('wind
 const window={rhetoricalRole:s=>s.heading==='Сравнение моделей'?'comparison':'',
  explanationPattern:s=>s.heading==='Механизм работы'?{role:'mechanism'}:null,
  classifyAutoVisual:s=>({'Хронология':'timeline','Структура отрасли':'structure','Динамика выпуска':'metrics','Обычные тезисы':'cards'})[s.heading]};
+const design=fs.readFileSync('design.js','utf8');
+const classifier=design.slice(design.indexOf('function structuredEditorialPattern('),design.indexOf('window.structuredEditorialPattern='));
+window.structuredEditorialPattern=new Function('lines',classifier+';return structuredEditorialPattern;')(v=>v.split('\n').filter(x=>x.trim()));
 const imageFit=(data,x,y,w,h)=>{const ratio=data==='wide'?2:.5;const W=Math.min(w,h*ratio);return {w:W,h:W/ratio}};
 const api=new Function('window','lines','imageFit',planning+layout+
  ';return {illustrationEligible,planIllustrationOrder,recommendImageLayout};')(
@@ -37,6 +40,18 @@ for(const [heading,body] of [
  ['Динамика выпуска','2020: 100 тонн\n2021: 200 тонн']
 ])assert(!api.illustrationEligible(slide(heading,body)),heading);
 assert(api.illustrationEligible(slide('Обычные тезисы','Первый тезис\nВторой тезис')));
+for(const [heading,body,role] of [
+ ['Гипотеза','Гипотеза: рост выпуска.\nКритерий проверки: отчёты.\nЧто опровергнет гипотезу: снижение выпуска.','hypothesis'],
+ ['Паспорт показателя','Определение: выпуск.\nЕдиница: тонны.\nМетодика: учёт изделий.','indicator'],
+ ['Паспорт проекта','Цель: улучшение.\nСрок: месяц.\nРезультат: отчёт.','projectbrief']
+]){
+ const s=slide(heading,body);
+ assert.equal(window.structuredEditorialPattern(s)?.role,role);
+ assert(!api.illustrationEligible(s),heading);
+}
+assert(api.illustrationEligible(slide('Паспорт проекта','Общее описание проекта.')));
+assert.equal(window.structuredEditorialPattern(slide('Паспорт проекта','Цель: улучшение.\nЦель: отчёт.\nРезультат: доклад.')),null);
+
 assert(window.creationIllustrationProtected(slide('Хронология','2020 — начало\n2022 — завершение')));
 const src={heading:'Тема',body:'Описание',image:'wide'};
 const opt=(label,font,w,h)=>({label,slide:{layout:'free',elements:[
