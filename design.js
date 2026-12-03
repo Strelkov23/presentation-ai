@@ -512,7 +512,7 @@ function explanationComposition(s,t,i,variant=0){
 window.explanationPattern=explanationPattern;
 window.explanationComposition=explanationComposition;
 // Use specialized compositions only when all required labels are explicitly present.
-function structuredEditorial(s,t,i,variant=0){
+function structuredEditorialPattern(s){
  if(s.layout!=='body'||s.image||s.elements?.length||!s.heading.trim())return null;
  const rows=lines(s.body);if(rows.length<2||rows.length>4||s.body.length>460)return null;
  const labels=rows.map(v=>v.match(/^([^:：]{1,45})[:：]\s*(\S.*)$/u));if(labels.some(x=>!x))return null;
@@ -541,7 +541,13 @@ function structuredEditorial(s,t,i,variant=0){
  const norm=v=>v.trim().toLocaleLowerCase('ru'),keys=labels.map(x=>norm(x[1]));
  const matches=specs.filter(([re,k])=>re.test(s.heading)&&k.length===keys.length&&k.every(x=>keys.includes(x)));
  if(matches.length!==1)return null;
- const [,order,role]=matches[0],items=order.map(k=>labels[keys.indexOf(k)]),a=[];
+ const [,order,role]=matches[0];
+ return {role,items:order.map(k=>labels[keys.indexOf(k)])};
+}
+window.structuredEditorialPattern=structuredEditorialPattern;
+function structuredEditorial(s,t,i,variant=0){
+ const pattern=structuredEditorialPattern(s);if(!pattern)return null;
+ const {role,items}=pattern,a=[];
  const fg=t.fg,ac=t.ac,tint=mix(t.bg,ac,.12),on=contrast(ac,'#ffffff')>=4.5?'#ffffff':'#000000',soft=accessible(tint,fg);
  if(themeContrast(t,fg)<4.5||themeContrast(t,ac)<4.5)return null;
  let ok=true;const rect=(x,y,w,h,color)=>a.push({kind:'rect',x,y,w,h,color});
