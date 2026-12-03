@@ -451,7 +451,10 @@ function titleIntent(topic){
  function compactPrompt(data,q,retry){
   // The compact system instruction already asks for a concise answer.
   // Avoid formatting instructions and secondary questions on the retry.
-  const sections=[q.question];
+  const conclusion=retry&&data.stage==='Содержательный вывод';
+  // Deterministic lightweight engines otherwise repeat the same failed list.
+  // Change the final retry into a single focused question; keep all user inputs.
+  const sections=[conclusion?'Какой основной вывод следует из темы «'+data.topic+'»? Ответь одним абзацем без списка.':retry?'Кратко: '+q.question:q.question];
   if(data.audience)sections.push('Аудитория: '+data.audience);
   if(data.task)sections.push('Пожелания: '+data.task);
   if(data.remaining_terms.length)sections.push('Подходящие понятия: '+data.remaining_terms.join(', '));
