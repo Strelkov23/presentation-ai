@@ -39,6 +39,18 @@ with sync_playwright() as pw:
       if(document.getElementById('creationImages'))document.getElementById('creationImages').value='none';
     }""")
     assert page.locator('#loadmodels').is_hidden()
+    # Online illustration search is a visible, explicit opt-in, not an extra model requirement.
+    quick=page.locator('#quickCommonsImages')
+    assert quick.is_visible() and not quick.is_checked()
+    assert page.input_value('#creationImages')=='none'
+    assert not page.locator('#createAdvanced').evaluate('(el)=>el.open')
+    quick.check()
+    assert page.input_value('#creationImages')=='commons'
+    assert not page.locator('#createAdvanced').evaluate('(el)=>el.open')
+    assert calls==[]
+    quick.uncheck()
+    assert page.input_value('#creationImages')=='none'
+    assert calls==[]
     page.once('dialog',lambda d:d.dismiss())
     page.click('#makeai')
     assert calls==[]
