@@ -24,6 +24,14 @@ const ai=PresentationBrowserAI;
  assert(first.includes('Назначение'));
  assert(!retry.includes('Назначение'));
  assert(retry.length<first.length);
+ assert.notEqual(ai.compactPrompt({...data,previous:[]},q,false),ai.compactPrompt({...data,previous:[]},q,true));
+ const closing=ai.compactQuestion('Госплан',4,5);
+ const finalData={...data,topic:'Госплан',stage:'Содержательный вывод',previous:[]};
+ const finalFirst=ai.compactPrompt(finalData,closing,false),finalRetry=ai.compactPrompt(finalData,closing,true);
+ assert.notEqual(finalFirst,finalRetry);
+ assert(finalRetry.includes('Какой основной вывод')&&finalRetry.includes('одним абзацем без списка'));
+ for(const item of [data.material,'баланс','Студенты','Объясни механизм'])assert(finalRetry.includes(item));
+
  const valid='Госплан занимался согласованием хозяйственных задач. Он сопоставлял потребности с доступными ресурсами.';
  const fatal=()=>Object.assign(Error('Время ожидания истекло'),{engineStopped:true});
  let calls=0;
