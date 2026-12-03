@@ -2227,8 +2227,10 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   imageHint.id='quickCommonsHint';quickImages.setAttribute('aria-describedby',imageHint.id);
   quickImagesLabel.append(quickImages,document.createTextNode('Подобрать иллюстрации из интернета'));
   const quickImagesPanel=E('div','');quickImagesPanel.append(quickImagesLabel,imageHint);
-  const imageMode=by('creationImages');
-  const syncQuickImages=()=>{quickImages.checked=imageMode.value==='commons';quickImages.disabled=imageMode.disabled||by('makeai').disabled||by('make').disabled};
+  // The advanced fields are detached while the compact form is assembled.
+  // Retain references to the original controls instead of querying document.
+  const imageMode=visualOptions.querySelector('#creationImages');
+  const syncQuickImages=()=>{quickImages.checked=imageMode.value==='commons';quickImages.disabled=imageMode.disabled||(!action.hidden&&action.disabled)||(!make.hidden&&make.disabled)};
   let quickImageChange=false;
   quickImages.addEventListener('change',()=>{
    quickImageChange=true;
@@ -2238,7 +2240,7 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   });
   new MutationObserver(syncQuickImages).observe(imageMode,{attributes:true,attributeFilter:['disabled']});
   const imageButtonObserver=new MutationObserver(syncQuickImages);
-  for(const b of [by('makeai'),by('make')])imageButtonObserver.observe(b,{attributes:true,attributeFilter:['disabled']});
+  for(const b of [action,make])imageButtonObserver.observe(b,{attributes:true,attributeFilter:['disabled','hidden']});
   const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
   const status=document.createElement('div');status.className='create-status';status.append(...[progress,genmsg,partial,sourceFallback,cloudFallback,variants,report,imageReview].filter(Boolean));
   fields.replaceChildren(topic,sourceDetails,top,quickImagesPanel,styleDetails,more,summary,status);
