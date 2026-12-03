@@ -54,7 +54,7 @@ window.creationImageOrder=spacedOrder;
 function illustrationProtected(s){
  const rows=lines(s.body);
  if(rows.some(r=>/[|→]/u.test(r)||/^\s*(?:\d+[.)]|[IVX]+[.)])\s+/iu.test(r)))return true;
- if(window.rhetoricalRole?.(s)||window.explanationPattern?.(s))return true;
+ if(window.rhetoricalRole?.(s)||window.explanationPattern?.(s)||window.structuredEditorialPattern?.(s))return true;
  if(['metrics','matrix','timeline','process','structure'].includes(window.classifyAutoVisual?.(s)))return true;
  if(/^(?:\d+(?:\.\d+)*\.?\s+)?(?:выводы|заключение|итоги|резюме|источники|список литературы|библиография|references|bibliography|conclusions?|summary)(?:\s*[:.—–-].*)?$/iu.test(s.heading.trim()))return true;
  const numeric=rows.filter(v=>/^[^:：]{1,45}[:：]\s*[+\-−]?\d[\d\s.,]*(?:%|‰|₽|руб\.?|млн|млрд|тонн[а-я]*|кг|шт\.?|чел\.?)?\s*$/iu.test(v));
