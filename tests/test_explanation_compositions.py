@@ -43,6 +43,15 @@ with sync_playwright() as pw:
         rows:preserved(rows)&&window.isSafeVisualTransformation(source,rows,1),
         distinct:!!columns&&!!rows&&JSON.stringify(columns.elements)!==JSON.stringify(rows.elements),
         patterns:patterns.every(s=>{const next=window.explanationComposition(s,theme,1);return !!next&&window.isSafeVisualTransformation(s,next,1)}),
+        pairedVariants:patterns.slice(1).every(s=>{
+          const a=window.explanationComposition(s,theme,1,0),b=window.explanationComposition(s,theme,1,1);
+          if(!a||!b)return false;
+          const fields=s.body.split('\n'),positions=n=>fields.map(v=>n.elements.find(o=>o.kind==='text'&&o.text===v));
+          const [left,right]=positions(a),[top,bottom]=positions(b);
+          return !!left&&!!right&&!!top&&!!bottom&&left.x<right.x&&left.y===right.y&&top.x===bottom.x&&top.y<bottom.y&&
+            [a,b].every(n=>window.isSafeVisualTransformation(s,n,1)&&['heading','body','notes','source','kicker'].every(k=>n[k]===s[k]))&&
+            window.slideCompositionOptions(s,1,theme,{catalog:true}).some(v=>v.label===window.explanationPattern(s).label+' · строки');
+        }),
         ordinary:window.explanationPattern({...source,body:'Сырьё\nОбработка\nПродукция'})===null,
         order:window.explanationPattern({...source,body:'Выход: продукция\nВход: сырьё\nПроцесс: обработка'})===null,
         table:window.explanationPattern({...source,body:'Вход: сырьё | 120\nПроцесс: обработка\nВыход: продукция'})===null,

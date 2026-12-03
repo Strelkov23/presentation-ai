@@ -490,6 +490,11 @@ function explanationComposition(s,t,i,variant=0){
   const w=(88-8)/3;fields.forEach((v,j)=>panel(v,6+j*(w+4),34,w,49,j===1));
  }else if(variant===0&&pattern.role==='causal'){
   fields.forEach((v,j)=>panel(v,6+45*j,34,43,49,false));
+ }else if(variant===0&&['definition','question','solution'].includes(pattern.role)){
+  // Paired explanatory fields can use a side-by-side reading path.
+  // Keep the original label, literal value and source order unchanged.
+  panel(fields[0],6,34,43,49,true);
+  panel(fields[1],52,34,42,49,false);
  }else if(variant===0&&['researchframe','findings','debate','replication'].includes(pattern.role)){
   // Put the opening claim/question first; preserve the other two fields as
   // equally prominent evidence/context, with no arrows or invented hierarchy.
@@ -862,7 +867,7 @@ function compositionOptions(source,i,baseTheme,{catalog=false}={}){
   const explanation=explanationPattern(base);
   if(explanation){
    add(explanation.label,explanationComposition(base,baseTheme,i,0),'geometry');
-   if(['mechanism','causal','researchframe','findings','debate','replication'].includes(explanation.role))add(explanation.label+' · строки',explanationComposition(base,baseTheme,i,1),'geometry');
+   add(explanation.label+' · строки',explanationComposition(base,baseTheme,i,1),'geometry');
   }
   if(rhetoricalRole(base)){
    add(rhetoricalRole(base)==='comparison'?'Равноправное сравнение · карточки':'Главный вывод · пояснения',rhetoricalComposition(base,baseTheme,i,0),'geometry');
