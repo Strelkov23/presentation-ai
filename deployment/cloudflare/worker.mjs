@@ -13,6 +13,8 @@ const int=(v,min,max)=>{if(!Number.isInteger(v)||v<min||v>max)invalid();return v
 const norm=v=>v.trim().toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/gu,' ');
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow',...extra}});
 const error=(status,message)=>json({error:message},status);
+const readiness=(env,limited=false)=>json(limited?{ready:true,limited:true}:{ready:true},200,
+ typeof env.WORKER_REVISION==='string'&&/^[a-f0-9]{64}$/u.test(env.WORKER_REVISION)?{'X-Worker-Revision':env.WORKER_REVISION}:{});
 export function payload(route,v){
  if(route==='generate'){
   const fields=['topic','count','material','audience','task','required_terms','genre'];
@@ -567,7 +569,7 @@ export default {async fetch(req,env){
    return cors(await serve(req,env,url,origin),origin);
   }
   if(!beta)return cors(error(401,'Требуется доступ к пилоту.'),origin);
-  if(expected==='GET')return cors(json({ready:true,limited:true}),origin);
+  if(expected==='GET')return cors(readiness(env,true),origin);
   // A missing edge IP must not turn into an unrestricted shared identity.
   let client;try{client=await publicClient(req,env)}catch{return cors(error(503,'Не удалось проверить доступ.'),origin)}
   if(!client)return cors(error(403,'Не удалось проверить подключение.'),origin);
@@ -589,7 +591,7 @@ async function serve(req,env,url,allowedOrigin,anonymous=null){
   return new Response(response.body,{status:response.status,headers:safe});
  }
  if(url.search)return error(404,'Не найдено.');
- if(url.pathname==='/api/public/status'&&req.method==='GET')return json({ready:true});
+ if(url.pathname==='/api/public/status'&&req.method==='GET')return readiness(env);
  const route=url.pathname.replace(/^\/api\/public\//,'');
  if(!ROUTES.has(route)||url.pathname!=='/api/public/'+route)return error(404,'Не найдено.');
  if(req.method!=='POST')return error(405,'Метод недоступен.');
