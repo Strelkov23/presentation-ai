@@ -2220,9 +2220,28 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
   }
   galleryPanel.addEventListener('toggle',()=>{if(galleryPanel.open)populateGallery()});
   theme.querySelector('select').addEventListener('change',refreshGallerySelection);
+  // Explicit opt-in for public image search; never send headings by default.
+  const quickImagesLabel=E('label','');quickImagesLabel.style.cssText='display:flex;align-items:center;gap:8px;cursor:pointer';
+  const quickImages=E('input');quickImages.type='checkbox';quickImages.id='quickCommonsImages';quickImages.style.width='auto';
+  const imageHint=E('small','muted','Только заголовки подходящих слайдов отправляются в Wikimedia. Выбор изображений подтверждается перед вставкой.');
+  imageHint.id='quickCommonsHint';quickImages.setAttribute('aria-describedby',imageHint.id);
+  quickImagesLabel.append(quickImages,document.createTextNode('Подобрать иллюстрации из интернета'));
+  const quickImagesPanel=E('div','');quickImagesPanel.append(quickImagesLabel,imageHint);
+  const imageMode=by('creationImages');
+  const syncQuickImages=()=>{quickImages.checked=imageMode.value==='commons';quickImages.disabled=imageMode.disabled||by('makeai').disabled||by('make').disabled};
+  let quickImageChange=false;
+  quickImages.addEventListener('change',()=>{
+   quickImageChange=true;
+   try{imageMode.value=quickImages.checked?'commons':'none';
+    imageMode.dispatchEvent(new Event('change',{bubbles:true}));
+   }finally{quickImageChange=false}
+  });
+  new MutationObserver(syncQuickImages).observe(imageMode,{attributes:true,attributeFilter:['disabled']});
+  const imageButtonObserver=new MutationObserver(syncQuickImages);
+  for(const b of [by('makeai'),by('make')])imageButtonObserver.observe(b,{attributes:true,attributeFilter:['disabled']});
   const summary=document.createElement('p');summary.className='quick-summary';summary.id='createSummary';summary.setAttribute('aria-live','polite');
   const status=document.createElement('div');status.className='create-status';status.append(...[progress,genmsg,partial,sourceFallback,cloudFallback,variants,report,imageReview].filter(Boolean));
-  fields.replaceChildren(topic,sourceDetails,top,styleDetails,more,summary,status);
+  fields.replaceChildren(topic,sourceDetails,top,quickImagesPanel,styleDetails,more,summary,status);
   footer.append(cancel,action,make);dialog.append(footer);
   for(const old of oldActions)if(!old.children.length)old.remove();
   // Keep the existing automation pipeline, and make the useful defaults explicit.
@@ -2238,7 +2257,8 @@ $('iconGroupSmaller').onclick=()=>resize(.9);$('iconGroupLarger').onclick=()=>re
    summary.textContent=selected==='hosted'?'Облачный ИИ · '+(by('autoFinish').checked?'автооформление':'без автооформления'):(modes[selected]||'');
   };
   for(const id of ['genmode','count','autoFinish'])by(id).addEventListener('change',refresh);
-  by('creationImages').addEventListener('change',()=>{if(by('creationImages').value!=='none'){more.open=true;visualOptions.open=true}});
+  by('creationImages').addEventListener('change',()=>{syncQuickImages();if(!quickImageChange&&by('creationImages').value!=='none'){more.open=true;visualOptions.open=true}});
+  syncQuickImages();
   // Prevent starting generation before asynchronous import finishes.
   dialog.addEventListener('click',e=>{if((e.target.closest('#makeai')||e.target.closest('#make'))&&input.disabled){e.preventDefault();e.stopImmediatePropagation();genmsg.textContent='Файл ещё загружается. Дождитесь появления текста в исходном материале.';sourceDetails.open=true}},true);
   by('generate').addEventListener('click',()=>{syncStyle();sourceSummary();refresh()});
