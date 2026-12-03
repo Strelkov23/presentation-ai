@@ -1,5 +1,6 @@
 """Build a private Workers AI pilot package without deploying or using credentials."""
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -45,6 +46,7 @@ def package(output,origin,daily_calls=10,editor_pilot=False,public_daily_calls=0
             'migrations':[{'tag':'v1','new_sqlite_classes':['DailyQuota']}],
             'vars':{'PUBLIC_ORIGIN':origin,'DAILY_CALLS':str(daily_calls)},
             'observability':{'enabled':False}}
+        config['vars']['WORKER_REVISION']=hashlib.sha256((stage/'worker.mjs').read_bytes()).hexdigest()
         # Explicit off values also replace previously deployed beta settings.
         config['vars']['PUBLIC_EDITOR_BETA']='true' if public_daily_calls else 'false'
         config['vars']['PUBLIC_DAILY_CALLS']=str(public_daily_calls)
