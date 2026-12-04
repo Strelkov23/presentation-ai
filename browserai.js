@@ -157,14 +157,17 @@
   const started=Date.now();
   const fail=()=>{dead.add(engine);if(engine===window.PresentationBrowserAI?.activeEngine?.())discardWorker()};
   const request=engine.chat.completions.create({...params,stream:true});
-  const response=await bounded(request,firstMs,'Не удалось начать ответ модели.',fail);
+  const totalMessage='Ответ превысил допустимое время. Выберите облачный ИИ или более лёгкую модель.';
+  const response=await bounded(request,Math.min(firstMs,totalMs),totalMs<=firstMs?totalMessage:'Не удалось начать ответ модели.',fail);
   if(!response?.[Symbol.asyncIterator])throw Error('Движок не вернул поток ответа.');
   const iterator=response[Symbol.asyncIterator]();
   let text='',reason=null,last=0,tokenCount=0;
   while(true){
    const remaining=totalMs-(Date.now()-started);
-   if(remaining<=0){fail();throw Error('Ответ превысил допустимое время. Попробуйте меньшую модель.')}
-   const part=await bounded(iterator.next(),Math.min(remaining,text?idleMs:firstMs),text?'Модель перестала выдавать текст.':'Модель не начала выдавать текст. Попробуйте меньшую модель.',fail);
+   if(remaining<=0){fail();throw Error(totalMessage)}
+   const inactivity=text?idleMs:firstMs;
+   const label=remaining<=inactivity?totalMessage:text?'Модель перестала выдавать текст.':'Модель не начала выдавать текст. Попробуйте меньшую модель.';
+   const part=await bounded(iterator.next(),Math.min(remaining,inactivity),label,fail);
    if(part.done)break;
    const choice=part.value?.choices?.[0],delta=choice?.delta?.content;
    if(typeof delta==='string')text+=delta;
