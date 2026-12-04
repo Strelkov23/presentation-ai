@@ -158,9 +158,26 @@
   }
   return targets.map(t=>got.get(t.id));
  }
+ // Mirror the public generation contract before sending any material.
+ // Reject rather than silently truncating the user's source or requirements.
+ function generationPayload(r){
+  const check=(v,max,label,required=false)=>{
+   if(typeof v!=='string')throw cloudError('request',label+': нужен текст.');
+   if(v.length>max)throw cloudError('request',label+': максимум '+max+' символов. Сейчас '+v.length+'.');
+   if(required&&!v.trim())throw cloudError('request','Введите тему презентации.');
+   return v.trim();
+  };
+  if(![5,10,15,20].includes(r?.count))throw cloudError('request','Выберите 5, 10, 15 или 20 слайдов.');
+  const out={topic:check(r.topic,180,'Тема',true),count:r.count,material:check(r.material??'',20000,'Исходный материал'),audience:check(r.audience??'',160,'Аудитория'),task:check(r.task??'',1200,'Пожелания'),required_terms:check(r.required_terms??'',600,'Обязательные понятия'),genre:check(r.genre??'auto',30,'Жанр')};
+  if(!['auto','overview','learning','story','creative','tutorial','product','report','research'].includes(out.genre))throw cloudError('request','Выберите допустимый жанр презентации.');
+  const terms=[...new Set(out.required_terms.split(/\r?\n/u).map(t=>t.trim()).filter(Boolean))];
+  if(terms.length>12||terms.some(t=>t.length>80||!/\p{L}|\p{N}/u.test(t)))throw cloudError('request','Укажите не более 12 обязательных понятий, каждое до 80 символов, по одному на строке.');
+  return out;
+ }
  async function generate(r,progress=()=>{},active=()=>true){
   if(!enabled)throw Error('Серверный режим ещё не подключён.');
   if(controller)throw Error('Запрос уже выполняется.');
+  const payload=generationPayload(r);
   const c=new AbortController();controller=c;
   const timer=setTimeout(()=>c.abort(),570000);
   try{
@@ -168,7 +185,7 @@
    checkCooldown();await awaitReady(c.signal);if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    progress(limited?'ИИ создаёт презентацию в ограниченном облачном режиме. Можно отменить запрос.':'ИИ создаёт презентацию. Можно отменить запрос.');
    // Allowlisted fields only: no project history, settings, or model selection.
-   const data=await api('generate',{topic:r.topic,count:r.count,material:r.material||'',audience:r.audience||'',task:r.task||'',required_terms:r.required_terms||'',genre:r.genre||'auto'},c.signal);
+   const data=await api('generate',payload,c.signal);
    if(!active()||c.signal.aborted)throw Error('Создание отменено.');
    return {slides:checkSlides(data,r.count),warning:'Презентация создана с ИИ. Проверьте факты и источники.',report:checkedReport(data.report,r.count)};
   }catch(e){if(!c.signal.aborted&&readinessInvalidated(e))readyAt=0;if(c.signal.aborted)throw cloudError('cancelled','Запрос остановлен или превышено время ожидания.');throw e}
