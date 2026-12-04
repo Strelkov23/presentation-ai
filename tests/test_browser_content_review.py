@@ -23,7 +23,7 @@ const ai=PresentationBrowserAI;
  assert.deepEqual(deck.report.repeated_bodies,[{slide:3,duplicates:2}]);
  assert.deepEqual(deck.report.generic_headings,[2]);
  const thesis='Планирование производства помогает согласовать потребности предприятий с доступными ресурсами.';
- const review=ai.contentReview([{heading:'Тема'},{heading:'Ресурсы',body:thesis},{heading:'Связи',body:thesis+'\nКачество качества данных требует проверки.'},{heading:'Повторы',body:'Строка одна.\nСтрока одна.'},{heading:'Ограничения',body:'Ограничения.'},{heading:'Различие',body:'Планирование производства помогает согласовать потребности предприятий с недоступными ресурсами.'}],[]);
+ const review=ai.contentReview([{heading:'Тема'},{heading:'Ресурсы',body:thesis},{heading:'Связи',body:thesis+'\nКачество данных требует требует проверки.'},{heading:'Повторы',body:'Строка одна.\nСтрока одна.'},{heading:'Ограничения',body:'Ограничения.'},{heading:'Различие',body:'Планирование производства помогает согласовать потребности предприятий с недоступными ресурсами.'}],[]);
  assert.deepEqual(review.content_defects,{repeated_theses:[3],duplicate_rows:[4],title_only:[5],duplicate_words:[3]});
  assert.match(deck.warning,/2 из 3/);
  assert.match(deck.warning,/Только в заметках: план/);
