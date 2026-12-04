@@ -50,13 +50,14 @@ const reportContext=E('p','muted'),reportBody=E('div'),reportSave=E('button','',
 reportContext.id='lastAiReportContext';reportBody.id='lastAiReportBody';reportBody.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';reportSave.id='lastAiReportSave';reportClose.id='lastAiReportClose';reportSave.type=reportClose.type='button';
 const evidencePanel=E('section','stack');evidencePanel.id='lastAiEvidencePanel';
 const currentTermsPanel=E('section','stack');currentTermsPanel.id='lastAiCurrentTerms';
-reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,currentTermsPanel,evidencePanel,reportActions);document.body.append(reportDialog);
+const defectPanel=E('section','stack');defectPanel.id='lastAiDefectPanel';
+reportActions.append(reportSave,reportClose);reportDialog.append(reportTitle,reportContext,reportBody,defectPanel,currentTermsPanel,evidencePanel,reportActions);document.body.append(reportDialog);
 function rememberReport(report,topic,summary){
  if(!report){lastReport=null;reportOpen.disabled=true;return}
  lastReport={topic,report:JSON.parse(JSON.stringify(report)),summary,projectState:JSON.stringify(project),proofEdited:window.lastGeneratedProofEdited===true,created:new Date().toISOString()};
  reportOpen.disabled=false;
 }
-reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(lastReport.proofEdited?'Черновик был отредактирован перед применением. ':'')+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderCurrentTerms();renderEvidencePanel();reportDialog.showModal()};
+reportOpen.onclick=()=>{if(!lastReport)return;reportContext.textContent='Тема: '+lastReport.topic+' · отчёт исходного черновика до автооформления. '+(lastReport.proofEdited?'Черновик был отредактирован перед применением. ':'')+(JSON.stringify(project)!==lastReport.projectState?'Текущая презентация изменена; отчёт может не соответствовать ей. ':'')+'Хранится только в текущем сеансе. Совпадение чисел не доказывает правильность фактов.';reportBody.textContent=lastReport.summary;renderCurrentTerms();renderDefectPanel();renderEvidencePanel();reportDialog.showModal()};
 // Compare the originally requested terms against the currently open deck.
 function currentTermCoverage(deck,terms){
  const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
@@ -94,6 +95,34 @@ function renderCurrentTerms(){
   const target=(m.slides.length?m.slides:m.notes_slides)[0];
   if(target){const b=E('button','','Перейти');b.type='button';b.onclick=()=>{reportDialog.close();selected=target-1;refresh()};row.append(b)}
   currentTermsPanel.append(row);
+ }
+}
+function renderDefectPanel(){
+ defectPanel.replaceChildren();
+ const r=lastReport;if(!r)return;
+ const issues=new Map(),add=(id,label)=>{
+  if(!Number.isInteger(id)||id<1||id>project.slides.length)return;
+  if(!issues.has(id))issues.set(id,new Set());
+  issues.get(id).add(label);
+ };
+ const d=r.report.content_defects||{};
+ for(const [key,label] of Object.entries({filler_rows:'Строки-заготовки',duplicate_rows:'Повтор строк',duplicate_words:'Повтор соседних слов',repeated_theses:'Повтор тезисов',similar_theses:'Похожие тезисы',title_only:'Текст повторяет заголовок',markup:'Остатки разметки'}))
+  if(Array.isArray(d[key]))for(const id of d[key])add(id,label);
+ for(const id of Array.isArray(r.report.generic_headings)?r.report.generic_headings:[])add(id,'Общий заголовок');
+ for(const id of Array.isArray(r.report.long_body)?r.report.long_body:[])add(id,'Длинный текст');
+ for(const pair of Array.isArray(r.report.repeated_bodies)?r.report.repeated_bodies:[])if(pair&&typeof pair==='object')add(pair.slide,'Повтор текста');
+ if(!issues.size)return;
+ defectPanel.append(E('h3','','Слайды для проверки'));
+ const current=()=>lastReport===r&&!r.proofEdited&&JSON.stringify(project)===r.projectState;
+ if(!current()){
+  defectPanel.append(E('p','muted','Переходы отключены: исходный отчёт может не соответствовать изменённой презентации.'));
+  return;
+ }
+ defectPanel.append(E('p','muted','Замечания относятся к исходному черновику, не являются проверкой фактов. Откройте слайд для ручной правки.'));
+ for(const [id,labels] of [...issues].sort((a,b)=>a[0]-b[0])){
+  const row=E('div','actions'),b=E('button','','Слайд '+id);b.type='button';
+  b.dataset.slide=String(id);b.onclick=()=>{if(!current()){renderDefectPanel();return}reportDialog.close();selected=id-1;refresh()};
+  row.append(b,E('span','',Array.from(labels).join(' · ')));defectPanel.append(row);
  }
 }
 function renderEvidencePanel(){
