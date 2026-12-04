@@ -282,14 +282,26 @@
  }
  function contentReview(slides,terms){
   const term_coverage=termCoverage(slides,terms),seen=new Map(),repeated_bodies=[],generic_headings=[];
+  const repeated_theses=[],duplicate_rows=[],title_only=[],duplicate_words=[],thesisOwners=new Map();
+  // Literal diagnostics only. Do not silently remove words or alter claims.
+  const thesisKey=v=>normalizeText(v).replace(/^[-•]\s+/u,'').replace(/[.!?…]+$/u,'').trim();
   for(const [i,s] of slides.entries()){
    if(!i)continue;
    const body=normalizeText(s.body),heading=normalizeText(s.heading);
+   const rows=String(s.body||'').split(/\r?\n/u).map(thesisKey).filter(Boolean);
+   if(rows.length>1&&new Set(rows).size<rows.length)duplicate_rows.push(i+1);
+   if(body&&thesisKey(body)===thesisKey(heading))title_only.push(i+1);
+   if(/(?:^|[^\p{L}\p{N}])([\p{L}]{4,})\s+\1(?=$|[^\p{L}\p{N}])/iu.test(body))duplicate_words.push(i+1);
+   const theses=new Set(String(s.body||'').split(/\r?\n|(?<=[.!?…])\s+/u).map(thesisKey).filter(v=>v.length>=45&&(v.match(/[\p{L}\p{N}]+/gu)||[]).length>=8));
+   for(const thesis of theses){
+    if(thesisOwners.has(thesis)&&thesisOwners.get(thesis)!==i+1){if(!repeated_theses.includes(i+1))repeated_theses.push(i+1)}
+    else thesisOwners.set(thesis,i+1);
+   }
    if(body&&seen.has(body))repeated_bodies.push({slide:i+1,duplicates:seen.get(body)});
    else if(body)seen.set(body,i+1);
    if(/^(?:введение|основные понятия|основные тезисы|анализ|заключение|информация|слайд|часть)(?:\s*[·:–—-]?\s*\d+)?$/u.test(heading))generic_headings.push(i+1);
   }
-  return {term_coverage,repeated_bodies,generic_headings,limitations:'Буквальное совпадение терминов и текста не доказывает полноту объяснения или достоверность фактов.'};
+  return {term_coverage,repeated_bodies,generic_headings,content_defects:{repeated_theses,duplicate_rows,title_only,duplicate_words},limitations:'Буквальное совпадение терминов и текста не доказывает полноту объяснения или достоверность фактов.'};
  }
  function reviewMessage(report){
   const t=report.term_coverage,total=t.visible.length+t.notes_only.length+t.absent.length,rows=[];
@@ -298,6 +310,8 @@
   if(t.absent.length)rows.push('Не найдены: '+t.absent.join(', ')+'.');
   if(report.repeated_bodies.length)rows.push('Повтор текста: '+report.repeated_bodies.map(r=>r.slide+' и '+r.duplicates).join('; ')+'.');
   if(report.generic_headings.length)rows.push('Общие заголовки: слайды '+report.generic_headings.join(', ')+'.');
+  if(report.content_defects?.repeated_theses.length)rows.push('Повтор отдельных тезисов: слайды '+report.content_defects.repeated_theses.join(', ')+'.');
+  if(report.content_defects?.duplicate_words.length)rows.push('Повтор соседних слов: слайды '+report.content_defects.duplicate_words.join(', ')+'.');
   return rows.join(' ');
  }
  async function buildDeck(request,complete,progress=()=>{},active=()=>true,plan=null){
