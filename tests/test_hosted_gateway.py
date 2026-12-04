@@ -28,6 +28,17 @@ const slides=Array.from({length:5},(_,i)=>({heading:'Тема '+i,body:i?'Тез
 let calls=[];
 global.fetch=async(path,opts)=>{calls.push({path,opts});return {ok:true,json:async()=>path.endsWith('status')?{ready:true}:{slides}}};
 (async()=>{
+for(const [bad,message] of [
+ [{topic:'',count:5},/Введите тему/],
+ [{topic:'Тема',count:7},/Выберите 5/],
+ [{topic:'Тема',count:5,material:'x'.repeat(20001)},/Исходный материал: максимум 20000/],
+ [{topic:'Тема',count:5,task:'x'.repeat(1201)},/Пожелания: максимум 1200/],
+ [{topic:'Тема',count:5,required_terms:Array.from({length:13},(_,i)=>'Термин '+i).join('\n')},/12 обязательных понятий/],
+ [{topic:'Тема',count:5,genre:'unknown'},/жанр/]
+]){
+ await assert.rejects(PresentationHostedAI.generate(bad),e=>e.code==='request'&&message.test(e.message));
+ assert.equal(calls.length,0);
+}
 const r=await PresentationHostedAI.generate({topic:'Госплан',count:5,model:'ignored',project:'private'});
 assert.equal(r.slides.length,5);
 assert.equal(calls.length,2);
