@@ -50,11 +50,20 @@ with sync_playwright() as pw:
       };
     }""")
     assert all(sides.values()),sides
+    def grip_center(selector):
+        # Wait for the actual handle to be stable and hit-testable before
+        # taking coordinates. The canvas fits its viewport asynchronously.
+        locator=p.locator(selector)
+        locator.hover()
+        box=locator.bounding_box()
+        assert box
+        x,y=box['x']+box['width']/2,box['y']+box['height']/2
+        assert locator.evaluate('(el,pt)=>el.contains(document.elementFromPoint(pt.x,pt.y))',{'x':x,'y':y}),selector
+        return x,y
     def begin_drag():
-        grip=p.locator('#stage .groupResizeGrip[data-corner=se]').bounding_box()
+        x,y=grip_center('#stage .groupResizeGrip[data-corner=se]')
         art=p.locator('#stage .slide').bounding_box()
-        assert grip and art
-        x,y=grip['x']+grip['width']/2,grip['y']+grip['height']/2
+        assert art
         p.mouse.move(x,y)
         p.mouse.down()
         p.mouse.move(x+art['width']*.08,y+art['height']*.04,steps=6)
@@ -74,10 +83,9 @@ with sync_playwright() as pw:
     # Undo restores the deck, not transient multi-selection.
     p.evaluate("document.getElementById('selectAllObjects').click()")
     assert p.locator('#stage .groupSideResizeGrip').count()==4
-    side=p.locator('#stage .groupSideResizeGrip[data-side=e]').bounding_box()
+    x,y=grip_center('#stage .groupSideResizeGrip[data-side=e]')
     art=p.locator('#stage .slide').bounding_box()
-    assert side and art
-    x,y=side['x']+side['width']/2,side['y']+side['height']/2
+    assert art
     p.mouse.move(x,y);p.mouse.down()
     p.mouse.move(x+art['width']*.1,y+art['height']*.03,steps=6)
     assert p.evaluate('JSON.stringify(project)===originalDeck')
@@ -88,9 +96,9 @@ with sync_playwright() as pw:
     p.evaluate("window.studioLayerPick(0)")
     assert p.locator('#stage .groupResizeGrip').count()==0
     assert p.locator('#stage .resizeGrip').count()==1
-    grip=p.locator('#stage .resizeGrip').bounding_box()
+    x,y=grip_center('#stage .resizeGrip')
     art=p.locator('#stage .slide').bounding_box()
-    x,y=grip['x']+grip['width']/2,grip['y']+grip['height']/2
+    assert art
     p.mouse.move(x,y)
     p.mouse.down()
     p.keyboard.down('Shift')
