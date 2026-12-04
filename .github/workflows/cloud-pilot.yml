@@ -163,6 +163,7 @@ jobs:
         run: python deployment/cloudflare/verify_pilot.py
       - name: Verify configured external access without model calls
         env:
+          REQUIRE_CURRENT_WORKER: 'true'
           PILOT_ORIGIN: ${{ vars.CLOUDFLARE_PILOT_ORIGIN }}
           EDITOR_PILOT: ${{ inputs.editor_pilot }}
           EDITOR_API_TOKEN: ${{ secrets.EDITOR_API_TOKEN }}

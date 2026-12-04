@@ -1,5 +1,5 @@
 """Serverless package, strict routes, model projection and global quota with mocked binding."""
-import json,subprocess,sys,tempfile
+import hashlib,json,subprocess,sys,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'deployment'/'cloudflare'))
@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
     cfg=json.loads((target/'wrangler.json').read_text())
     assert cfg['assets']['run_worker_first'] is True
     assert cfg['vars']['DAILY_CALLS']=='3' and cfg['ai']['binding']=='AI'
+    assert cfg['vars']['WORKER_REVISION']==hashlib.sha256((target/'worker.mjs').read_bytes()).hexdigest()
     assert cfg['vars']['PUBLIC_EDITOR_BETA']=='false'
     assert cfg['vars']['PUBLIC_DAILY_CALLS']=='0'
     assert cfg['vars']['EDITOR_PILOT_ENABLED']=='false'
@@ -42,7 +43,7 @@ const memory=new Map();
 const storage={transaction:async fn=>fn({get:async k=>memory.get(k),put:async(k,v)=>memory.set(k,v)})};
 const counter=new DailyQuota({storage});
 let calls=0;
-const env={PILOT_PASSWORD:password,PUBLIC_ORIGIN:origin,DAILY_CALLS:'3',
+const env={PILOT_PASSWORD:password,PUBLIC_ORIGIN:origin,DAILY_CALLS:'3',WORKER_REVISION:'a'.repeat(64),
  QUOTA:{idFromName:n=>n,get:n=>({fetch:(url,opts)=>counter.fetch(new Request(url,opts))})},
  ASSETS:{fetch:async r=>{assert(!r.headers.has('Authorization'));return new Response('asset')}},
  AI:{run:async(model,p)=>{calls++;assert.equal(model,MODEL);const d=JSON.parse(p.messages[1].content);assert.equal(p.response_format.type,'json_schema');if(d.count)return {response:{slides:Array.from({length:d.count},(_,i)=>({heading:'Тема '+i,body:i?'Тезис '+i:'',notes:'',quote:i===1?'Выпуск 120 тонн.':'несуществующая цитата'}))}};if(d.question)return {response:{answer:'Ответ'}};return {response:{text:'Выпуск 999 тонн.'}}}}
@@ -60,7 +61,11 @@ for(const path of ['/','/about.html','/hosted-config.js']){
  assert.equal(asset.headers.get('X-Robots-Tag'),'noindex, nofollow');
  assert(asset.headers.get('Content-Security-Policy').includes("frame-ancestors 'none'"));
 }
-assert.equal((await send('status')).status,200);
+const status=await send('status');assert.equal(status.status,200);
+assert.equal(status.headers.get('X-Worker-Revision'),'a'.repeat(64));
+assert.deepEqual(await status.json(),{ready:true});
+const legacy=await worker.fetch(new Request(origin+'/api/public/status',{headers}),{...env,WORKER_REVISION:'invalid'});
+assert.equal(legacy.headers.get('X-Worker-Revision'),null);
 assert.equal((await send('generate',{topic:'Тема',count:5,model:'other'})).status,422);
 assert.equal((await send('generate',{topic:'Тема',count:5},{...headers,Origin:'https://other.example'})).status,403);
 assert.equal(calls,0);

@@ -20,9 +20,10 @@ class FakeResponse(io.BytesIO):
         self.headers=headers
 
 class FakeOpener:
-    def __init__(self,protected=False,beta=False,broken_route=None):
+    def __init__(self,protected=False,beta=False,broken_route=None,revision=None):
         self.protected,self.beta=protected,beta
         self.broken_route=broken_route
+        self.revision=revision
         self.calls=[]
     def open(self,req,timeout):
         assert req.full_url in {ORIGIN+'/api/public/'+route for route in ('status','generate','chat','revise-text','revise-batch')}
@@ -50,6 +51,8 @@ class FakeOpener:
                 status,data=200,{'ready':True,'limited':True}
         if status>=400:
             raise urllib.error.HTTPError(req.full_url,status,'denied',headers,io.BytesIO(json.dumps(data).encode()))
+        if status==200 and self.revision is not None:
+            headers['X-Worker-Revision']=self.revision
         return FakeResponse(status,headers,data)
 
 class ExternalVerificationTest(unittest.TestCase):
@@ -60,6 +63,15 @@ class ExternalVerificationTest(unittest.TestCase):
                 self.assertTrue(verify_external(ORIGIN,protected,TOKEN,3 if beta else 0,opener))
                 self.assertEqual(len(opener.calls),4+4+int(protected or beta)+int(protected))
                 self.assertTrue(all(method in ('GET','OPTIONS') for method,_ in opener.calls))
+    def test_worker_revision(self):
+        current='a'*64
+        self.assertTrue(verify_external(ORIGIN,False,'',3,FakeOpener(False,True,revision=current),expected_revision=current))
+        for revision in (None,'b'*64):
+            with self.subTest(revision=revision), self.assertRaises(RuntimeError):
+                verify_external(ORIGIN,False,'',3,FakeOpener(False,True,revision=revision),expected_revision=current)
+        self.assertTrue(verify_external(ORIGIN,False,'',3,FakeOpener(False,True),expected_revision=current,allow_stale_revision=True))
+        with self.assertRaises(ValueError):
+            verify_external(ORIGIN,False,'',3,FakeOpener(False,True),expected_revision='invalid')
     def test_missing_post_permission_blocks_activation(self):
         for route in ('generate','chat','revise-text','revise-batch'):
             with self.subTest(route=route), self.assertRaises(RuntimeError):

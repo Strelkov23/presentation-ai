@@ -3,6 +3,7 @@ No secrets, deployment, POST requests, model calls or retry loops.
 This job deliberately fails if the public endpoint is unavailable.
 """
 import json
+import hashlib
 import re
 import urllib.error
 from pathlib import Path
@@ -30,7 +31,8 @@ def check(raw, verifier=verify_external):
         return False
     # Any positive allowance uses the same public readiness contract.
     # This is not a request to change the deployed daily allowance.
-    verifier(origin, public_daily_calls=1)
+    revision=hashlib.sha256(Path(__file__).with_name('worker.mjs').read_bytes()).hexdigest()
+    verifier(origin, public_daily_calls=1, expected_revision=revision, allow_stale_revision=True)
     print('PASS: deployed anonymous API and CORS are ready; no inference calls.')
     return True
 
