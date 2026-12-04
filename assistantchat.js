@@ -331,6 +331,7 @@
  };
  open.onclick=()=>{
   if(dialog.open)return;
+  resetChatSession();
   render();controls();dialog.showModal();
   status(available()?(local?'Выберите локальную модель.':'Серверный диалог.'): 'Для ответов ИИ нужна модель. Поиск в Википедии доступен без неё.');
   if(local&&!by('assistantChatModel').options.length)by('assistantChatModels').click();
@@ -421,7 +422,7 @@
   if(!handoff||!button||button.disabled){status('Выберите один доступный текстовый объект и введите задание.');controls();return}
   // Both dialogs share the same live project. Open the existing guarded
   // revision workflow, select the exact field, then prefill the command.
-  dialog.close();button.click();
+  closeChat();button.click();
   const field=by('reviseField'),instruction=by('reviseInstruction');
   if(!field||!instruction||!Array.from(field.options).some(o=>o.value===handoff.field))return;
   if(field.value!==handoff.field){field.value=handoff.field;field.dispatchEvent(new Event('change',{bubbles:true}))}
@@ -440,6 +441,16 @@
  by('assistantChatQuestion').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing&&!by('assistantChatSend').disabled){e.preventDefault();by('assistantChatSend').click()}
  });
- by('assistantChatClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{serial++;controller?.abort();controller=null;busy=false;by('assistantChatContext').checked=false;by('assistantChatContextScope').value='slide';by('assistantChatKnowledge').checked=false;by('assistantChatWeb').checked=false;controls()});
+ function resetChatSession(){
+  serial++;controller?.abort();controller=null;busy=false;
+  by('assistantChatContext').checked=false;by('assistantChatContextScope').value='slide';
+  by('assistantChatKnowledge').checked=false;by('assistantChatWeb').checked=false;
+  by('assistantChatDocumentAi').checked=false;
+  controls();
+ }
+ function closeChat(){resetChatSession();dialog.close()}
+ by('assistantChatClose').onclick=closeChat;
+ dialog.addEventListener('cancel',e=>{e.preventDefault();closeChat()});
+ // A queued native close event must not reset an already reopened session.
+ dialog.addEventListener('close',()=>{if(!dialog.open)resetChatSession()});
 })();

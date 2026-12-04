@@ -66,6 +66,19 @@ with sync_playwright() as pw:
     page.evaluate("document.getElementById('assistantChatOpen').click()")
     assert not page.locator('#assistantChatContext').is_checked()
     assert page.locator('#assistantChatContextScope').input_value()=='slide'
+    # Close and reopen within the same JS task, before the queued native
+    # close event runs. A new explicit context choice must not be reset later.
+    page.evaluate("""()=>{
+      const context=document.getElementById('assistantChatContext');
+      context.checked=true;
+      document.getElementById('assistantChatClose').click();
+      document.getElementById('assistantChatOpen').click();
+      if(context.checked)throw Error('Context consent survived close');
+      context.click();
+    }""")
+    page.wait_for_timeout(100)
+    assert page.locator('#assistantChatContext').is_checked()
+    page.uncheck('#assistantChatContext')
     page.fill('#assistantChatQuestion','Сократи текст')
     assert page.locator('#assistantChatRevise').is_enabled()
     page.click('#assistantChatRevise')
