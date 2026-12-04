@@ -303,6 +303,30 @@
   }
   return {term_coverage,repeated_bodies,generic_headings,content_defects:{repeated_theses,duplicate_rows,title_only,duplicate_words},limitations:'Буквальное совпадение терминов и текста не доказывает полноту объяснения или достоверность фактов.'};
  }
+ // Only clean complete, plain, exact duplicate lines on newly generated slides.
+ // Leave all numeric, labelled, quoted and source-backed slides untouched.
+ function cleanBrowserLiteralDefects(slides,terms){
+  let current=slides,report=contentReview(current,terms);const cleaned=[];
+  for(let i=1;i<current.length;i++){
+   const s=current[i],body=String(s.body||'');
+   if(s.layout!=='body'||s.source||/[\p{N}|→:：«»"“”]|^\s*(?:---|[IVX]+[.)])\s*/imu.test(body))continue;
+   const rows=body.split(/\r?\n/u),seen=new Set();
+   if(rows.length<2)continue;
+   const next=rows.filter(row=>{
+    if(row.length<45||(row.match(/[\p{L}]+/gu)||[]).length<8||!/[.!?…]\s*$/u.test(row))return true;
+    if(seen.has(row))return false;
+    seen.add(row);return true;
+   }).join('\n');
+   if(next===body||!next.trim())continue;
+   const candidate=current.map((slide,j)=>j===i?{...slide,body:next}:slide);
+   const audit=contentReview(candidate,terms);
+   if(!report.term_coverage.visible.every(t=>audit.term_coverage.visible.includes(t)))continue;
+   if(audit.repeated_bodies.some(r=>!report.repeated_bodies.some(old=>old.slide===r.slide&&old.duplicates===r.duplicates)))continue;
+   if(Object.keys(report.content_defects).some(k=>audit.content_defects[k].some(id=>!report.content_defects[k].includes(id))))continue;
+   current=candidate;report=audit;cleaned.push(i+1);
+  }
+  return {slides:current,report:cleaned.length?{...report,literal_cleanup:cleaned}:report};
+ }
  function reviewMessage(report){
   const t=report.term_coverage,total=t.visible.length+t.notes_only.length+t.absent.length,rows=[];
   if(total)rows.push('Обязательные понятия: '+t.visible.length+' из '+total+' в видимом тексте.');
@@ -312,6 +336,7 @@
   if(report.generic_headings.length)rows.push('Общие заголовки: слайды '+report.generic_headings.join(', ')+'.');
   if(report.content_defects?.repeated_theses.length)rows.push('Повтор отдельных тезисов: слайды '+report.content_defects.repeated_theses.join(', ')+'.');
   if(report.content_defects?.duplicate_words.length)rows.push('Повтор соседних слов: слайды '+report.content_defects.duplicate_words.join(', ')+'.');
+  if(report.literal_cleanup?.length)rows.push('Удалены точные повторы строк: слайды '+report.literal_cleanup.join(', ')+'.');
   return rows.join(' ');
  }
  async function buildDeck(request,complete,progress=()=>{},active=()=>true,plan=null){
@@ -372,8 +397,8 @@
    for(const s of batch){seen.add(s.heading.toLocaleLowerCase('ru'));slides.push(s)}
   }
   if(!active())throw Error('Создание отменено.');
-  const report=contentReview(slides,terms);
-  return {slides,report,warning:'Браузерная модель: черновик, не проверка фактов. '+(String(material).length>2500?'Материал распределён по сериям; проверьте охват всех источников. ':'')+'Цитаты добавлены только при буквальном совпадении. Проверьте содержание перед использованием. '+reviewMessage(report)};
+  const {slides:cleaned,report}=cleanBrowserLiteralDefects(slides,terms);
+  return {slides:cleaned,report,warning:'Браузерная модель: черновик, не проверка фактов. '+(String(material).length>2500?'Материал распределён по сериям; проверьте охват всех источников. ':'')+'Цитаты добавлены только при буквальном совпадении. Проверьте содержание перед использованием. '+reviewMessage(report)};
  }
  async function generate(request,progress=()=>{},active=()=>true){
   requiredTerms(request.required_terms);
@@ -521,8 +546,8 @@ function titleIntent(topic){
    if(!active())throw Error('Создание отменено.');
    headings.add(normalizeText(accepted.heading));bodies.add(normalizeText(accepted.body));slides.push(accepted);
   }
-  const report=contentReview(slides,terms);
-  return {slides,report,warning:'Черновик облегчённой модели. Проверьте факты и полноту объяснения. '+reviewMessage(report)};
+  const {slides:cleaned,report}=cleanBrowserLiteralDefects(slides,terms);
+  return {slides:cleaned,report,warning:'Черновик облегчённой модели. Проверьте факты и полноту объяснения. '+reviewMessage(report)};
  }
  async function generateWithEngine(request,e,progress=()=>{},active=()=>true){
   const complete=(prompt,maxTokens=1000)=>requestText(e,prompt,maxTokens,progress);
@@ -538,8 +563,9 @@ function titleIntent(topic){
     const headings=[request.topic,...content.map(s=>s.heading)].map(normalizeText);
     if(new Set(headings).size!==5)throw Error('Повтор заголовков.');
     if(!active())throw Error('Создание отменено.');
-    const slides=[{layout:'title',heading:request.topic,body:typeof d.subtitle==='string'?d.subtitle.slice(0,140):'',notes:'',source:'',kicker:''},...content],report=contentReview(slides,terms);
-    return {slides,report,warning:'Черновик ИИ. Проверьте факты и содержание. '+reviewMessage(report)};
+    const slides=[{layout:'title',heading:request.topic,body:typeof d.subtitle==='string'?d.subtitle.slice(0,140):'',notes:'',source:'',kicker:''},...content];
+    const {slides:cleaned,report}=cleanBrowserLiteralDefects(slides,terms);
+    return {slides:cleaned,report,warning:'Черновик ИИ. Проверьте факты и содержание. '+reviewMessage(report)};
    }catch(error){if(!active()||dead.has(e))throw error;progress('Уточняем содержание по отдельным слайдам…')}
   }
   let plan=null;
@@ -550,5 +576,5 @@ function titleIntent(topic){
   if(!plan)result.warning+=' Предварительный план не получен: проверьте связность слайдов.';
   return result;
  }
- window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview,cancel,activeEngine:()=>engine,streamText,createCpuEngine,buildCompactDeck,compactQuestion,parseCompactProse,compactPrompt};
+ window.PresentationBrowserAI={prepare,generate,generateWithEngine,buildDeck,splitMaterial,modelId,parseOutline,planRequest,readObject,requestText,parseLabeledSlide,requiredTerms,termCoverage,contentReview,cleanBrowserLiteralDefects,cancel,activeEngine:()=>engine,streamText,createCpuEngine,buildCompactDeck,compactQuestion,parseCompactProse,compactPrompt};
 })();
