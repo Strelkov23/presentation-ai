@@ -22,7 +22,7 @@ with sync_playwright() as pw:
             assert 'model' not in data
             assert data['task']==''  # server detects title-only mode
             slides=[{'layout':'title' if i==0 else 'body','heading':'Экономика' if i==0 else 'Тема '+str(i),'body':'' if i==0 else ('Межотраслевой баланс согласует ресурсы.' if i==1 else 'Самостоятельный тезис '+str(i)), 'notes':'','source':'','kicker':''} for i in range(5)]
-            r.fulfill(json={'slides':slides,'report':{'term_coverage':{'visible':['межотраслевой баланс'],'notes_only':[],'absent':[]},'review_status':'improved'}})
+            r.fulfill(json={'slides':slides,'report':{'term_coverage':{'visible':['межотраслевой баланс'],'notes_only':[],'absent':[]},'review_status':'improved','content_defects':{'duplicate_rows':[3],'repeated_theses':[3,4]},'generic_headings':[4]}})
         else:r.abort()
     page.route(ORIGIN+'/**',route)
     page.goto(ORIGIN+'/')
@@ -61,6 +61,20 @@ with sync_playwright() as pw:
     page.click('#lastAiReportOpen')
     assert 'Содержание уточнено' in page.locator('#lastAiReportBody').inner_text()
     assert 'межотраслевой баланс' in page.locator('#lastAiCurrentTerms').inner_text()
+    defects=page.locator('#lastAiDefectPanel')
+    assert defects.locator('button').count()==2
+    assert 'Повтор строк' in defects.inner_text()
+    assert 'Повтор тезисов' in defects.inner_text()
+    assert 'Общий заголовок' in defects.inner_text()
+    page.evaluate('window.beforeNavigation=JSON.stringify(project)')
+    defects.locator('button[data-slide="3"]').click()
+    assert page.evaluate('selected')==2
+    assert page.evaluate('JSON.stringify(project)===beforeNavigation')
+    assert not page.locator('#lastAiReportDialog').is_visible()
+    page.evaluate("()=>{project.slides[2].body+=' Изменение.';changed()}")
+    page.click('#lastAiReportOpen')
+    assert defects.locator('button').count()==0
+    assert 'Переходы отключены' in defects.inner_text()
     page.click('#lastAiReportClose')
     # A model format error must offer a short retry without silently making
     # a second paid request or changing the active project.
