@@ -18,7 +18,7 @@ function instance(config,location=page){
  const fetch=async(url,options)=>{
   calls.push({url,options});
   return {ok:true,json:async()=>url.endsWith('/status')?{ready:true}:{
-    slides:[{heading:'Тема',body:''},{heading:'Результаты',body:'Тезис'}]
+    slides:Array.from({length:5},(_,i)=>({heading:i?'Результат '+i:'Тема',body:i?'Тезис '+i:''}))
   }};
  };
  vm.runInNewContext(source,{window,location,fetch,AbortController,setTimeout,clearTimeout,console});
@@ -40,7 +40,7 @@ function instance(config,location=page){
   const t=instance({enabled:true,apiOrigin:origin});
   assert.equal(t.api.enabled,true);
   const external=origin==='https://ai.example.org';
-  await t.api.generate({topic:'Тема',count:2,material:'Материал',privateToken:'SECRET',history:['PRIVATE']});
+  await t.api.generate({topic:'Тема',count:5,material:'Материал',privateToken:'SECRET',history:['PRIVATE']});
   assert.equal(t.calls.length,2);
   for(const [i,c] of t.calls.entries()){
    assert.equal(c.url,(external?origin:'')+'/api/public/'+(i?'generate':'status'));
@@ -68,7 +68,7 @@ function instance(config,location=page){
  assert.equal(t.api.setAccess(''),false);
  await pending;
  assert.equal(t.calls[0].options.headers.Authorization,'Bearer '+token);
- await t.api.generate({topic:'Тема',count:2});
+ await t.api.generate({topic:'Тема',count:5});
  assert.equal(t.calls[1].options.headers.Authorization,'Bearer '+token);
  assert(!t.calls[1].options.body.includes(token));
  assert.equal(t.api.setAccess(''),true);
